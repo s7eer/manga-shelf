@@ -31,7 +31,7 @@
 .is-line .ruler-place { top: -6px; bottom: -2px; width: 5px; transform-origin: 0 100%; }
 /* Another site has more chapters: the outlines of what is missing come over the picture while it goes to its new place. */
 .is-gliding .ruler-in img { transition: left var(--settle) var(--ease), top var(--settle) var(--ease), width var(--settle) var(--ease), height var(--settle) var(--ease); }
-.is-gliding .ruler-place { transition: left var(--settle) var(--ease); }
+.is-gliding :is(.ruler-place, .ruler-flag) { transition: left var(--settle) var(--ease); }
 .is-gliding .ruler-gone { transition: opacity var(--settle); }
 @starting-style { .is-gliding .ruler-gone { opacity: 0; } }
 /* The volume that is open. */

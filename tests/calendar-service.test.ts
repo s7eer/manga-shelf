@@ -109,6 +109,13 @@ describe('the first look', () => {
     expect(asked).toEqual(['api.mangaupdates.com/v1/series/search', 'api.mangaupdates.com/v1/series/777', 'api.mangaupdates.com/v1/releases/search', 'www.shonenjump.com/j/weeklyshonenjump/'])
     expect(service.snapshot().works).toMatchObject([{ id: 500_001, updates: { magazines: ['Shuukan Shounen Jump'] } }])
   })
+  it('keeps what an entry says of the anime of a work, and tells the window nothing of it', async () => {
+    const anime = { start: 'Vol 1, Chap 1', end: 'Vol 5, Chap 40 (S1)' }
+    answer = (url, body) => (/\/v1\/series\/\d+$/.test(url) ? json({ series_id: 777, title: 'x', type: 'Manga', year: '2020', associated: [{ title: '静かな作品' }], anime }) : usual(url, body))
+    await calendar().look({ works: [500_001], famous: false })
+    expect(new CalendarStore(folder, () => now).get().updates[500_001].anime).toEqual(anime)
+    expect(JSON.stringify(snapshots.at(-1))).not.toContain('Chap 40')
+  })
   it('knows the most famous works of any state for a search, and does not send them with every change', async () => {
     const service = calendar()
     await service.look({ works: [], famous: true })

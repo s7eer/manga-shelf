@@ -5,6 +5,9 @@ import type { SourceChapter, SourceId } from '../../../shared/sources'
 import { bookmarkAt } from '../../../shared/bookmarks'
 import { pressMeans } from '../../../shared/gestures'
 import type { ReaderMode, Spot } from '../../../shared/types'
+import { AnimeLine, PageFlag } from '../anime/AnimeFlag'
+import { animeInStrip, flagOnSpread, saidOf } from '../anime/anime-marks'
+import { useAnimeMarks } from '../anime/useAnimeMarks'
 import { partName } from '../library/work-facts'
 import { hasBackend, useLibrary, volumesOf } from '../state/library'
 import { useNav } from '../state/nav'
@@ -291,6 +294,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
     [sizes.sizeOf, sizes.tick, available, fit, zoom, direction]
   )
   const layout = step ? layoutFor(step) : null
+  /** Where the anime stops: over a page, on the card behind the last one, between two chapters, and in the list of them. */
+  const anime = useAnimeMarks({ series, site: details }), mark = anime.get(chapterUrl), note = mark && saidOf(mark), flag = flagOnSpread(mark, layout, pageCount, wide, available.height, rtl)
+  const lastMark = useMemo(() => animeInStrip(anime, '', oldestFirst(chapters ?? []).findLast(({ locked }) => !locked)?.url, asStrip).above, [anime, chapters, asStrip])
 
   /* ---------- page images ---------- */
   const register = useCallback((chapter: string, p: number, element: HTMLImageElement | null) => {
@@ -412,8 +418,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
         const side: 'left' | 'right' = (delta > 0) === rtl ? 'left' : 'right'
         // The turn shows exactly what the pages show: the enhanced copy when there is one, and the translation.
         setFlip(makeFlip(++flipId.current, side,
-          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? imageFor(p) ?? undefined, end: endCard },
-          { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? loaded.get(p), end: endCard }))
+          { layout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? imageFor(p) ?? undefined, end: endCard, note, flag: mark && flag && { left: flag.left, node: <PageFlag mark={mark} at={flag} /> } },
+          { layout: newLayout, overlayFor: translatedFor, canvasFor: (p) => enhancedFor(p) ?? sizes.drawn(p) ?? loaded.get(p), end: endCard, note }))
       }
       nextOpens()
       goBy(steps)
@@ -422,7 +428,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
     } finally {
       wait.end(made)
     }
-  }, [busy, keep, startWaiting, error, images, downwards, begin, spreadWindow, stepIndex, steps, goBy, pageCount, goOn, openChapter, previous, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome])
+  }, [busy, keep, startWaiting, error, images, downwards, begin, spreadWindow, stepIndex, steps, goBy, pageCount, goOn, openChapter, previous, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome, mark, flag, note])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (busy()) { keep((now) => now.advance(delta)); return }
@@ -583,7 +589,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
       />
       {chaptersOpen && (
         <ChapterPanel chapters={panelChapters} current={chapterUrl} previous={previous?.url ?? null} next={next?.url ?? null}
-          left={leftIn ? { id: leftIn.file, words: where.back!.inside } : null}
+          left={leftIn ? { id: leftIn.file, words: where.back!.inside } : null} anime={anime}
           onOpen={(url) => { hideChrome(); openChapter(url) }} onClose={() => toggleChapters(false)} />
       )}
 
@@ -624,12 +630,12 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
             onPlace={onPlace} onThrough={through.set} begun={begun} onRead={markEnded}
             onScrolled={(by) => { chrome.scrolled(by); where.scrolled(by / available.height) }}
             onBefore={() => goOn(-1, 'last')}
-            end={<><p className="eyebrow">End of chapter</p><p className="micro">{beforeLock ? 'The next chapter is locked on its site. It may open later.' : chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}</p></>}
+            end={<>{lastMark && <AnimeLine mark={lastMark} row="div" />}<p className="eyebrow">End of chapter</p><p className="micro">{beforeLock ? 'The next chapter is locked on its site. It may open later.' : chapters ? 'This is the newest chapter on the site.' : 'End of chapter.'}</p></>}
             renderChapter={(slot) => {
               const entry = chapters?.find((item) => item.url === slot.id)
               const number = entry ? chapterLabel(entry) : 'Chapter'
               const name = entry && chapterName(entry, number)
-              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} work={title} label={name ? `${number} · ${name}` : number} elsewhere={elsewhere(entry, 1)} onSizes={judge} picture={picture} />
+              return <SiteChapter key={slot.id} slot={slot} sourceId={sourceId} work={title} label={name ? `${number} · ${name}` : number} elsewhere={elsewhere(entry, 1)} anime={animeInStrip(anime, slot.id, (chapters && previousChapter(chapters, slot.id)?.url) ?? undefined, asStrip)} rtl={rtl} onSizes={judge} picture={picture} />
             }}
           />
         )}
@@ -644,7 +650,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
                 if (box.kind === 'end') {
                   return (
                     <EndCard key="end" placement={`${solo}${edge}`} width={box.width} height={box.height}
-                      words={endCard} nextLabel={nextLabel} onNext={() => goOn(1)} />
+                      words={endCard} nextLabel={nextLabel} mark={mark} onNext={() => goOn(1)} />
                   )
                 }
                 const label = `Page ${box.page}`
@@ -659,6 +665,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
                   </button>
                 )
               })}
+              {mark && flag && <PageFlag mark={mark} at={flag} />}
               {flip && <FlipLeaf key={flip.id} spec={flip} onDone={() => setFlip((f) => (f?.id === flip.id ? null : f))} />}
             </div>
           ) : (

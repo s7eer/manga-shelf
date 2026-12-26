@@ -43,6 +43,10 @@ const here = [0, -1].map((ago) => addDays(localDay(Date.now()), ago)).find((day)
 /** By MangaUpdates' number: once a week, the last time four days ago; far apart; once a week, the last time today. */
 const DAYS = { 1837085795: releases(addDays(today, -4), 7), 51239621230: releases(addDays(today, -40), 100), 114563652: releases(here, 7) }
 
+/** Where an anime stopped, by MangaUpdates' number: of a work the calendar shows, and of a finished one it never asks about. */
+const SCHOOL = 777
+const ANIME = { 51239621230: { start: 'Vol 1, Chap 1 (S1)', end: 'Vol 5, Chap 40 (S1)' }, [SCHOOL]: { start: 'Vol 1, Chap 1 (S1) / Vol 8, Chap 64 (S2)', end: 'Vol 8, Chap 63 (S1) / Vol 21, Chap 181 Page 14 (S2)' } }
+
 /** `others(url, method)`: what other sites answer, as text, or null for "not found". Undefined = that is none of them. */
 export async function startFakeCalendar(others = () => undefined) {
   /** `portal`: every page is the one of a hotel that wants a name first. `broken`: AniList answers, but with no list. */
@@ -57,6 +61,7 @@ export async function startFakeCalendar(others = () => undefined) {
     if (state.offline) { request.socket.destroy(); return }
     if (path === '/graphql') {
       const { query, variables = {} } = JSON.parse(body)
+      if (query.includes('Media(id')) { state.asked.push('anilist about'); json({ data: { Media: { ...byId(variables.id), relations: { edges: [] } } } }); return }
       const kind = query.includes('NOT_YET_RELEASED') ? 'coming' : query.includes('id_in') ? 'ids' : query.includes('POPULARITY_DESC') ? (query.includes('RELEASING') ? 'famous' : 'known') : query.includes('$search') ? 'search' : 'other'
       state.asked.push(`anilist ${kind}${kind === 'search' ? ` ${variables.search}` : ''}`)
       if (state.broken && kind !== 'search') { json({ data: null }); return }
@@ -72,8 +77,11 @@ export async function startFakeCalendar(others = () => undefined) {
     if (state.portal && host !== 'api.mangaupdates.com') { send('<h1>Welcome to our hotel. Please sign in.</h1>'); return }
     if (host === 'api.mangaupdates.com') {
       if (path.endsWith('/releases/search')) json(DAYS[JSON.parse(body).search] ?? { results: [] })
-      else if (path.endsWith('/series/search')) json({ results: [] })
-      else json({ series_id: Number(path.split('/').pop()), title: 'x', type: 'Manga', year: '2020', status: '3 Volumes (Ongoing)', associated: [], publications: [] })
+      else if (path.endsWith('/series/search')) json({ results: JSON.parse(body).search === 'Curse School' ? [{ record: { series_id: SCHOOL, title: 'Curse School', type: 'Manga', year: '2020' } }] : [] })
+      else {
+        const id = Number(path.split('/').pop())
+        json({ series_id: id, title: 'x', type: 'Manga', year: '2020', status: '3 Volumes (Ongoing)', associated: id === SCHOOL ? [{ title: '呪いの学校' }] : [], publications: [], anime: ANIME[id] ?? { start: null, end: null } })
+      }
     } else if (host === 'www.shonenjump.com') {
       send(state.rebuilt ? '<h1>Welcome</h1>' : `<h1>今号の週刊少年ジャンプ</h1><p>${month(LAST_ISSUE)}/${date(LAST_ISSUE)}(${kanji(LAST_ISSUE)})発売 2027年 3号</p><h1>次号のジャンプ情報</h1><p>2027年 4号 ${month(NEXT_ISSUE)}/${date(NEXT_ISSUE)}(${kanji(NEXT_ISSUE)})発売</p>`)
     } else if (host === 'shonenjumpplus.com' && path.includes('/rss/series/')) {

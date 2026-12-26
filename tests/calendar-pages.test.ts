@@ -91,6 +91,11 @@ describe('MangaUpdates', () => {
     expect(readSeries(json('series-one-piece'))).toMatchObject({ id: 55099564912, url: 'https://www.mangaupdates.com/series/pb8uwds/one-piece', magazines: ['Shuukan Shounen Jump'], resting: false })
     expect(readReleases(json('releases-one-piece')).slice(0, 2)).toMatchObject([{ chapter: 1202, day: '2026-12-20', label: '1202' }, { chapter: 1201, day: '2026-12-06', label: '1201' }])
   })
+  it('keeps what an entry says of an anime as it was written, with its lines', () => {
+    const entry = json('series-one-piece') as { anime?: unknown }, animeOf = (anime: unknown) => readSeries({ ...entry, anime })?.anime
+    expect(animeOf({ start: 'Vol 1, Chap 1', end: ' Vol 8, Chap 63 (S1)\nVol 16, Chap 137 (S2) ' })).toEqual({ start: 'Vol 1, Chap 1', end: 'Vol 8, Chap 63 (S1)\nVol 16, Chap 137 (S2)' })
+    for (const nothing of [undefined, null, 'x', {}, { start: null, end: null }, { start: '', end: ' ' }]) expect(animeOf(nothing)).toBeNull()
+  })
   it('reads the numbers people write, and side stories without one', () => {
     const rows = ['1202', '251-252', '81a', '10-10.6', 'Spin-Off 8', 'Extras', '', null].map((chapter) => ({ record: { chapter, release_date: '2026-12-01' } }))
     const read = readReleases({ results: [...rows, { record: { chapter: '5', release_date: '0000-00-00' } }] })

@@ -4,6 +4,7 @@
  */
 import { memo, useRef, type KeyboardEvent, type RefObject } from 'react'
 import type { SourceChapter, SourceDownloadJobState } from '../../../shared/sources'
+import { AnimeLine } from '../anime/AnimeFlag'
 import { cssVars } from '../components/common'
 import type { MenuPlace } from '../components/PopMenu'
 import { PlaceLeft } from '../reader/WayBackButton'
@@ -44,7 +45,7 @@ const BLOCK = 50
 const ROW = 45, LINE = 30
 /** A name as long as this may be cut off: then it can be read in full by pointing at it. */
 const LONG_NAME = 36
-const heightOf = (rows: readonly ListRow[]): number => rows.reduce((sum, { kind }) => sum + (kind === 'place' ? LINE : ROW), 0)
+const heightOf = (rows: readonly ListRow[]): number => rows.reduce((sum, { kind }) => sum + (kind === 'place' || kind === 'anime' ? LINE : ROW), 0)
 
 /** Up and down go from row to row, as in any list. */
 function onListKeys(event: KeyboardEvent<HTMLElement>): void {
@@ -71,6 +72,7 @@ function Block({ rows, facts, once }: { rows: readonly ListRow[]; facts: RowFact
         if (row.kind === 'place') return <RedLine key="place" across="li" words={facts.placeWords} />
         if (row.kind === 'volume') return <li key={`v ${row.index}`} className="source-chapter-volume"><bdi>{row.name}</bdi><small>{row.first === row.last ? row.first : `${row.first} to ${row.last}`}</small></li>
         if (row.kind === 'gap') return <Gap key={`g ${row.index}`} row={row} facts={facts} />
+        if (row.kind === 'anime') return <AnimeLine key={`a ${row.mark.at}`} mark={row.mark} />
         const { chapter } = row, job = facts.jobOf(chapter)
         return (
           <Row

@@ -30,6 +30,7 @@ Manga Shelf is a Windows desktop reader for manga, manhwa, manhua and novels: El
 | `src/main` | The main process: files, library, downloads, translation, updates |
 | `src/main/sources` | One connector for each site; `index.ts` lists them |
 | `src/main/feed` | One page made of the lists of all sites |
+| `src/main/calendar`, `src/main/anime` | When the next chapter comes, and where an anime stopped |
 | `src/main/archives`, `src/main/novel` | Readers for archives and for books |
 | `src/preload` | The bridge between the two processes; `api.d.ts` holds its types |
 | `src/renderer/src` | The window (React) |
@@ -50,6 +51,7 @@ Read the document for a part before you change it:
 - `docs/translation-files.md`: finished translations as files for others
 - `docs/upscaler.md`: Real-ESRGAN
 - `docs/calendar.md`: when the next chapter comes, and reminders
+- `docs/anime-stops.md`: the chapter at which the anime of a work stopped
 - `docs/adding-a-site.md`: a new site, or one that broke, step by step
 - `docs/updates.md`: releases and updates
 - `docs/opening-files.md`: files from the Explorer, "Open with", the installer script

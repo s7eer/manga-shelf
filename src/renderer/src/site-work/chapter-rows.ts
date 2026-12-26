@@ -4,6 +4,7 @@
  */
 import { releaseTime } from '../../../shared/release-time'
 import type { SourceChapter } from '../../../shared/sources'
+import type { AnimeMark, AnimeMarks } from '../anime/anime-marks'
 import { daysAgo } from '../home/day-page'
 import { fold } from '../novel/search'
 import { chapterName } from '../reader/chapter-name'
@@ -29,7 +30,9 @@ export interface GapRow { kind: 'gap'; index: number; to: number; first: string;
 /** The red line. */
 export interface PlaceRow { kind: 'place' }
 export interface VolumeRow { kind: 'volume'; name: string; index: number; first: string; last: string }
-export type ListRow = ChapterRow | GapRow | PlaceRow | VolumeRow
+/** The anime, or a season of it, ends with the chapter before. */
+export interface AnimeRow { kind: 'anime'; mark: AnimeMark }
+export type ListRow = ChapterRow | GapRow | PlaceRow | VolumeRow | AnimeRow
 
 /** Of a work that nobody opened, or with the place of its reader. */
 export interface ListFacts {
@@ -37,6 +40,8 @@ export interface ListFacts {
   standing: Standing | null
   /** The place is one on another site: the red line says so. */
   isElsewhere?: boolean
+  /** Where the anime stops, by the addresses of the chapters. */
+  anime?: AnimeMarks
 }
 
 /** So many that were read stand before the place, and so many behind it when there are too many to show all of them. */
@@ -82,6 +87,8 @@ function rowsOf(facts: ListFacts, from: number, to: number, withVolumes = false)
       rows.push({ kind: 'volume', name: volume, index, first: line[index].name, last: line[end].name })
     }
     rows.push(chapterRow(facts, index, next, own++))
+    const mark = facts.anime?.get(chapter!.url)
+    if (mark) rows.push({ kind: 'anime', mark })
   }
   if (place === to && to === line.length) rows.push({ kind: 'place' })
   return rows

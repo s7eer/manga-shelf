@@ -5,14 +5,17 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cssVars } from '../components/common'
 import { clamp } from '../home/day-page'
-import { chapterAt, hereWords, marksOf, missingWords, strokesIn, strokesOf, type Piece, type RulerChapter, type RulerPlace, type RulerVolume, type Strokes } from './chapter-ruler'
+import { chapterAt, flaggedNear, flagsOn, hereWords, marksOf, missingWords, strokesIn, strokesOf, type Piece, type RulerChapter, type RulerFlag, type RulerPlace, type RulerVolume, type Strokes } from './chapter-ruler'
 import { usePicture, type PictureFacts } from './look-once'
 import { pictureInRuler, slipOf } from './strip-picture'
 
 /** A stroke and the space behind it, px. */
 const STROKE = { large: [7, 2], bar: [7, 2], line: [4, 3] } as const
-/** The red line is so wide, and stands so far before the stroke it belongs to. */
-const PLACE = { large: 6, bar: 5, line: 3 } as const
+/** The red line stands so far before the stroke it belongs to, and is so wide. */
+const PLACE = { large: 6, bar: 5, line: 3 } as const, RED = { large: 9, bar: 7, line: 5 } as const
+/** The cloth of a flag with a short word on it, px. */
+const CLOTH = 66
+const NO_FLAGS: readonly RulerFlag[] = []
 /** A note stands over what is missing where that is at least so wide, else under the ruler. */
 const NOTE = 300
 
@@ -27,6 +30,8 @@ interface Props {
   volumes?: readonly RulerVolume[]
   /** The volume that is open, by its name, or by its index where two can have one name. */
   chosen?: string | number | null
+  /** What stands behind some of the chapters: where the anime stops. Not on a `line`. */
+  flags?: readonly RulerFlag[]
   /** What stands under its end instead of the last number: "386, in July". */
   end?: string
   /** About the longest stretch that is missing. */
@@ -80,7 +85,7 @@ const Pieces = ({ list, step, apart = 0, name }: { list: readonly Piece[]; step:
   <>{list.map(({ from, to }) => <i key={from} className={name} style={{ left: from * step, width: (to - from) * step - apart }} />)}</>
 )
 
-export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given = null, look = 'large', picture = null, volumes, chosen, end, note, label = 'Chapters', onPick }: Props) {
+export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given = null, look = 'large', picture = null, volumes, chosen, flags = NO_FLAGS, end, note, label = 'Chapters', onPick }: Props) {
   const [ref, { wide, high }] = useSize(), id = useId()
   const seen = usePicture(look === 'large' ? picture : null), facts = seen === 'gone' ? null : seen
   const hasPicture = look === 'large' && !!picture && seen !== 'gone'
@@ -89,15 +94,18 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
   const strokes = useMemo(() => strokesOf(chapters, count, place), [chapters, count, place])
   const marks = useMemo(() => (look === 'line' || !count ? [] : marksOf(chapters, long, place, { volumes, end })), [chapters, count, long, look, place, volumes, end])
   const lies = facts && count ? pictureOver(facts, strokes, step, high) : null, glides = useGlide(total)
+  const standing = useMemo(() => (look === 'line' ? [] : flagsOn(flags, { total, count, step, place: strokes.place, red: [-PLACE[look], RED[look] - PLACE[look]], cloth: CLOTH })), [flags, total, count, step, strokes, look])
 
   // The chapter that is pointed at, or that the arrow keys went to.
   const [at, setAt] = useState<number | null>(null)
   const pointed = at !== null && at < total ? at : null
   const under = (event: PointerEvent<HTMLElement>): number => {
-    const box = ref.current!.getBoundingClientRect()
-    return chapterAt(chapters, count, clamp(0, (event.clientX - box.left - slipOf(high) * (1 - clamp(0, (event.clientY - box.top) / high, 1))) / (count * step), 0.99999))
+    const box = ref.current!.getBoundingClientRect(), flag = (event.target as Element).closest<HTMLElement>('.ruler-flag')
+    if (flag) return Number(flag.dataset.index)
+    const own = chapterAt(chapters, count, clamp(0, (event.clientX - box.left - slipOf(high) * (1 - clamp(0, (event.clientY - box.top) / high, 1))) / (count * step), 0.99999))
+    return flaggedNear(standing, own, count, total)
   }
-  const start = place?.index ?? 0
+  const start = place?.index ?? 0, told = pointed ?? start, flagged = flags.find(({ index }) => index === told)
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const now = pointed ?? start, far = Math.max(1, Math.round(total / 10))
     const to = { ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: now - 1, ArrowDown: now - 1, PageUp: now + far, PageDown: now - far, Home: 0, End: total - 1 }[event.key]
@@ -113,14 +121,15 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
     const inside = volume && !own.startsWith('Volume') ? `${/^\d/.test(volume.name) ? `Volume ${volume.name}` : volume.name}, ${own}` : own.charAt(0).toUpperCase() + own.slice(1)
     return `${inside}${here ? '' : ' is not here'}`
   }
-  const says = [hereWords(chapters), missingWords(chapters), place && `You are at ${chapters[place.index]?.name}`].filter(Boolean).join('. ')
+  const own = pointed === null || !count ? null : strokesIn(pointed, count, total)
+  const says = [hereWords(chapters), missingWords(chapters), place && `You are at ${chapters[place.index]?.name}`, ...flags.filter(({ index }) => index < total).map(({ index, says: words }) => `After ${chapters[index].name}: ${words}`)].filter(Boolean).join('. ')
   const pressed = onPick && total ? {
-    role: 'slider', tabIndex: 0, 'aria-label': label, 'aria-describedby': id, 'aria-valuemin': 1, 'aria-valuemax': total, 'aria-valuenow': (pointed ?? start) + 1, 'aria-valuetext': nameOf(pointed ?? start), onKeyDown,
+    role: 'slider', tabIndex: 0, 'aria-label': label, 'aria-describedby': id, 'aria-valuemin': 1, 'aria-valuemax': total, 'aria-valuenow': told + 1, 'aria-valuetext': [nameOf(told), flagged?.says].filter(Boolean).join('. '), onKeyDown,
     onPointerMove: (event: PointerEvent<HTMLElement>) => count && setAt(under(event)), onPointerLeave: () => setAt(null), onBlur: () => setAt(null),
     onPointerUp: (event: PointerEvent<HTMLElement>) => { if (count && !event.button) onPick(under(event)) }
   } : { role: 'img', 'aria-label': `${label}. ${says}` }
 
-  const own = pointed === null || !count ? null : strokesIn(pointed, count, total), open = typeof chosen === 'number' ? volumes?.[chosen] : chosen ? volumes?.find(({ name }) => name === chosen) : undefined
+  const open = typeof chosen === 'number' ? volumes?.[chosen] : chosen ? volumes?.find(({ name }) => name === chosen) : undefined
   const edge = (index: number): number => index / total * long, middle = own ? (own.from + own.to) / 2 : 0
   const empty = note ? [...strokes.gone].sort((a, b) => b.to - b.from - a.to + a.from)[0] : undefined
   const over = hasPicture && !!empty && (empty.to - empty.from) * step >= NOTE
@@ -138,9 +147,12 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
         </div>
         {own && <i className="ruler-pointed" style={{ left: own.from * step, width: Math.max(1, own.to - own.from) * step - apart }} />}
         {open && <i className="ruler-chosen" style={{ left: edge(open.from), width: Math.max(stroke, edge(open.to + 1) - edge(open.from)) }} />}
+        {standing.map(({ index, left, isBack, isQuiet, word, says: words }) => (
+          <i key={index} className={`flag ruler-flag${word ? '' : ' is-small'}${isQuiet ? ' is-quiet' : ''}${isBack ? ' is-back' : ''}`} data-index={index} title={onPick ? undefined : words} style={{ left }}>{word && <b><span>{word}</span></b>}</i>
+        ))}
         {strokes.place !== null && count > 0 && <i className="ruler-place" style={{ left: strokes.place * step - PLACE[look] }} />}
         {over && <div className="ruler-note" style={{ left: empty.from * step + 30, maxWidth: (empty.to - empty.from) * step - 60 }}>{note}</div>}
-        {pointed !== null && own && <span className="ruler-says" aria-hidden="true" style={cssVars({ left: `${(middle * step + slipOf(high)).toFixed(1)}px`, '--at': (middle / count).toFixed(3) })}>{nameOf(pointed)}</span>}
+        {pointed !== null && own && <span className="ruler-says" aria-hidden="true" style={cssVars({ left: `${(middle * step + slipOf(high)).toFixed(1)}px`, '--at': (middle / count).toFixed(3) })}>{nameOf(pointed)}{flagged && <em>{flagged.says}</em>}</span>}
       </div>
       {look !== 'line' && (
         <div className="ruler-marks" aria-hidden="true">

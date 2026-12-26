@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { aheadWords, KEEP_AHEAD } from '../../../shared/keep-ahead'
 import type { LightChoice, LightMode } from '../../../shared/light-mode'
 import type { EnhanceCacheStats } from '../../../shared/types'
+import { switchAnimeStops } from '../state/anime-stop'
 import { useKeepAhead } from '../state/keep-ahead'
 import { hasBackend } from '../state/library'
 import { chooseLight, lightNow } from '../state/light'
@@ -29,14 +30,16 @@ export function ReadingPane() {
   const [pictures, setPictures] = useState<EnhanceCacheStats | null>(null)
   const [light, setLight] = useState<LightMode | null>(null)
   const [keeps, setKeeps] = useState<boolean | null>(null)
+  const [anime, setAnime] = useState<{ marked: boolean; canAsk: boolean } | null>(null)
   const ahead = useKeepAhead()
   const { saving, error, save } = useSaving()
   useEffect(() => {
     if (!hasBackend()) return
     void save(async () => {
-      const { gpuAcceleration, keepAhead } = await window.mangaShelf.getSettings()
+      const { gpuAcceleration, keepAhead, animeStops, autoLookupOnline } = await window.mangaShelf.getSettings()
       setSmooth(gpuAcceleration)
       setKeeps(keepAhead !== 0)
+      setAnime({ marked: animeStops !== false, canAsk: autoLookupOnline })
     })
     void window.mangaShelf.getEnhanceCacheStats().then(setCache).catch(() => {})
     void window.mangaShelf.getSitePictureStats().then(setPictures).catch(() => {})
@@ -73,6 +76,10 @@ export function ReadingPane() {
       <SwitchItem title="Next chapters from sites" text={`The next ${KEEP_AHEAD} are fetched while you read, and open without a connection.`} testId="keep-ahead"
         checked={keeps === true} disabled={keeps === null || saving} onChange={(on) => save(async () => { setKeeps((await window.mangaShelf.setKeepAhead(on)).keepAhead !== 0) })}>
         {keeps && ahead && <p className="set-path" role="status" data-testid="keep-ahead-state">{aheadWords(ahead, formatBytes)}</p>}
+      </SwitchItem>
+      <SwitchItem title="Where the anime stopped" text="Marks that chapter in a manga that has an anime." testId="anime-stops"
+        checked={anime?.marked === true} disabled={!anime || saving} onChange={(on) => save(async () => { const marked = await switchAnimeStops(on); setAnime((old) => old && { ...old, marked }) })}>
+        {anime?.marked && !anime.canAsk && <p className="micro" data-testid="anime-stops-silent">Needs “Look up new series online” in Library.</p>}
       </SwitchItem>
       <Item title="Pictures from sites" testId="site-pictures" side={
         <button type="button" className="reader-control" data-testid="clear-site-pictures" disabled={saving || !pictures || pictures.count === 0}

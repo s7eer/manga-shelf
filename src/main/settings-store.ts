@@ -72,6 +72,7 @@ function normalizeSettings(raw: unknown): AppSettings {
   }
   if (value.enhanceWhileReading === true) settings.enhanceWhileReading = true
   if (value.lightMode === 'on' || value.lightMode === 'off') settings.lightMode = value.lightMode
+  if (value.animeStops === false) settings.animeStops = false
   if (integer(value.keepAhead) && value.keepAhead >= 0 && value.keepAhead <= 50) settings.keepAhead = value.keepAhead
   if (isTranslator(value.translator)) settings.translator = value.translator
   if (isObject(value.translate)) settings.translate = readTranslatePrefs(value.translate)
@@ -269,6 +270,14 @@ export class SettingsStore {
   /** Absent = the app decides by the PC. */
   setLightMode(lightMode: AppSettings['lightMode']): AppSettings {
     return this.save({ ...this.settings, lightMode })
+  }
+
+  /** A mark where the anime of a work stopped; on is stored by leaving the field out. */
+  setAnimeStops(on: boolean): AppSettings {
+    const next: AppSettings = { ...this.settings }
+    delete next.animeStops
+    if (!on) next.animeStops = false
+    return this.save(next)
   }
 
   /** Chapters kept ahead of their reader; undefined = the usual number. */

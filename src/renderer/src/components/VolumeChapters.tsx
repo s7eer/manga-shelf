@@ -6,6 +6,8 @@ import type { Volume } from '../../../shared/volumes'
 import type { WayBack } from '../../../shared/way-back'
 import { variantLabel } from '../../../shared/scan-rules'
 import { UPSCALED_VARIANT_NAME } from '../../../shared/variants'
+import type { AnimeMarks } from '../anime/anime-marks'
+import { PlateFlag } from '../anime/AnimeFlag'
 import { useMarking } from '../library/chapter-marks'
 import { markEntries } from '../library/mark-entries'
 import { hasBackend, readSet, useLibrary } from '../state/library'
@@ -28,13 +30,15 @@ interface Props {
   left: WayBack | null
   /** The last chapter whose name may be read: the one that comes next. */
   reached: string
+  /** Where the anime stops, by the keys of the chapters. */
+  anime: AnimeMarks
   /** Its files can be enlarged. */
   upscaling: boolean
   openChapter(chapterKey: string, page: number, variant: string | null, focusKey: string, share?: number): void
   upscaleChapter(chapterKey: string): Promise<void>
 }
 
-export function VolumeChapters({ series, volume, next, left, reached, upscaling, openChapter, upscaleChapter }: Props) {
+export function VolumeChapters({ series, volume, next, left, reached, anime, upscaling, openChapter, upscaleChapter }: Props) {
   const { library } = useLibrary()
   const { busyFor } = useUpscaling()
   const mark = useMarking(series.id)
@@ -70,7 +74,7 @@ export function VolumeChapters({ series, volume, next, left, reached, upscaling,
           const isNew = newChapters.has(chapter.key)
           const isBusy = busyFor(series.id, chapter.key)
           const focusKey = `chapter-${chapter.key}`
-          const plate = plateOf(chapter), pages = chapter.pageCount ? plural(chapter.pageCount, 'page') : null
+          const flag = anime.get(chapter.key), plate = plateOf(chapter), pages = chapter.pageCount ? plural(chapter.pageCount, 'page') : null
           const covered = !!plate.name && !isRead && !active && !back && (order.get(chapter.key) ?? 0) > from
           const state = isBusy ? 'Upscaling…' : inside ? pageWords(next) : active ? 'Next' : back ? null : isRead ? null : isNew ? null : 'Not read'
           return (
@@ -124,6 +128,7 @@ export function VolumeChapters({ series, volume, next, left, reached, upscaling,
                   setMenu((open) => (open?.key === chapter.key ? null : { key: chapter.key, at }))
                 }}
               ><Icon name="more" size={18} /></button>
+              {flag && <PlateFlag mark={flag} />}
             </li>
           )
         })}

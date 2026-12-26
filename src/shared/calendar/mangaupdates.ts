@@ -3,6 +3,7 @@
  * on which days its chapters came. Pure. Its rules: credit it and link to the work's page wherever its days are shown,
  * send the app's name, about one question a second, and keep the answers.
  */
+import type { AnimeText } from '../anime-stop'
 import { nameKey } from '../title-key'
 import { isDay, type Day } from './days'
 import type { Release } from './rhythm'
@@ -37,10 +38,19 @@ export interface SeriesRead {
   magazines: string[]
   /** It calls the work resting. */
   resting: boolean
+  /** From where its anime tells the story and how far, as people write it there (anime-stop.ts). Null = nothing is said of one. */
+  anime: AnimeText | null
 }
 
 /** Its words on the state begin with the newest: "25 Volumes (Hiatus)", "68 Chapters (Hiatus 31/01/2026) S1: 47 Chapters". */
 export const isResting = (status: string): boolean => /\((?:[^()]{0,60}\b)?(Ongoing|Complete|Hiatus|Discontinued|Cancell?ed)\b/i.exec(status.slice(0, 2000))?.[1].toLowerCase() === 'hiatus'
+
+/** Its line breaks stay: they can stand between two seasons. */
+function animeOf(value: unknown): AnimeText | null {
+  const said = (words: unknown): string => (typeof words === 'string' ? words.trim().slice(0, 2000) : '')
+  const { start, end } = isObject(value) ? value : {}
+  return said(start) || said(end) ? { start: said(start), end: said(end) } : null
+}
 
 export function readSeries(body: unknown): SeriesRead | null {
   const id = isObject(body) ? idOf(body.series_id) : null
@@ -50,7 +60,8 @@ export function readSeries(body: unknown): SeriesRead | null {
     id, url: isUpdatesPage(url) ? url : null, type: text(body.type, 40), year: Number(text(body.year, 4)) || null,
     names: [text(body.title), ...list(body.associated).slice(0, 80).map(({ title }) => text(title))].filter(Boolean),
     magazines: list(body.publications).slice(0, 12).map((one) => text(one.publication_name, 80)).filter(Boolean),
-    resting: isResting(typeof body.status === 'string' ? body.status : '')
+    resting: isResting(typeof body.status === 'string' ? body.status : ''),
+    anime: animeOf(body.anime)
   }
 }
 

@@ -104,7 +104,7 @@ describe('the settings', () => {
   const chosen: AppSettings = {
     gpuAcceleration: true, autoLookupOnline: false, autoUpdate: true, window: { x: 1, y: 2, width: 900, height: 700, maximized: false },
     autoImportFolder: 'E:\\New', autoImportKnown: ['one'], downloadFolders: [{ path: 'E:\\Mangas', layout: 'series' }, { path: 'Q:\\Gone', layout: 'flat' }], webDownloadFolder: 'E:\\Web', webDownloadDrive: 4711, keepAhead: 0,
-    downloadMappings: { berserk: 'old-id', lost: 'nobody', naruto: removedNow(5) }, upscaleOutputFolder: 'Q:\\Up', upscaleModel: 'x4plus-anime', translator: 'claude', lightMode: 'on', upscaleFor: 1440,
+    downloadMappings: { berserk: 'old-id', lost: 'nobody', naruto: removedNow(5) }, upscaleOutputFolder: 'Q:\\Up', upscaleModel: 'x4plus-anime', translator: 'claude', lightMode: 'on', animeStops: false, upscaleFor: 1440,
     anilistClientId: '123', anilistUserName: 'somebody', anilistUserId: 7, weeklyBackupFolder: 'E:\\Copies'
   }
   const here = new Map<string, string | null>([['E:\\New', 'D:\\New'], ['E:\\Mangas', 'D:\\Mangas'], ['E:\\Web', 'D:\\Web'], ['E:\\Copies', 'D:\\Copies']])
@@ -116,7 +116,7 @@ describe('the settings', () => {
       gpuAcceleration: true, autoLookupOnline: false, autoUpdate: true, autoImportFolder: 'D:\\New', autoImportKnown: ['one'],
       // One that is not here is not forgotten: it may lie on a drive that comes back. The drive of the folder for downloads is looked at again.
       downloadFolders: [{ path: 'D:\\Mangas', layout: 'series' }, { path: 'Q:\\Gone', layout: 'flat' }], webDownloadFolder: 'D:\\Web', keepAhead: 0,
-      downloadMappings: { berserk: 'new-id', naruto: removedNow(5) }, upscaleModel: 'x4plus-anime', translator: 'claude', lightMode: 'on', upscaleFor: 1440, anilistClientId: '123', weeklyBackupFolder: 'D:\\Copies'
+      downloadMappings: { berserk: 'new-id', naruto: removedNow(5) }, upscaleModel: 'x4plus-anime', translator: 'claude', lightMode: 'on', animeStops: false, upscaleFor: 1440, anilistClientId: '123', weeklyBackupFolder: 'D:\\Copies'
     })
   })
 

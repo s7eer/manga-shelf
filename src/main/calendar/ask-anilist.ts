@@ -4,7 +4,7 @@ import type { AniListClient } from '../anilist'
 import { LookupError } from '../lookup'
 
 /** Only the second version of the state knows works that are on a break; the first calls them running. */
-const FIELDS = 'id title { romaji english native } synonyms countryOfOrigin format status(version: 2) chapters popularity startDate { year month day } coverImage { extraLarge large } siteUrl'
+export const FIELDS = 'id title { romaji english native } synonyms countryOfOrigin format status(version: 2) chapters popularity startDate { year month day } coverImage { extraLarge large } siteUrl'
 /** Novels have the names of their manga, and a day of their own that is never known. */
 const READ = 'type: MANGA, format_not: NOVEL, isAdult: false'
 

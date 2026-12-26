@@ -11,6 +11,9 @@ import { isOnlyOpened } from '../../../shared/opened'
 import { chapterPageCount } from '../../../shared/variants'
 import { presentError } from '../../../shared/errors'
 import { pressMeans } from '../../../shared/gestures'
+import { AnimeLine, PageFlag } from '../anime/AnimeFlag'
+import { animeInStrip, flagOnSpread, saidOf } from '../anime/anime-marks'
+import { useAnimeMarks } from '../anime/useAnimeMarks'
 import { useLibrary, volumesOf, type ChapterMeta } from '../state/library'
 import { partName, volumeWords } from '../library/work-facts'
 import { useUpscaling } from '../state/upscaling'
@@ -276,6 +279,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     [sizeOf, available, fit, zoom, direction]
   )
   const layout = step ? layoutFor(step) : null
+  /** Where the anime stops: over a page, on the card behind the last one, between two chapters, and in the list of them. */
+  const anime = useAnimeMarks({ series }), mark = anime.get(chapterKey), note = mark && saidOf(mark), flag = flagOnSpread(mark, layout, info?.pageCount ?? 0, info?.wide ?? NO_PAGES, available.height, rtl)
 
   // Nothing tells yet how the pages lie: the first two are drawn before they are shown, and tell it.
   const asks = mode === 'spread' && !deciding && !!info && !isShown && !!step && !info.wide.size && !step.pages.every((page) => wasSeen(sides, page))
@@ -501,8 +506,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         // The turn shows exactly what the pages show: the enhanced copy when there is one, and the translation.
         const overlayFor = translatedFor(info.url)
         setFlip(makeFlip(++flipId.current, side,
-          { layout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? oldCanvas(page), end: endCard },
-          { layout: newLayout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? rendered.get(page), end: endCard }))
+          { layout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? oldCanvas(page), end: endCard, note, flag: mark && flag && { left: flag.left, node: <PageFlag mark={mark} at={flag} /> } },
+          { layout: newLayout, overlayFor, canvasFor: (page) => enhancedFor(info.url, page) ?? rendered.get(page), end: endCard, note }))
       }
       nextOpens()
       goBy(steps)
@@ -519,7 +524,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
     } finally {
       wait.end(made)
     }
-  }, [busy, keep, startWaiting, info, error, downwards, deciding, asks, begin, spreadWindow, stepIndex, steps, goBy, goOn, openChapter, prevChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome, keepChrome])
+  }, [busy, keep, startWaiting, info, error, downwards, deciding, asks, begin, spreadWindow, stepIndex, steps, goBy, goOn, openChapter, prevChapter, layoutFor, layout, rtl, enhancedFor, translatedFor, pageReader, hideChrome, keepChrome, mark, flag, note])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (busy()) { keep((now) => now.advance(delta)); return }
@@ -657,6 +662,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }
 
   const backLabel = backLabelOf(stack[stack.length - 2]?.route, library.series)
+  const lastMark = animeInStrip(anime, '', chapters[chapters.length - 1]?.key, asStrip).above
   const nextLabel = nextChapter ? nextChapter.label : null
   const hint = downwards ? 'Read downwards · Space goes on · Shift and Space go back' : rtl ? 'Read right to left · ← next · → previous' : 'Read left to right → next · ← previous'
   const counter = error ? 'Could not open this chapter' : !info || !step || deciding || asks ? 'Loading…'
@@ -700,7 +706,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       />
       {chaptersOpen && (
         <ChapterPanel chapters={panelChapters} current={chapterKey} previous={prevChapter?.key ?? null} next={nextChapter?.key ?? null}
-          left={where.back?.inside ? { id: where.back.chapterKey, words: where.back.inside } : null}
+          left={where.back?.inside ? { id: where.back.chapterKey, words: where.back.inside } : null} anime={anime}
           onOpen={(key) => { hideChrome(); openChapter(key) }} onClose={() => toggleChapters(false)} />
       )}
 
@@ -739,10 +745,10 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
             onPlace={onPlace} onThrough={through.set} begun={begun} onRead={readInStrip}
             onScrolled={(by) => { chrome.scrolled(by); where.scrolled(by / available.height) }}
             onBefore={() => goOn(-1, 'last')}
-            end={<><p className="eyebrow">End of chapter</p><p className="micro">{isOnlyOpened(series) ? 'No more files here.' : 'You reached the end of the series.'}</p></>}
+            end={<>{lastMark && <AnimeLine mark={lastMark} row="div" />}<p className="eyebrow">End of chapter</p><p className="micro">{isOnlyOpened(series) ? 'No more files here.' : 'You reached the end of the series.'}</p></>}
             renderChapter={(slot) => (
               <FileChapter key={slot.id} slot={slot} series={series} variant={editionOf(slot.id)} reading={slot.id === chapterKey ? pos : null}
-                enhance={enhance.on} retryToken={renderEpoch} saveMeta={saveMeta} onPageError={(e) => setRenderError(presentError(e).message)} />
+                enhance={enhance.on} retryToken={renderEpoch} anime={animeInStrip(anime, slot.id, beside(slot.id, -1)?.key, asStrip)} saveMeta={saveMeta} onPageError={(e) => setRenderError(presentError(e).message)} />
             )}
           />
         )}
@@ -758,7 +764,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
                 if (box.kind === 'end') {
                   return (
                     <EndCard key="end" placement={`${solo}${edge}`} width={box.width} height={box.height}
-                      words={endCard} nextLabel={nextLabel}
+                      words={endCard} nextLabel={nextLabel} mark={mark}
                       onNext={() => goOn(1)} />
                   )
                 }
@@ -777,6 +783,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
                   </button>
                 )
               })}
+              {mark && flag && <PageFlag mark={mark} at={flag} />}
               {flip && <FlipLeaf key={flip.id} spec={flip} onDone={() => setFlip((f) => (f?.id === flip.id ? null : f))} />}
             </div>
           ) : (

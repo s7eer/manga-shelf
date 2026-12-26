@@ -9,7 +9,7 @@ The newest version stands first. The installed app updates itself; the files of 
 - **One search says who has what:** which chapters each site has of a work, where some are missing, and where you can go on. A work moves to another
   site with your place, your bookmarks and your saved chapters.
 - **The pages of a work are new.** Whole covers on one shelf, all chapters on a ruler, and the next one always one press away. Looking into an older
-  chapter no longer loses your place.
+  chapter no longer loses your place. Where there is an anime, a flag shows the chapter at which it stopped, there and while you read.
 - **A calendar** says when the next chapter of your works comes, and reminds you if you like.
 - **Reading without a connection:** the next three chapters from a site are ready while you read, and downloads go on by themselves.
 - **Two pages lie side by side as in the book.** The app sees it in the pages of each chapter. Where it is wrong, S shifts them by one, and the

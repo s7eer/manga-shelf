@@ -67,6 +67,9 @@ import { registerPagePictures } from './page-picture'
 import { registerTranslation } from './translate-ipc'
 import { registerTextMenu, tellTextMenu } from './text-menu'
 import { registerNovelIpc } from './novel-ipc'
+import { registerAnimeStops } from './anime/ipc'
+import { AnimeStops } from './anime/service'
+import { AnimeStore } from './anime/store'
 import { UPDATES_HOST } from './calendar/ask-updates'
 import { PoliteAsker } from './calendar/asker'
 import { registerCalendar } from './calendar/ipc'
@@ -931,6 +934,10 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   ipcMain.handle('settings:set-auto-lookup', (_event, on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('Invalid online lookup setting')
     return settings.setAutoLookupOnline(on)
+  })
+  ipcMain.handle('settings:set-anime-stops', (_event, on: unknown) => {
+    if (typeof on !== 'boolean') throw new Error('Invalid anime setting')
+    return settings.setAnimeStops(on)
   })
   ipcMain.on('app:relaunch', requestRestart)
 
@@ -1882,8 +1889,9 @@ if (!hasInstanceLock) {
       const tellWindow = (channel: string, news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       const asker = new PoliteAsker({ fetch: calendarFetch({ fake: app.isPackaged ? undefined : process.env.MANGA_SHELF_CALENDAR_API, env: process.env, real: siteNetwork.fetch, local: net.fetch }), gapMs: (host) => envNumber('MANGA_SHELF_CALENDAR_GAP_MS', host === UPDATES_HOST ? 1100 : 2000) })
       const mayLookUp = (): boolean => settings.get().autoLookupOnline !== false
+      const calendarStore = new CalendarStore(userData)
       calendar = new CalendarService({
-        store: new CalendarStore(userData),
+        store: calendarStore,
         aniList: anilistClient,
         asker,
         allowed: mayLookUp,
@@ -1894,6 +1902,10 @@ if (!hasInstanceLock) {
         service: calendar, reminders, send: tellWindow, Notification, focus: focusMainWindow,
         openPage: (url) => { if (externalLinksEnabled) void shell.openExternal(url).catch((error) => console.error('The page could not be opened', error)) }
       })
+      registerAnimeStops(ipcMain, new AnimeStops({
+        store: new AnimeStore(userData), calendar: calendarStore, asker, aniList: anilistClient, lookup: (query) => anilist.lookup(query), table: knownWorks,
+        isOn: () => settings.get().animeStops !== false, allowed: mayLookUp
+      }))
       // MANGA_SHELF_SOURCES_OFF keeps offline suites and an offline launch off the network.
       const siteOptions = {
         fetch: siteNetwork.fetch,

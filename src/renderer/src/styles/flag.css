@@ -1,0 +1,94 @@
+/* The flag of the anime (docs/design-system.md, "The flag"): a thin pole and a small cloth, leaning like every plate, gold with black words.
+   A dark hair around both keeps them apart from the white of a page and of the ruler. */
+.flag { position: absolute; width: 3px; background: var(--gold); outline: 1px solid var(--bg); transform: skewX(var(--lean)); transform-origin: 0 100%; pointer-events: none; }
+.flag > b { --notch: 5px; position: absolute; top: -1px; left: -1px; isolation: isolate; display: grid; align-items: center; width: max-content; min-height: 20px; padding: 0 var(--s4) 0 var(--s3); color: var(--on-light); font: 700 var(--t-small)/1.25 var(--font); white-space: nowrap; }
+.flag > b::before, .flag > b::after { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--bg); clip-path: polygon(0 0, 100% 0, calc(100% - var(--notch)) 50%, 100% 100%, 0 100%); }
+.flag > b::after { inset: 1px 2px 1px 1px; background: var(--gold); }
+.flag > b > span { min-width: 0; transform: skewX(calc(var(--lean) * -1)); }
+/* Its cloth flies to the left. */
+.flag.is-back > b { left: auto; right: -1px; padding: 0 var(--s3) 0 var(--s4); }
+.flag.is-back > b::before, .flag.is-back > b::after { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, var(--notch) 50%); }
+.flag.is-back > b::after { inset: 1px 1px 1px 2px; }
+
+/* An earlier season, or the last one that is known of an anime that goes on: a dark cloth with words in gold. */
+.flag.is-quiet { background: color-mix(in srgb, var(--gold) 62%, var(--bg)); }
+.flag.is-quiet > b { color: var(--gold); font-weight: 600; }
+.flag.is-quiet > b::after { background: var(--raised); }
+
+/* It can come later than what it stands on. */
+.flag { animation: flag-comes var(--move) var(--ease) backwards; }
+@keyframes flag-comes { from { opacity: 0; } }
+
+/* The same without words. */
+.flag-sign { flex: none; width: 13px; height: 16px; fill: var(--gold); }
+
+/* ---- On the ruler of chapters: higher than the red line. The seasons before the last one are small strokes over the bar ---- */
+.ruler-flag { z-index: 1; top: -29px; bottom: -4px; transform-origin: 0 calc(100% - 4px); }
+.ruler-flag > b { pointer-events: auto; }
+.can-pick .ruler-flag > b { cursor: pointer; }
+.ruler-flag.is-small { top: -13px; bottom: 0; outline: none; background: linear-gradient(var(--gold) 0 0) 0 0 / 100% 10px no-repeat; transform-origin: 0 100%; }
+/* It is found by a hand that does not aim at a hair. */
+.ruler-flag.is-small::before { content: ''; position: absolute; inset: -5px -7px auto; height: 16px; pointer-events: auto; }
+.is-bar .ruler-flag { top: -17px; bottom: -3px; transform-origin: 0 calc(100% - 3px); }
+.is-bar .ruler-flag > b { min-height: 16px; }
+.is-bar .ruler-flag.is-small { top: -11px; bottom: 0; background-size: 100% 8px; transform-origin: 0 100%; }
+/* What one points at says it, too: over the cloth. */
+.ruler-says:has(em) { bottom: calc(100% + var(--s6)); }
+.is-bar .ruler-says:has(em) { bottom: calc(100% + var(--s5) - var(--s1)); }
+.ruler-says em { display: inline-block; margin: calc(var(--s1) * -1) calc(var(--s2) * -1) calc(var(--s1) * -1) var(--s2); padding: var(--s1) var(--s2); border-radius: 0 var(--r-press) var(--r-press) 0; background: var(--gold); font-style: normal; }
+
+/* ---- Across a list, behind the last chapter of the anime: as high as the red line ---- */
+.flag-line { display: flex; align-items: center; gap: var(--s2); height: 30px; color: var(--gold); font: 600 var(--t-note)/1.3 var(--font); white-space: nowrap; list-style: none; }
+.flag-line b { font-weight: 600; }
+.flag-line small { min-width: 0; overflow: hidden; color: var(--muted); font: inherit; font-weight: 400; text-overflow: ellipsis; }
+.flag-line::after { content: ''; flex: 1 1 var(--s5); height: 1px; margin-inline-start: var(--s1); background: var(--gold); }
+/* An earlier season. */
+.flag-line.is-quiet { color: var(--muted); }
+.flag-line.is-quiet::after { background: color-mix(in srgb, var(--gold) 40%, var(--bg)); }
+
+/* ---- Behind the plate of a chapter, in the space before the next one, and beside the red line there ---- */
+.plate-flag { z-index: 1; top: -10px; right: -7px; bottom: -5px; transform-origin: 50% 50%; }
+.chapter-row:has(+ .is-active) > .plate-flag { right: 0; }
+/* No longer than reaches to the edge of the page from the first plate of a row, or to the red line at the head of its own. */
+.chapter-row:has(> .plate-flag) { container-type: inline-size; }
+.plate-flag > b { max-width: calc(100cqw + 30px); min-height: 17px; }
+.is-active > .plate-flag > b { max-width: calc(100cqw + 22px); }
+.plate-flag > b > span { overflow: hidden; text-overflow: ellipsis; }
+.plate-flag :is(.for-wide, .for-narrow) { display: none; }
+@container (min-width: 200px) { .plate-flag .for-usual { display: none; } .plate-flag .for-wide { display: block; } }
+@container (max-width: 128px) { .plate-flag .for-usual { display: none; } .plate-flag .for-narrow { display: block; } }
+
+/* ---- Over a page of a reader. The controls come over the head of the window: then the cloth goes down along its pole, until they leave ---- */
+.page-flag { z-index: 1; height: var(--high); margin: 0; transition: height var(--quick); }
+.page-flag > b { transition: top var(--quick); }
+.reader:not(.is-quiet) .page-flag { height: calc(var(--high) + var(--down)); }
+.reader:not(.is-quiet) .page-flag > b { top: calc(var(--down) - 1px); }
+/* It leaves with its page: on the leaf that turns, or until the leaf lands on it (styles/page-turn.css). */
+.flip-flag { position: absolute; width: 0; height: 0; }
+.flip-flag .page-flag { animation: none; }
+.flip-still .page-flag { animation: flag-goes var(--move) var(--ease) forwards; }
+@keyframes flag-goes { 50% { opacity: 1; } to { opacity: 0; } }
+.page-flag > b { max-width: min(var(--wide), 420px); min-height: 24px; font-size: var(--t-note); }
+.page-flag > b > span { overflow: hidden; text-overflow: ellipsis; }
+.page-flag small { font: 500 var(--t-small)/1.25 var(--font); }
+.page-flag.stands > b { min-height: 40px; }
+.page-flag.stands small { display: block; }
+
+/* ---- On the card at the end of a chapter ---- */
+.flag-note { position: absolute; inset: calc(50% + 84px) 0 auto; display: flex; justify-content: center; gap: var(--s2); color: var(--panel-ink); font: 600 var(--t-note)/1.35 var(--font); }
+
+/* ---- "After the anime", beside the white plate. In a row that is too short for all of them the others stand under these two ---- */
+.row-end { flex: 0 0 100%; height: 0; }
+:is(.work-does, .site-work-does):has(> .row-end) { row-gap: var(--s1); }
+/* The second row is lower than the white plate: without this the flag of the ruler would touch it. */
+.site-work-side > .site-work-does:has(> .row-end) { margin-block-end: var(--s2); }
+@media (min-width: 1241px) {
+  /* The story beside them keeps its lines. */
+  .is-wide .site-work-side:has(.after-anime) { grid-template-columns: minmax(420px, 1fr) minmax(0, auto); }
+  .is-wide .site-work-does:has(> .row-end) { justify-content: flex-end; }
+}
+
+/* ---- Between two chapters that are read downwards, over the name of the next one ---- */
+.strip-anime { position: absolute; inset-inline: 0; z-index: 1; width: min(100% - 48px, 800px); margin: var(--s4) auto 0; }
+/* Behind the last one of all. */
+.vertical-end > .flag-line::after { content: none; }

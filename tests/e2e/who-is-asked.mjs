@@ -49,6 +49,13 @@ await page.waitForTimeout(4000)
 who = names()
 ok(!who.length, `nor by the page of a work or the calendar: ${who.join(', ') || 'nobody'}`)
 
+/** Where its anime stopped, as a page of a work asks for it: one that is linked to AniList, and one on a site. */
+const askForAnime = () => page.evaluate(async () => {
+  const entry = { id: 101517, title: 'Jujutsu Kaisen', romaji: 'Jujutsu Kaisen', native: '呪術廻戦', names: [], country: 'JP', year: 2018 }, work = { title: 'Silver Road', names: [], kind: 'manga', last: 12, entry: null }
+  return Promise.all([work, { ...work, title: 'Jujutsu Kaisen', entry }].map((one) => window.mangaShelf.animeStop(one)))
+})
+ok((await askForAnime()).every((stop) => stop === null) && !(who = names()).length, `nor to know where an anime stopped: ${who.join(', ') || 'nobody'}`)
+
 await goHome(page)
 await page.click('#add')
 await page.click('[data-testid=choose-folder]')
@@ -85,9 +92,11 @@ await page.click('[data-testid=topbar-calendar]')
 await page.waitForTimeout(6000)
 await page.click('[data-testid=topbar-browse]')
 await page.waitForTimeout(6000)
+await askForAnime()
 who = names()
 const strangers = who.filter((host) => !LOOK_UPS.includes(host) && !MAGAZINES.includes(host) && !isSite(host))
 ok(who.includes('graphql.anilist.co'), 'with look-ups on AniList is asked')
+ok(who.includes('api.mangaupdates.com'), 'and MangaUpdates, also for where an anime stopped')
 ok(!strangers.length, `everybody who is asked stands in PRIVACY.md${strangers.length ? `, but not ${strangers.join(', ')}` : ''}`)
 await app.close()
 

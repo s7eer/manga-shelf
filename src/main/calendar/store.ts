@@ -3,6 +3,7 @@
  * It can be thrown away at any time: everything in it can be asked for again. What the person chose is not in here.
  */
 import { join } from 'node:path'
+import type { AnimeText } from '../../shared/anime-stop'
 import type { Day } from '../../shared/calendar/days'
 import type { IssuePageRead } from '../../shared/calendar/issue-pages'
 import { isPageId, type PageId, type PageRead } from '../../shared/calendar/pages'
@@ -23,6 +24,8 @@ export interface StoredUpdates {
   days: Day[]
   daysAt: number
   triedAt: number
+  /** What its entry says of an anime (main/anime/). Null = nothing. Absent = it was read before the app looked for that. */
+  anime?: AnimeText | null
 }
 export interface Stored<Read> {
   /** When it was read well, and what it said then. */

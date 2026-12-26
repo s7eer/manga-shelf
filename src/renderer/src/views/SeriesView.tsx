@@ -9,7 +9,10 @@ import { wayBack } from '../../../shared/way-back'
 import { lookupTitle } from '../../../shared/web-series'
 import { pageView } from '../../../shared/work-view'
 import { presentError } from '../../../shared/errors'
-import { clamp } from '../home/day-page'
+import { AfterAnime } from '../anime/AfterAnime'
+import { afterAnime, flagsFor, pictureOf } from '../anime/anime-marks'
+import { useAnimeMarks, useFromTheStart } from '../anime/useAnimeMarks'
+import { clamp, shortNumber } from '../home/day-page'
 import { useMarking } from '../library/chapter-marks'
 import { partName } from '../library/work-facts'
 import { hasBackend, isVolumeFinished, readSet, useLibrary, volumesOf } from '../state/library'
@@ -128,6 +131,14 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
   const part = volume && partName(series, volume)
   const partRead = !!volume && isVolumeFinished(volume, read)
   const ruler = useMemo(() => rulerOf(series, volumes, next, read), [series, volumes, next, read])
+  const anime = useAnimeMarks({ series }), flags = useMemo(() => flagsFor(ruler.keys, anime), [ruler, anime])
+  /** Whoever has seen the anime goes on behind it. */
+  const behind = useMemo(() => {
+    const to = afterAnime(series.chapters.map(({ key: id, number }) => ({ id, number: Number.isFinite(number) ? number : null })), anime, !next || next.step === 'start' ? null : series.chapters.indexOf(next.chapter) - Number(next.step === 'next'))
+    const chapter = to && series.chapters.find(({ key }) => key === to.id), number = chapter && shortNumber(chapter)
+    return number ? { key: chapter.key, where: `chapter ${number}`, page: pictureOf(to!.page, chapter.pageCount ?? to!.page, new Set(chapter.widePages)) ?? 1 } : null
+  }, [series, anime, next])
+  const after = useFromTheStart(behind)
 
   /** Remember the volume on this history entry, so Back from the reader lands on it, unless reading has gone on into another one. */
   const choose = useCallback((number: number) => { setError(''); replace({ name: 'shelf', seriesId: series.id, volume: number }) }, [replace, series.id])
@@ -201,6 +212,7 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
               {action.words} <span aria-hidden="true">&#8594;</span>
             </button>
           )}
+          {after && <AfterAnime where={after.where} wide={room.wide} onGo={() => openChapter(after.key, after.page, null, 'after-anime')} />}
           {back && <WayBackButton words={back.words} className="reader-control" onBack={() => openChapter(back.chapterKey, back.page, back.variant, 'way-back', back.share)} />}
           {!novel && <RemindMe series={series} />}
           {series.web && hasBackend() && <DownloadMenu series={series} next={next} read={read} />}
@@ -212,7 +224,7 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
         <>
           {!only && <VolumeShelf series={series} volumes={volumes} chosen={volume.number} here={hereAt(volumes, next)} room={room} coversSet={coversSet} onChoose={choose} onDropCover={onDropCover} />}
           {ruler.chapters.length > 1 && (
-            <ChapterRuler chapters={ruler.chapters} place={ruler.place} look="bar" volumes={only ? undefined : ruler.volumes} chosen={only ? null : volumes.indexOf(volume)}
+            <ChapterRuler chapters={ruler.chapters} place={ruler.place} look="bar" volumes={only ? undefined : ruler.volumes} chosen={only ? null : volumes.indexOf(volume)} flags={flags}
               end={series.chaptersAt ? `${ruler.chapters[ruler.chapters.length - 1].name}, ${cameWords(series.chaptersAt, Date.now())}` : undefined} label="Chapters" onPick={only ? undefined : pick} />
           )}
           {error && <p className="dialog-error" role="alert" data-testid="upscale-error">{error}</p>}
@@ -225,7 +237,7 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
               >{part!.long} <span className="more-dots" aria-hidden="true">&#183;&#183;&#183;</span></MenuButton>
             )}
           </div>}
-          {!lone && <VolumeChapters series={series} volume={volume} next={here?.step === 'done' ? null : here} left={back} reached={next!.chapter.key} upscaling={!novel} openChapter={openChapter} upscaleChapter={upscaleChapter} />}
+          {!lone && <VolumeChapters series={series} volume={volume} next={here?.step === 'done' ? null : here} left={back} reached={next!.chapter.key} anime={anime} upscaling={!novel} openChapter={openChapter} upscaleChapter={upscaleChapter} />}
           <VolumeBookmarks series={series} volume={volume} openChapter={openChapter} />
         </>
       ) : <p className="micro">This series has no chapters yet.</p>}

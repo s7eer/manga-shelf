@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { play } from '../state/motion'
 import { composeHalf, type Layout, type Printed, type Side } from './layout'
 
@@ -13,6 +13,8 @@ export interface FlipSpec {
   back: HTMLCanvasElement
   /** The old page on the other half. It stays until the leaf lands on it. */
   still: HTMLCanvasElement
+  /** What stands over a page that is left goes along: with the leaf, or with the page that stays until the leaf lands. */
+  flag: { node: ReactNode; isOnLeaf: boolean; left: number; top: number } | null
   /** The two spreads clearly differ in size, so the leaf does not cover all of the old page when it lands. */
   uneven: boolean
   /** Where the fold is on the new spread, and the size of one side of it. */
@@ -27,14 +29,17 @@ const OTHER_SIZE = 0.06
 const differs = (a: number, b: number): boolean => Math.abs(a - b) > Math.max(a, b) * OTHER_SIZE
 
 /** Take the pictures for a turn from one spread to another. Each side is large enough for both of them. */
-export function makeFlip(id: number, side: Side, from: { layout: Layout } & Printed, to: { layout: Layout } & Printed): FlipSpec {
+export function makeFlip(id: number, side: Side, from: { layout: Layout; flag?: { left: number; node: ReactNode } | null } & Printed, to: { layout: Layout } & Printed): FlipSpec {
   const other: Side = side === 'left' ? 'right' : 'left'
   const size = { width: Math.max(from.layout.width, to.layout.width) / 2, height: Math.max(from.layout.height, to.layout.height) }
+  const { flag = null } = from, isLeft = !!flag && flag.left < from.layout.width / 2
   return {
     id, side, ...size,
     uneven: differs(from.layout.width, to.layout.width) || differs(from.layout.height, to.layout.height),
     spine: to.layout.width / 2,
     top: (to.layout.height - size.height) / 2,
+    // From the corner of the half it lies on.
+    flag: flag && { node: flag.node, isOnLeaf: isLeft === (side === 'left'), left: (isLeft ? size.width : 0) - from.layout.width / 2, top: (size.height - from.layout.height) / 2 },
     front: composeHalf(from.layout, side, size, from),
     still: composeHalf(from.layout, other, size, from),
     back: composeHalf(to.layout, other, size, to)
@@ -53,9 +58,9 @@ export function FlipLeaf({ spec, onDone }: { spec: FlipSpec; onDone: () => void 
 
   useLayoutEffect(() => {
     if (!leaf.current || !front.current || !back.current || !still.current) return
-    front.current.replaceChildren(spec.front)
-    back.current.replaceChildren(spec.back)
-    still.current.replaceChildren(spec.still)
+    front.current.prepend(spec.front)
+    back.current.prepend(spec.back)
+    still.current.prepend(spec.still)
     const animations = [
       // Only the angle may change here. A filter, opacity or overflow on the leaf would flatten it, and then
       // its back shows the front from behind instead of the next page.
@@ -84,14 +89,15 @@ export function FlipLeaf({ spec, onDone }: { spec: FlipSpec; onDone: () => void 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec.id])
 
-  const { spine, top, width, height } = spec
+  const { spine, top, width, height, flag } = spec
+  const along = flag && <div className="flip-flag" style={{ left: flag.left, top: flag.top }}>{flag.node}</div>
   const left = { left: spine - width, top, width, height }
   const right = { left: spine, top, width, height }
   return (
     <>
-      <div ref={still} className="flip-still" aria-hidden="true" style={spec.side === 'left' ? right : left} />
+      <div ref={still} className="flip-still" aria-hidden="true" style={spec.side === 'left' ? right : left}>{!flag?.isOnLeaf && along}</div>
       <div ref={leaf} className={`flip-leaf from-${spec.side}${spec.uneven ? ' is-uneven' : ''}`} aria-hidden="true" style={spec.side === 'left' ? left : right}>
-        <div ref={front} className="flip-face is-front" />
+        <div ref={front} className="flip-face is-front">{flag?.isOnLeaf && along}</div>
         <div ref={back} className="flip-face is-back" />
       </div>
     </>

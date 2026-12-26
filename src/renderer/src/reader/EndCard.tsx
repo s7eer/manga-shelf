@@ -1,3 +1,5 @@
+import { AnimeNote } from '../anime/AnimeFlag'
+import { saidOf, type AnimeMark } from '../anime/anime-marks'
 import { boxStyle } from './layout'
 
 /**
@@ -16,22 +18,25 @@ interface Props {
   words: string[]
   /** The next chapter's label, or null at the end of the series. */
   nextLabel: string | null
+  /** The anime ends with this chapter, or a season of it. */
+  mark?: AnimeMark
   onNext(): void
 }
 
 /** The "End of chapter" card of the paged modes; a click continues into the next chapter. */
-export function EndCard({ placement, width, height, words: [eyebrow, title, detail], nextLabel, onNext }: Props) {
+export function EndCard({ placement, width, height, words: [eyebrow, title, detail], nextLabel, mark, onNext }: Props) {
   return (
     <button type="button" className={`page-button end-card${placement}`}
       style={boxStyle({ width, height })}
       disabled={!nextLabel}
       onClick={onNext}
-      aria-label={nextLabel ? `End of chapter. Continue to ${nextLabel}` : title}>
+      aria-label={[mark && saidOf(mark), nextLabel ? `End of chapter. Continue to ${nextLabel}` : title].filter(Boolean).join('. ')}>
       <span className="end-inner">
         <span className="eyebrow">{eyebrow}</span>
         <strong className="end-title">{title}</strong>
         {detail && <span className="micro">{detail}</span>}
       </span>
+      {mark && <AnimeNote mark={mark} />}
     </button>
   )
 }

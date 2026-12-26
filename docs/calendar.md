@@ -99,5 +99,6 @@ Home, about twenty seconds after the start.
   to its page where one fits: "Open on MangaUpdates" in the dialog of a work, and the sentence under one of yours.
 - When AniList does not answer on the first day, the works of the library still have their days: which works they are, the library knows
   itself. When MangaUpdates suddenly has no chapters for any work, what was known stays, and it is named as silent.
+- An entry of MangaUpdates also says where the anime of the work stopped. It is kept with the rest, and `anime-stops.md` tells what comes of it.
 - What was learned is kept in `calendar.json` in the app's data folder, so the Calendar also works without a connection, and says when it
   was read. The file can be deleted. The bells are in `reminders.json`.

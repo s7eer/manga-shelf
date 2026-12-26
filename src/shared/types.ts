@@ -7,6 +7,7 @@ import type { AniListMetadata, AniListMore, AniListProgressInput, AniListQuery, 
 import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, LookupResult, OnlineSearch, VolumeMapSource } from './online'
 import type { SourceApi, FollowedWork } from './sources'
 import type { SiteApi } from './sites'
+import type { AnimeApi } from './anime-stop'
 import type { BackupApi } from './backup'
 import type { CalendarApi } from './calendar/api'
 import type { FeedApi } from './feed'
@@ -339,6 +340,8 @@ export interface AppSettings {
   upscaleFor?: ScreenHeight
   /** Leave out shadows, blur and movement, and do less ahead of time. Absent = the app decides by the PC (light-mode.ts). */
   lightMode?: 'on' | 'off'
+  /** The chapter where the anime of a work stopped is marked. Absent = it is. */
+  animeStops?: false
   /** Chapters of what is read on sites that are to be here before their reader; 0 = none. Absent = the usual number (keep-ahead.ts). */
   keepAhead?: number
   /** AniList application client id (from anilist.co/settings/developer). Not a secret. */
@@ -552,7 +555,7 @@ export interface EnhanceCacheStats {
   capBytes: number
 }
 
-export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, FeedApi, BackupApi, TranslationFileApi, OpenedApi {
+export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, AnimeApi, FeedApi, BackupApi, TranslationFileApi, OpenedApi {
   /** One picker for all; the purpose only changes what stands above it. */
   pickFolder(purpose?: 'edition' | 'backups' | 'moved'): Promise<string | null>
   /** editions: configured edition folders to include in this scan (read-only). novel: the work is one already, so only books are looked for. */
@@ -602,6 +605,8 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, FeedApi,
   setLightMode(choice: LightChoice): Promise<LightMode>
   /** Turn the automatic online lookup for newly imported series on or off. */
   setAutoLookupOnline(on: boolean): Promise<AppSettings>
+  /** Mark the chapter where the anime of a work stopped, or not. */
+  setAnimeStops(on: boolean): Promise<AppSettings>
   getUpdateStatus(): Promise<UpdateSnapshot>
   onUpdateStatus(listener: (snapshot: UpdateSnapshot) => void): () => void
   setAutoUpdate(on: boolean): Promise<void>

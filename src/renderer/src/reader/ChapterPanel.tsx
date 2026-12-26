@@ -1,4 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { AnimeLine } from '../anime/AnimeFlag'
+import type { AnimeMarks } from '../anime/anime-marks'
 import { keyName } from './key-name'
 import { PlaceLeft } from './WayBackButton'
 
@@ -20,6 +22,8 @@ interface Props {
   next: string | null
   /** Where reading stopped, in a chapter that is not the open one: it opens there. */
   left: { id: string; words: string } | null
+  /** Where the anime of the work stops. */
+  anime?: AnimeMarks
   onOpen(id: string): void
   onClose(): void
 }
@@ -41,7 +45,7 @@ const Row = memo(function Row({ chapter, here, left, onOpen }: { chapter: PanelC
 })
 
 /** The chapters of the open work, inside the reader: the one before, the one after, and all of them. */
-export function ChapterPanel({ chapters, current, previous, next, left, onOpen, onClose }: Props) {
+export function ChapterPanel({ chapters, current, previous, next, left, anime, onOpen, onClose }: Props) {
   const panel = useRef<HTMLDivElement>(null)
   const [wanted, setWanted] = useState('')
   const open = useRef(onOpen)
@@ -88,7 +92,8 @@ export function ChapterPanel({ chapters, current, previous, next, left, onOpen, 
       <ol>
         {shown.map((chapter, index) => [
           chapter.group && chapter.group !== shown[index - 1]?.group && <li key={`${chapter.group}-${chapter.id}`} className="panel-group">{chapter.group}</li>,
-          <Row key={chapter.id} chapter={chapter} here={chapter.id === current} left={left?.id === chapter.id && left.id !== current ? left.words : null} onOpen={pick} />
+          <Row key={chapter.id} chapter={chapter} here={chapter.id === current} left={left?.id === chapter.id && left.id !== current ? left.words : null} onOpen={pick} />,
+          anime?.has(chapter.id) && <AnimeLine key={`anime ${chapter.id}`} mark={anime.get(chapter.id)!} />
         ])}
       </ol>
       {!shown.length && <p>No chapter is called that.</p>}

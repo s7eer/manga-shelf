@@ -36,6 +36,7 @@ import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { ChapterTranslation, KnownName, TranslateReply, TranslationSample, TranslatorStatus } from '../shared/translate'
 import { translationFiles } from './translation-files'
 import type { SiteCheck, SiteInfo, SiteStep, SiteStepState } from '../shared/sites'
+import type { AnimeStop } from '../shared/anime-stop'
 import type { CalendarSnapshot } from '../shared/calendar/api'
 import type { Reminder } from '../shared/calendar/reminders'
 import type { CalendarWork } from '../shared/calendar/work'
@@ -107,6 +108,7 @@ const api: MangaShelfApi = {
   getLightMode: () => ipcRenderer.invoke('light-mode:get') as Promise<LightMode>,
   setLightMode: (choice) => ipcRenderer.invoke('light-mode:set', choice) as Promise<LightMode>,
   setAutoLookupOnline: (on) => ipcRenderer.invoke('settings:set-auto-lookup', on) as Promise<AppSettings>,
+  setAnimeStops: (on) => ipcRenderer.invoke('settings:set-anime-stops', on) as Promise<AppSettings>,
   getUpdateStatus: () => ipcRenderer.invoke('updates:get') as Promise<UpdateSnapshot>,
   onUpdateStatus: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, snapshot: UpdateSnapshot) => listener(snapshot)
@@ -219,6 +221,7 @@ const api: MangaShelfApi = {
   getKnownWorks: () => ipcRenderer.invoke('calendar:known') as Promise<CalendarWork[]>,
   findCalendarWorks: (words) => ipcRenderer.invoke('calendar:find', words) as Promise<LookupResult<number[]>>,
   openCalendarPage: (url) => ipcRenderer.send('calendar:open-page', url),
+  animeStop: (work) => ipcRenderer.invoke('anime:stop', work) as Promise<AnimeStop | null>,
   getReminders: () => ipcRenderer.invoke('calendar:reminders') as Promise<Reminder[]>,
   setReminder: (work, on) => ipcRenderer.invoke('calendar:remind', work, on) as Promise<Reminder[]>,
   keepReminders: (changed) => ipcRenderer.invoke('calendar:keep-reminders', changed) as Promise<void>,

@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SourceChapter } from '../../../shared/sources'
+import { useFromTheStart } from '../anime/useAnimeMarks'
 import { cssVars } from '../components/common'
 import { Icon } from '../components/icons'
 import { widthOf } from '../home/day-page'
@@ -43,11 +44,15 @@ interface Props {
   firstHere: number
 }
 
-export function WorkChapters({ url, facts, heading, counts, rows: rowFacts, asked, firstHere }: Props) {
-  const { line } = facts, { entry } = useNav(), page = `${entry.id} ${url}`
+export function WorkChapters({ url, facts: known, heading, counts, rows: rowFacts, asked, firstHere }: Props) {
+  const { line } = known, { entry } = useNav(), page = `${entry.id} ${url}`
   const [state, setState] = useState<ListState>(() => lists.get(page) ?? FEW)
   const [turned, setTurned] = useState(newestFirst)
-  const change = useCallback((next: Partial<ListState>) => setState((old) => { const now = { ...old, ...next }; lists.set(page, now); return now }), [page])
+  const isChanged = useRef(false)
+  const change = useCallback((next: Partial<ListState>) => { isChanged.current = true; setState((old) => { const now = { ...old, ...next }; lists.set(page, now); return now }) }, [page])
+  /** The line of the anime would push the rows about when it came later than they did: then it waits until somebody changes the list. */
+  const early = useFromTheStart(known.anime?.size ? known.anime : null), anime = isChanged.current ? known.anime : early ?? undefined
+  const facts = useMemo(() => ({ ...known, anime }), [known, anime])
   const root = useRef<HTMLElement>(null)
   const own = useMemo(() => line.filter(({ chapter }) => chapter !== null).length, [line])
   /** What the list has to bring on the screen once it is drawn; `from`: a row that must not move for it, and where it stands. */

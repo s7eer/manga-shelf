@@ -72,6 +72,22 @@ test('how many chapters are kept ahead: the usual number until somebody chooses,
   }
 })
 
+test('the mark where an anime stopped is on until somebody switches it off', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
+  try {
+    const store = new SettingsStore(directory)
+    store.load()
+    expect(store.get()).not.toHaveProperty('animeStops')
+    expect(store.setAnimeStops(false).animeStops).toBe(false)
+    expect(new SettingsStore(directory).load().animeStops).toBe(false)
+    expect(store.setAnimeStops(true)).not.toHaveProperty('animeStops')
+    writeFileSync(store.file, JSON.stringify({ animeStops: 'no' }))
+    expect(new SettingsStore(directory).load()).not.toHaveProperty('animeStops')
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('a damaged settings file falls back to its backup', () => {
   const directory = mkdtempSync(join(tmpdir(), 'manga-settings-'))
   try {

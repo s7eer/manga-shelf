@@ -18,7 +18,7 @@ function facts(own: SourceChapter[], at: { read?: number; page?: number } = {}, 
   return { line: readUpTo(line, standing?.place ?? null), standing }
 }
 /** "287r 288r 289r | 290> 291?": r = read, > = next, ? = covered, (1-126) = not here. */
-const said = (rows: ListRow[]): string => rows.map((row) => (row.kind === 'place' ? '|' : row.kind === 'volume' ? `[${row.name}]` : row.kind === 'gap' ? `(${row.first === row.last ? row.first : `${row.first}-${row.last}`})` : `${row.number ?? row.name}${row.isRead ? 'r' : ''}${row.isNext ? '>' : ''}${row.isCovered ? '?' : ''}`)).join(' ')
+const said = (rows: ListRow[]): string => rows.map((row) => (row.kind === 'place' ? '|' : row.kind === 'anime' ? '!' : row.kind === 'volume' ? `[${row.name}]` : row.kind === 'gap' ? `(${row.first === row.last ? row.first : `${row.first}-${row.last}`})` : `${row.number ?? row.name}${row.isRead ? 'r' : ''}${row.isNext ? '>' : ''}${row.isCovered ? '?' : ''}`)).join(' ')
 const shown = ({ rows, hidden }: ListView): string => `${hidden.before} ... ${said(rows)} ... ${hidden.after}`
 
 describe('the chapters around the place', () => {

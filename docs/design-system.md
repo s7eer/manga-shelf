@@ -29,7 +29,7 @@ something new, add it to `system.css` with a name that says what it is for, then
 
 | For | Names |
 | --- | --- |
-| Colour | by purpose: `--bg`, `--surface`, `--raised`, `--edge`, `--line`; words `--text`, `--soft`, `--muted`, `--dim`; `--red`, `--leaf` (new, ready), `--gold` (waiting for you) |
+| Colour | by purpose: `--bg`, `--surface`, `--raised`, `--edge`, `--line`; words `--text`, `--soft`, `--muted`, `--dim`; `--red`, `--leaf` (new, ready), `--gold` (waiting for you, and the flag of the anime) |
 | Type | `--t-small` 12, `--t-note` 13, `--t-plate` 14, `--t-body` 15, `--t-name` 17, `--t-head` 24, and the ones that follow the window: `--t-title` (a page), `--t-hero` (the work on Home), `--t-cover` (printed on a cover) |
 | Weight | 400, 500, 600, 700 |
 | Space | `--s1` to `--s7`: 4, 8, 12, 16, 24, 32, 48. Hairlines of 1 or 2px, and whole areas of 60px and up, are written out |
@@ -198,6 +198,24 @@ return <div ref={ref}>{rows.map(({ key, slots }) => <LeanStrip key={key} slots={
   only once it comes near, `onDrawn` tells that they are. `fills` of a group keeps the free places of its last row for works that are on their way.
 - A volume of the ruler with `isPart` is a few chapters no book holds: it is called by the first of them, "Chapter 1", "11", "21".
 - `chaptersOf([[1, 15], [17, 26]], { last: 327 })` makes the chapters of a ruler out of numbers, `placeAt(chapters, 26)` a place in them, `hereWords` and `missingWords` say them in words. `onPick` gives the index of a chapter, also of one that is not here.
+
+## The flag
+
+Where the anime of a work stops stands a small flag: a thin leaning pole and a cloth in `--gold` with black words. Red is the reader's own place, so the flag is told by its
+shape and its word as well as by its colour. Nothing explains it, and a work without an anime has no word about one. Where an anime ends and in which chapter of a list that is
+stands in [anime-stops.md](anime-stops.md); the parts in `src/renderer/src/anime/` draw it. `node tests/e2e/anime-flag.mjs` goes through all of them.
+
+| Where | Part | What to know |
+|---|---|---|
+| On the ruler | `flagsFor`, and `flagsOn` in `strips/chapter-ruler.ts` | In the space behind the chapter, higher than the red line, and beside it where both belong there. The cloth flies back where it would leave the ruler. Small strokes are the seasons before; pointed at, each says its name. A press leads to the chapter. Where the anime goes on, or stops at a chapter the list does not have, the last season that is known has a dark cloth. |
+| In a list | `AnimeLine`, `PlateFlag` | A gold line as high as the red one, or a flag in the space between two plates, which says as much as has room on its plate. Behind an earlier season both are quieter. |
+| Over a page | `PageFlag`, `flagOver` | At the side where the page ends as it is read, on the page the anime ends on, or on the last one where nobody knows it. In the black over the page where there is enough, else it hangs over the edge and covers 40 px at most. It takes no press and moves nothing, goes down under the controls while they are there, and turns over with its leaf (`reader/FlipLeaf.tsx`). |
+| Read downwards | `animeInStrip` | Over the page the anime ends on. Where nobody knows the page it is the line between two chapters, and in a strip always: its pieces are no printed pages. |
+| On the card behind the last page | `AnimeNote` | In words. `drawEndCard` in `reader/layout.ts` draws the same for a leaf that turns. |
+| "After the anime, chapter 182" | `AfterAnime`, `afterAnime` | A quiet plate beside the white button, for whoever has not read so far. It gets shorter where that keeps all plates in one row. Where it does not, these two stand together and the others under them. |
+
+**What is known late moves nothing.** The flag itself comes whenever it is known. The line in a list and the plate would push others aside: they are there when it was known as soon
+as the page was (`useFromTheStart`), else at the next visit, or once somebody changes the list.
 
 ## What a search found
 

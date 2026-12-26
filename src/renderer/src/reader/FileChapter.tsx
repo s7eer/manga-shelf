@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import type { ImagePage, Series } from '../../../shared/types'
+import type { StripAnime } from '../anime/anime-marks'
 import { MAX_EDGE, getPageSize, peekPageSize, type PageSize } from '../pdf/renderer'
 import { MAX_PIXELS, imagePages, isImageSource } from '../pdf/sources'
 import type { ChapterMeta } from '../state/library'
@@ -82,12 +83,13 @@ interface Props {
   reading: number | null
   enhance: boolean
   retryToken: number
+  anime?: StripAnime
   saveMeta(chapterKey: string, variant: string | null, meta: ChapterMeta): void
   onPageError(error: unknown): void
 }
 
 /** A chapter from the disk in the strip. */
-export function FileChapter({ slot, series, variant, reading, enhance, retryToken, saveMeta, onPageError }: Props) {
+export function FileChapter({ slot, series, variant, reading, enhance, retryToken, anime, saveMeta, onPageError }: Props) {
   const chapter = series.chapters.find((entry) => entry.key === slot.id)
   const { info, error, retry } = useChapterInfo(series, chapter, variant, 1, saveMeta)
   // Only what the file itself says is laid into the strip: with pages that were counted once, a chapter could end too soon and count as read.
@@ -99,7 +101,7 @@ export function FileChapter({ slot, series, variant, reading, enhance, retryToke
   const reader = useMemo(() => (url ? { sourceUrl: url, pageCount: count } : null), [url, count])
   useEffect(() => { if (reader) void translationStore.open(reader, series.title) }, [reader, series.title])
   return (
-    <StripChapterFrame slot={slot} label={chapter?.label ?? 'Chapter'} error={error} onRetry={retry}>
+    <StripChapterFrame slot={slot} label={chapter?.label ?? 'Chapter'} error={error} onRetry={retry} anime={anime} rtl={series.readingDirection === 'rtl'}>
       {(page, box) => pages && reader && (
         <>
           <FilePage url={pages.url} page={page} picture={pages.pictures?.[page - 1]} box={box} near={near}

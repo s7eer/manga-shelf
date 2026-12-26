@@ -1,4 +1,6 @@
 import { memo, useEffect, type ReactNode } from 'react'
+import { AnimeLine, PageFlag } from '../anime/AnimeFlag'
+import { flagOver, pageOfMark, type StripAnime } from '../anime/anime-marks'
 import type { StripSlot } from './ChapterStrip'
 import { boxStyle } from './layout'
 import type { StripPage } from './strip-math'
@@ -12,6 +14,9 @@ interface Props {
   onRetry(): void
   /** Where else one that did not open can be read. */
   elsewhere?: ReactNode
+  /** Where the anime of the work stops: over this chapter, or over one of its pages. */
+  anime?: StripAnime
+  rtl?: boolean
   /** What a page shows while it is near the window. */
   children(page: number, box: StripPage): ReactNode
 }
@@ -22,15 +27,17 @@ const Far = memo(function Far({ page, top, width, height }: { page: number } & S
 })
 
 /** One chapter in the strip: the line with its name, and its pages where the strip has laid them. */
-export function StripChapterFrame({ slot, label, error, onRetry, elsewhere, children }: Props) {
+export function StripChapterFrame({ slot, label, error, onRetry, elsewhere, anime, rtl = true, children }: Props) {
   const { id, box, head, near, fail } = slot
   const failed = !!error
   useEffect(() => {
     fail(id, failed)
     return () => fail(id, false)
   }, [id, failed, fail])
+  const flagged = anime?.over && pageOfMark(anime.over, box.pages.length, new Set(box.pages.flatMap(({ width, height }, index) => (width > height ? [index + 1] : []))))
   return (
     <section className="strip-chapter" data-chapter={id} aria-label={label}>
+      {head > 0 && anime?.above && <div className="strip-anime" style={{ top: box.top }}><AnimeLine mark={anime.above} row="div" /></div>}
       {head > 0 && <h2 className="strip-name" style={{ top: box.top, height: head }}><span>{label}</span></h2>}
       {!box.pages.length && (
         <div className="strip-waiting" style={{ top: box.top + head, height: box.bottom - box.top - head }} role={error ? 'alert' : 'status'}>
@@ -49,6 +56,7 @@ export function StripChapterFrame({ slot, label, error, onRetry, elsewhere, chil
             <div className="vpage-sheet" data-hangs={own ? undefined : hangs} style={own ? { top: 'auto', height: own } : undefined}>
               {children(page, own ? { ...at, top: top + height - own, height: own } : at)}
             </div>
+            {page === flagged && <PageFlag mark={anime!.over!} at={flagOver({ boxes: [{ page, width }], height }, page, height, rtl)!} />}
           </div>
         )
       })}

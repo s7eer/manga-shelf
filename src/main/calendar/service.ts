@@ -464,7 +464,7 @@ export class CalendarService {
       return days.length ? 'days' : 'none'
     }
     const entry = number ? await entryOf(asker, number) : await findEntry(asker, work)
-    keep(entry ? { id: entry.id, magazines: entry.magazines, resting: entry.resting, entryAt: this.now() } : { id: number ?? null, entryAt: this.now() })
+    keep(entry ? { id: entry.id, magazines: entry.magazines, resting: entry.resting, anime: entry.anime, entryAt: this.now() } : { id: number ?? null, entryAt: this.now() })
     return 'entry'
   }
 

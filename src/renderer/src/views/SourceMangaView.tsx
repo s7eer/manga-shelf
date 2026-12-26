@@ -11,6 +11,9 @@ import type { SourceChapter, SourceId, SourceMangaDetails } from '../../../share
 import type { Series } from '../../../shared/types'
 import { wayBack } from '../../../shared/way-back'
 import { oldestFirst, siteChapters, withUnlisted } from '../../../shared/web-series'
+import { afterAnime, flagsFor } from '../anime/anime-marks'
+import { AfterAnime } from '../anime/AfterAnime'
+import { useAnimeMarks, useFromTheStart } from '../anime/useAnimeMarks'
 import { MenuButton } from '../components/MenuButton'
 import { NamesBook } from '../components/NamesBook'
 import { showNotice } from '../components/Notices'
@@ -116,7 +119,8 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   const standing = useMemo(() => (!reader ? null : there ? standingFrom(reader, bare, there.at.number) : standingOf(reader, bare)), [reader, bare, there])
   /** The ruler is filled up to the place. The list has a tick only where the library has one, so that it can be taken away. */
   const line = useMemo(() => readUpTo(bare, standing?.place ?? null), [bare, standing])
-  const listFacts = useMemo(() => ({ line: bare, standing, isElsewhere: there !== null }), [bare, standing, there])
+  const anime = useAnimeMarks({ series, site: work }), flags = useMemo(() => flagsFor(line.map(({ chapter }) => chapter?.url), anime), [line, anime])
+  const listFacts = useMemo(() => ({ line: bare, standing, isElsewhere: there !== null, anime }), [bare, standing, there, anime])
   const next = standing && standing.next.step !== 'start' ? standing.next : null, nextIndex = nextIndexOf(listFacts), entry = line[nextIndex] ?? null
   /** All that is here was read, and another site goes on. */
   const isDone = next?.step === 'done', missing = isDone ? line.slice(nextIndex + 1).flatMap(({ chapter, number }) => (chapter === null && number !== null ? [number] : [])) : []
@@ -148,6 +152,12 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
     if (instead) void openPlace(instead, chapter.number)
     else if (work) openWebChapter(work, chapter.url, own && next?.chapter.file === chapter.url ? next.page : 1)
   }
+  /** Whoever has seen the anime goes on behind it. Not on the page of another site than the one it is read on: there it is asked first. */
+  const behind = useMemo(() => {
+    const to = isSilent || reading.elsewhere ? null : afterAnime(bare.map(({ chapter, number: own }) => ({ id: chapter?.url ?? '', number: own })), anime, standing?.place?.index ?? null), chapter = to && readable.find(({ url: id }) => id === to.id)
+    return chapter ? { chapter, page: to!.page } : null
+  }, [isSilent, reading.elsewhere, bare, anime, standing, readable])
+  const after = useFromTheStart(behind, name !== null && settled && (!asking || work !== null))
   /** The first chapter that is still to be read: the menu of downloads begins there. */
   const start = ((at) => (at < 0 ? null : (readable.slice(at).find((chapter) => !read.has(chapter.url)) ?? readable[readable.length - 1]).url))(readable.findIndex((chapter) => chapter.url === next?.chapter.file))
 
@@ -264,6 +274,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
               onBest={(place) => void openPlace(place, number, true)} onHere={() => { if (source && details) choose({ source, work: details }, null, true) }}
               onNext={() => openWebChapter(work!, next!.chapter.file, next!.page)} onFirst={() => openChapter(first!)}
             />
+            {after && <AfterAnime where={`chapter ${after.chapter.number}`} wide={room.wide} onGo={() => openWebChapter(work!, after.chapter.url, after.page)} />}
             {back && backIn && <WayBackButton words={back.words} className="reader-control" onBack={goBack} />}
             {isSilent ? (best || goesOnHere) && <button type="button" className="reader-control" id="source-again" onClick={tryAgain.run}>{tryAgain.label}</button> : (
               <>
@@ -281,7 +292,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
       />
       {isAwaited ? <RulerBone isLow={!facts.banner} /> : isCounted && (
         <div className="site-work-ruler">
-          <ChapterRuler chapters={line} place={isSilent ? null : standing?.place ?? null} picture={facts.banner && webImageSrc(facts.banner)} note={note} label={`Chapters of ${name}`} onPick={(index) => setAsked({ index })} />
+          <ChapterRuler chapters={line} place={isSilent ? null : standing?.place ?? null} picture={facts.banner && webImageSrc(facts.banner)} note={note} flags={flags} label={`Chapters of ${name}`} onPick={(index) => setAsked({ index })} />
         </div>
       )}
       <div className="site-work-columns">

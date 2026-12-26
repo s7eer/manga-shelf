@@ -9,7 +9,7 @@ Manga Shelf has no account, no advertising and no tracking. Nothing is sent to t
 | To | When | What | How to stop it |
 | --- | --- | --- | --- |
 | GitHub | Shortly after the start and every six hours | The question for a newer version, with a random number the updater made for this installation, and the download. GitHub shows everybody how often a file was downloaded, not by whom | Settings, Updates |
-| MangaUpdates, pages of Japanese magazines, the shop Fujisan | For the Calendar and its reminders. MangaUpdates also for works in **Sites** that nobody else knows | Names and numbers of works | The same switch |
+| MangaUpdates, pages of Japanese magazines, the shop Fujisan | For the Calendar and its reminders. MangaUpdates also for works in **Sites** that nobody else knows, and when you open a work, to know where its anime stopped | Names and numbers of works | The same switch. For the anime alone: Settings, Reading, **Where the anime stopped** |
 | The sites in the app | When you open **Sites**, search, read or download, on the page of a work from a site to see which others have it, for the next chapters of what you read, and for new chapters of the works you follow or keep on your shelf: after the start and every six hours, or every hour for a work with a bell | What a browser sends, without an account, and the name that is looked for | Unfollow or remove the work. Turn off Settings, Reading, **Next chapters from sites**: then only the next one is fetched, near the end of a chapter. A site that is not built in can be removed in **Sites** |
 | ComicVine | Only with a key of your own | Names of works, and your key | Settings, Accounts |
 | Your list on AniList | Only when you connected it | The number of the last chapter you finished, and whether you finished the work | Settings, Accounts |
@@ -44,7 +44,7 @@ If the app sends anything that is not on this page, that is a fault: please [rep
 | إلى أين | متى | ماذا | كيف توقفه |
 | --- | --- | --- | --- |
 | GitHub | بعد التشغيل بقليل، ثم كل ست ساعات | السؤال عن إصدار أحدث، ومعه رقم عشوائي صنعه المحدّث لهذه النسخة، ثم التحميل. يعرض GitHub للجميع كم مرة حُمّل الملف، لا من حمّله | Settings ثم Updates |
-| MangaUpdates وصفحات المجلات اليابانية ومتجر Fujisan | للتقويم وتذكيراته. وMangaUpdates أيضًا للأعمال التي في صفحة **Sites** ولا يعرفها غيره | أسماء الأعمال وأرقامها | الخيار نفسه |
+| MangaUpdates وصفحات المجلات اليابانية ومتجر Fujisan | للتقويم وتذكيراته. وMangaUpdates أيضًا للأعمال التي في صفحة **Sites** ولا يعرفها غيره، وحين تفتح عملًا لمعرفة أين توقف الأنمي | أسماء الأعمال وأرقامها | الخيار نفسه. وللأنمي وحده: Settings ثم Reading، خيار **Where the anime stopped** |
 | المواقع التي في التطبيق | حين تفتح صفحة **Sites** أو تبحث أو تقرأ أو تحمّل، وفي صفحة عمل من أحد المواقع لمعرفة أي المواقع الأخرى عنده، وللفصول التالية مما تقرؤه، وللفصول الجديدة من الأعمال التي تتابعها أو على رفك: بعد التشغيل وكل ست ساعات، أو كل ساعة لعمل وضعت له جرسًا | ما يرسله أي متصفح، بلا حساب، والاسم الذي يُبحث عنه | ألغِ متابعة العمل أو احذفه. وأوقف Settings ثم Reading، خيار **Next chapters from sites**: عندها لا يُجلب إلا الفصل التالي حين تقترب من نهاية الفصل. والموقع الذي ليس مدمجًا في التطبيق تستطيع حذفه من صفحة **Sites** |
 | ComicVine | إذا وضعت مفتاحك فقط | أسماء الأعمال ومفتاحك | Settings ثم Accounts |
 | قائمتك في AniList | إذا ربطتها فقط | رقم آخر فصل أنهيته، وهل أنهيت العمل | Settings ثم Accounts |

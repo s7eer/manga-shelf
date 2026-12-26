@@ -96,6 +96,19 @@ await page.click('[data-testid=find-on-sites]')
 ok(await until(async () => await page.locator('#site-search').inputValue() === 'Sword Bee'), 'and is looked for on all sites')
 await page.click('[data-testid=topbar-calendar]')
 
+/* ---------- where an anime stopped ---------- */
+const stopOf = (id, title, native) => page.evaluate(async ([id, title, native]) => (await window.mangaShelf.animeStop({ title, names: [], kind: 'manga', last: 271, entry: { id, title, romaji: title, native, names: [], country: 'JP', year: 2020 } }))?.ends.map(({ chapter, page, name }) => [chapter, page, name].filter(Boolean).join(' ')).join(' | '), [id, title, native])
+/** What was asked for it since the last time. The sites may still be asked for the work that was looked for above. */
+const askedFor = () => { const own = fake.state.asked.filter((one) => /^anilist about|^api\.mangaupdates/.test(one)); fake.state.asked.length = 0; return own.join(', ') }
+let stop, asked
+askedFor()
+;[stop, asked] = [await stopOf(30002, 'Black Sword', '黒い剣'), askedFor()]
+ok(stop === '40 Season 1' && asked === 'anilist about', `the entry of a work on the calendar says where its anime stopped, and is not read a second time (${asked})`)
+;[stop, asked] = [await stopOf(101517, 'Curse School', '呪いの学校'), askedFor()]
+ok(stop === '63 Season 1 | 181 14 Season 2' && asked.split(', ').length === 3, `that of a finished one is looked for: ${asked}`)
+;[stop, asked] = [await stopOf(101517, 'Curse School', '呪いの学校'), askedFor()]
+ok(stop === '63 Season 1 | 181 14 Season 2' && !asked && existsSync(join(DATA, 'anime.json')), 'once: from then on it is kept')
+
 /* ---------- a search ---------- */
 const before = fake.state.asked.length
 await page.fill('#calendar-search', 'الرحلة')

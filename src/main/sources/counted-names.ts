@@ -1,12 +1,12 @@
 /**
- * Some works count in their own way: "# 110", "Mission 146", "Battle 583". Taken
+ * Some works count in their own way: "# 110", "Mission 146", "Hello,Abyss 74". Taken
  * for specials without a number, their list ran backwards and "Start reading"
  * opened the end of the story. When no chapter of a list has a number and nearly
  * all names are one word with a number, that number is the chapter's.
  */
 import type { SourceChapter } from '../../shared/sources'
 
-const COUNTED = /^\s*([\p{L}][\p{L}\s.'’-]{0,24}?|)\s*#?\s*(\d{1,4}(?:\.\d{1,2})?)\s*$/u
+const COUNTED = /^\s*([\p{L}][\p{L}\s.,'’-]{0,24}?|)\s*#?\s*(\d{1,4}(?:\.\d{1,2})?)\s*$/u
 
 export function withCountedNames(chapters: SourceChapter[]): SourceChapter[] {
   if (chapters.length < 2 || chapters.some((chapter) => chapter.number !== null)) return chapters

@@ -170,6 +170,63 @@ export function chapterAt(chapters: readonly RulerChapter[], count: number, at: 
   return best
 }
 
+/* ---------- flags ---------- */
+
+/** Something that is known of the place behind a chapter, such as that the anime stops there. With a word it is a flag, else a small stroke. */
+export interface RulerFlag {
+  index: number
+  /** Said when one points at it: "The anime stops here, Season 3". */
+  says: string
+  /** What stands on its cloth. */
+  word?: string
+  /** A dark cloth. */
+  isQuiet?: boolean
+}
+export interface StandingFlag extends RulerFlag {
+  /** The foot of its pole, px. */
+  left: number
+  /** Its cloth flies to the left. */
+  isBack: boolean
+}
+interface FlagRoom {
+  total: number
+  count: number
+  /** A stroke and the space behind it, px. */
+  step: number
+  /** The stroke the red line stands before, and from where to where it goes, px from there. */
+  place: number | null
+  red: readonly [from: number, to: number]
+  /** The length of a cloth, px. */
+  cloth: number
+}
+/** A pole is so wide and stands so far before the next stroke, which is in the space between two of them; and so far from the red line, px. */
+const POLE = 3, IN_GAP = 2, FROM_RED = 2
+
+/**
+ * Where flags stand: in the space behind their chapter, beside the red line where both belong there. A cloth flies on over the next chapters,
+ * and back where it would leave the ruler or lie on the red line. Of two that fall into one space the one with a word stands there, else the last.
+ */
+export function flagsOn(flags: readonly RulerFlag[], { total, count, step, place, red: [from, to], cloth }: FlagRoom): StandingFlag[] {
+  if (count < 1) return []
+  const standing = new Map<number, StandingFlag>(), line = place === null ? null : place * step
+  const isFree = (left: number, right: number): boolean => line === null || right <= line + from || left >= line + to
+  for (const flag of flags) {
+    if (flag.index < 0 || flag.index >= total) continue
+    const stroke = strokeAt({ index: flag.index }, count, total), long = flag.word ? cloth : POLE
+    if (standing.get(stroke)?.word && !flag.word) continue
+    const left = stroke === place ? line! + to + FROM_RED : stroke * step - IN_GAP, back = stroke === place ? line! + from - FROM_RED - POLE : left
+    // To stay on the ruler matters more than the red line, which lies over a cloth.
+    const fits = left + long <= count * step, turns = back - long >= 0, isBack = turns && (!fits || (!isFree(left, left + long) && isFree(back - long, back + POLE)))
+    standing.set(stroke, { ...flag, left: isBack ? back : left, isBack })
+  }
+  return [...standing.values()]
+}
+/** Whoever points at a stroke that stands for several chapters means the one with a flag. */
+export function flaggedNear(flags: readonly RulerFlag[], own: number, count: number, total: number): number {
+  const stroke = strokesIn(own, count, total).from, all = flags.filter(({ index }) => strokesIn(index, count, total).from === stroke)
+  return (all.find(({ word }) => word) ?? all.at(-1))?.index ?? own
+}
+
 /* ---------- the numbers under it ---------- */
 
 export interface Mark {

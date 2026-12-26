@@ -1,4 +1,5 @@
 import type { FitMode, ReadingDirection } from '../../../shared/types'
+import { SIGN } from '../anime/anime-marks'
 import type { Step } from '../../../shared/spreads'
 import { STRIP_WIDTH, type PageView } from '../../../shared/work-view'
 import type { PageSize } from '../pdf/renderer'
@@ -104,15 +105,16 @@ export interface Printed {
   canvasFor(page: number): HTMLCanvasElement | HTMLImageElement | ImageBitmap | undefined
   /** Pictures laid over the page (its translation). */
   overlayFor?(page: number): Patch[] | undefined
-  /** The words on the end card, from top to bottom. */
+  /** The words on the end card, from top to bottom, and behind a small flag what is told under them. */
   end?: string[]
+  note?: string
 }
 
 /** Most pixels of one snapshot: a whole page on a 4K screen. A page zoomed in further moves a little softer. */
 const SNAPSHOT_PIXELS = 6_000_000
 
 /** The end card, close enough to the real one that nothing jumps when the leaf lands. */
-function drawEndCard(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, [eyebrow = '', title = '', detail = '']: string[]): void {
+function drawEndCard(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, [eyebrow = '', title = '', detail = '']: string[], note?: string): void {
   const colour = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name)
   const middle = x + width / 2
   const lines: [text: string, font: string, ink: string, down: number][] = [
@@ -127,13 +129,22 @@ function drawEndCard(ctx: CanvasRenderingContext2D, x: number, y: number, width:
     ctx.fillStyle = colour(ink)
     ctx.fillText(text, middle, y + height / 2 + (detail ? down : down / 1.8 + 8))
   }
+  if (!note) return
+  // As .flag-note in styles/flag.css.
+  ctx.font = `600 13px ${colour('--font')}`
+  ctx.fillStyle = colour('--panel-ink')
+  ctx.fillText(note, middle + 10, y + height / 2 + 94)
+  ctx.fillStyle = colour('--gold')
+  ctx.translate(middle - 11 - ctx.measureText(note).width / 2, y + height / 2 + 85)
+  ctx.scale(13 / 15, 16 / 18)
+  for (const part of SIGN) ctx.fill(new Path2D(part))
 }
 
 /**
  * One side of the fold as a picture, for the page turn. `size` may be larger than the spread
  * (a turn between spreads of different sizes): what is outside the pages stays clear.
  */
-export function composeHalf(layout: Layout, side: Side, size: { width: number; height: number }, { canvasFor, overlayFor, end = [] }: Printed): HTMLCanvasElement {
+export function composeHalf(layout: Layout, side: Side, size: { width: number; height: number }, { canvasFor, overlayFor, end = [], note }: Printed): HTMLCanvasElement {
   const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(SNAPSHOT_PIXELS / (size.width * size.height)))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(size.width * ratio))
@@ -157,7 +168,11 @@ export function composeHalf(layout: Layout, side: Side, size: { width: number; h
         if (here && source.width) ctx.drawImage(source, x, y, box.width, box.height)
         const patches = overlayFor?.(box.page)
         if (patches) drawPatches(ctx, patches, x, y, box.width, box.height)
-      } else drawEndCard(ctx, x, y, box.width, box.height, end)
+      } else {
+        ctx.save()
+        drawEndCard(ctx, x, y, box.width, box.height, end, note)
+        ctx.restore()
+      }
     }
     x += box.width
   }
