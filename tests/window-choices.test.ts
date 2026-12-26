@@ -17,8 +17,8 @@ const PAPERS = readNovelPrefs({ paper: 'sepia' }).paper
 
 describe('what the window keeps', () => {
   it('is saved when a person chose it, and not when it is only noted in passing', () => {
-    kept = { 'manga-shelf.novel': '{"size":26}', 'manga-shelf.web-work.https://a.com/x': '{"direction":"ltr"}', 'manga-shelf:site-art': '{}', 'manga-shelf.work-pages': '[]', other: 'x' }
-    expect(windowChoices()).toEqual({ 'manga-shelf.novel': '{"size":26}', 'manga-shelf.web-work.https://a.com/x': '{"direction":"ltr"}' })
+    kept = { 'manga-shelf.novel': '{"size":26}', 'manga-shelf.web-work.https://a.com/x': '{"direction":"ltr"}', 'manga-shelf:translate-next': 'on', 'manga-shelf:site-art': '{}', 'manga-shelf.work-pages': '[]', other: 'x' }
+    expect(windowChoices()).toEqual({ 'manga-shelf:translate-next': 'on', 'manga-shelf.novel': '{"size":26}', 'manga-shelf.web-work.https://a.com/x': '{"direction":"ltr"}' })
   })
 
   it('comes back into a window where nothing was chosen, and nothing else is written', () => {

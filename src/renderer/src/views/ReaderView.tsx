@@ -66,6 +66,8 @@ import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { useAwayDrive } from '../library/away'
 import { isArabicFile } from '../translate/already-arabic'
+import { NextChapterSwitch } from '../translate/NextChapterSwitch'
+import { nextFile } from '../translate/next-of'
 import { asksSomething, useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { TranslationPlates } from '../translation-files/menu'
@@ -305,8 +307,8 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
 
   const enhance = useEnhance({ info, active: !error, view, steps, stepIndex, pos, layoutFor, available, sizeTick })
   const pageReader = useMemo(() => (info ? { sourceUrl: info.url, pageCount: info.pageCount } : null), [info?.url, info?.pageCount]) // eslint-disable-line react-hooks/exhaustive-deps
-  const translation = useTranslation(error ? null : pageReader, series?.title ?? '', chapter?.label ?? '',
-    !downwards && step?.pages.length ? Math.min(...step.pages) : Math.max(1, pos), !!series && !!chapter && isArabicFile(series, chapter, variant))
+  const readingPage = !downwards && step?.pages.length ? Math.min(...step.pages) : Math.max(1, pos)
+  const translation = useTranslation(error ? null : pageReader, series?.title ?? '', chapter?.label ?? '', readingPage, !!series && !!chapter && isArabicFile(series, chapter, variant))
   useTranslationAhead(error || downwards ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
   const translatedFor = useCallback((url: string) => (page: number) => (translationStore.showing() ? translationStore.overlay(url, page) : undefined), [])
   /** What a page shows right now: its enhanced copy when one is on screen. */
@@ -842,7 +844,10 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
               {upscalingChapter ? 'Upscaling…' : 'Upscale whole chapter (slow)'}
             </button>
           </>}
-        />
+        >
+          <NextChapterSwitch isOpen={chrome.panel === 'view'} reader={error ? null : pageReader} title={{ work: series.title, chapter: shownChapter.label }} page={readingPage} translation={translation}
+            next={nextChapter && nextChapter.kind !== 'text' ? nextFile(series, nextChapter, editionOf(nextChapter.key)) : null} />
+        </ReaderTools>
       </ReaderDock>
 
       {menu}

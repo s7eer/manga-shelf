@@ -24,7 +24,7 @@ import type { Library } from '../../shared/types'
 import { isExplicitWork } from '../content-filter'
 import { samePicture, type PageLists } from '../page-lists'
 import { PICTURE_TYPES, pictureKind } from '../picture-kind'
-import { RANK, type WebPictures } from '../web-pictures'
+import { NoPicture, RANK, type WebPictures } from '../web-pictures'
 import type { SourceConnector, VolumeSite } from './base'
 import { picturesIn } from './novel-text'
 import type { KeptMostRead } from '../most-read'
@@ -667,10 +667,12 @@ export class SourceService {
    * One remote image as a Response, for the manga://web/ protocol host. `mayAsk` is false for a host no site has named
    * yet (after a restart): then only a picture that was fetched before is given, else null.
    */
-  async webImageResponse(url: string, options: { width?: number; mayAsk?: boolean } = {}): Promise<Response | null> {
+  async webImageResponse(url: string, options: { width?: number; mayAsk?: boolean; ahead?: boolean } = {}): Promise<Response | null> {
     const here = await this.saved?.picture(url) ?? await this.texts?.picture?.(url)
     // A saved page may become a better one (upscaled), so the window asks for it again.
     if (here) return new Response(here.bytes, { status: 200, headers: { 'Content-Type': here.contentType, 'Content-Length': String(here.bytes.length), 'Cache-Control': 'no-cache' } })
+    // Nobody waits for it: it is fetched after everything else, and lies on the disk then.
+    if (options.ahead && options.mayAsk !== false) await this.pictures?.ahead(url, new AbortController().signal).catch((error) => { throw error instanceof NoPicture ? new LookupError('rate-limited') : error })
     if (this.pictures) return this.pictures.response(url, options)
     if (options.mayAsk === false) return null
     const connector = this.connectorForHost(url)

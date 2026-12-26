@@ -13,6 +13,8 @@ export interface PageReader {
   pageCount: number
   /** The image URLs of a web chapter; library chapters are read through their source. */
   webImages?: string[]
+  /** Nobody waits for its pages: those of a site come after everything else. */
+  isAhead?: boolean
 }
 
 const PDF_WIDTH = 1150
@@ -37,7 +39,7 @@ async function picture(reader: PageReader, page: number, pdfWidth: number): Prom
   if (!reader.webImages && !isImageSource(reader.sourceUrl)) {
     return { image: await pageRenderer.render(reader.sourceUrl, page, { width: pdfWidth }, { priority: 5 }), close: () => {} }
   }
-  const url = reader.webImages ? webImageSrc(reader.webImages[page - 1]) : (await imagePages(reader.sourceUrl))[page - 1]?.url
+  const url = reader.webImages ? `${webImageSrc(reader.webImages[page - 1])}${reader.isAhead ? '?ahead' : ''}` : (await imagePages(reader.sourceUrl))[page - 1]?.url
   if (!url) throw new Error(`Page ${page} does not exist.`)
   const bitmap = await pageBitmap(url, `Page ${page} could not be loaded.`)
   return { image: bitmap, close: () => bitmap.close() }

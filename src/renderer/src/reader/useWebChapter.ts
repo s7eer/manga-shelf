@@ -30,7 +30,7 @@ class TextChapter extends Error {
 }
 
 /** The addresses of a chapter's pages. Asked for once, however many ask at the same time; a failure is not kept. */
-function pageList(sourceId: SourceId, chapterUrl: string, again: boolean): Promise<string[]> {
+export function pageList(sourceId: SourceId, chapterUrl: string, again: boolean): Promise<string[]> {
   const kept = lists.get(chapterUrl)
   if (kept && !again && Date.now() - kept.at < KEEP_MS) return kept.pages
   const entry: PageList = {

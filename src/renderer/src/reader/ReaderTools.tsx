@@ -31,7 +31,7 @@ export interface ReaderToolsProps {
   variants?: string[]
   variant?: string | null
   onVariant?(variant: string | null): void
-  /** Chapter buttons (the web reader). */
+  /** What goes on beside reading (NextChapterSwitch). */
   children?: ReactNode
   /** Slower or rarer actions, at the foot. */
   more?: ReactNode

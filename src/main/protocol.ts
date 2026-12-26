@@ -6,6 +6,7 @@ import { COVER_NAME } from './covers'
 import { ENHANCE_FILE } from './enhance-cache'
 import { removeIfBlank } from './flushed'
 import { IMAGE_FILE, PAGED_FILE } from '../shared/scan-rules'
+import { LookupError } from './lookup'
 import { bookPicture } from './novel/files'
 import { archivePages, pageAlone } from './pages'
 import { openEntryStream } from './zip'
@@ -67,8 +68,9 @@ export interface ProtocolOptions {
   /**
    * One remote image for the manga://web/ host. Absent = the host is off. Sites are only asked for URLs whose
    * hostname ends with one of webImageHosts (`mayAsk`); for any other, a picture that is kept already is given, or null.
+   * `ahead`: nobody waits for it.
    */
-  fetchWebImage?: (url: string, options: { width: number; mayAsk: boolean }) => Promise<Response | null>
+  fetchWebImage?: (url: string, options: { width: number; mayAsk: boolean; ahead: boolean }) => Promise<Response | null>
   webImageHosts?: () => string[]
 }
 
@@ -285,7 +287,7 @@ export function installProtocol(options: ProtocolOptions): void {
     }
 
     if (url.host === 'web') {
-      // manga://web/<encodeURIComponent(remote image url)>[?w=<width it is shown at>] — proxies one image
+      // manga://web/<encodeURIComponent(remote image url)>[?w=<width it is shown at>][?ahead] — proxies one image
       // from a web source through the main process, so the renderer never talks to the site.
       let target: string
       try {
@@ -297,7 +299,7 @@ export function installProtocol(options: ProtocolOptions): void {
       const mayAsk = isAllowedWebUrl(target, options.webImageHosts?.() ?? [])
       if (!options.fetchWebImage || request.method === 'HEAD') return new Response('Forbidden', { status: 403, headers: CORS })
       try {
-        const upstream = await options.fetchWebImage(target, { width, mayAsk })
+        const upstream = await options.fetchWebImage(target, { width, mayAsk, ahead: url.searchParams.has('ahead') })
         if (!upstream) return new Response('Forbidden', { status: 403, headers: CORS })
         if (!upstream.ok) return new Response('Upstream error', { status: 502, headers: CORS })
         const length = upstream.headers.get('content-length')
@@ -309,8 +311,9 @@ export function installProtocol(options: ProtocolOptions): void {
           'Cache-Control': upstream.headers.get('cache-control') ?? 'max-age=31536000, immutable'
         }
         return new Response(upstream.body, { status: 200, headers })
-      } catch {
-        return new Response('Fetch failed', { status: 502, headers: CORS })
+      } catch (error) {
+        const isPause = url.searchParams.has('ahead') && error instanceof LookupError && error.code === 'rate-limited'
+        return new Response('Fetch failed', { status: isPause ? 429 : 502, headers: CORS })
       }
     }
 

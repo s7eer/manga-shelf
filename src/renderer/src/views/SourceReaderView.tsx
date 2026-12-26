@@ -58,6 +58,8 @@ import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { useSourceList } from '../state/sources'
 import { isArabicThere } from '../translate/already-arabic'
+import { NextChapterSwitch } from '../translate/NextChapterSwitch'
+import { nextOnSite } from '../translate/next-of'
 import { asksSomething, useTranslation } from '../translate/useTranslation'
 import { useTranslationAhead } from '../translate/useTranslationAhead'
 import { SitePlates } from '../translation-files/menu'
@@ -336,8 +338,8 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   const pageReader = useMemo(() => (images ? { sourceUrl: chapterUrl, pageCount: images.length, webImages: images } : null), [images, chapterUrl])
   /** The names of its translations are kept under the title it has in the library: a site may call it by another one. */
   const title = series?.title ?? work.title ?? ''
-  const translation = useTranslation(error ? null : pageReader, title, currentChapter ? chapterLabel(currentChapter) : '', currentPage,
-    isArabicThere(sources.find((source) => source.id === sourceId), currentChapter))
+  const site = sources.find((source) => source.id === sourceId)
+  const translation = useTranslation(error ? null : pageReader, title, currentChapter ? chapterLabel(currentChapter) : '', currentPage, isArabicThere(site, currentChapter))
   useTranslationAhead(error || downwards ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
   const translatedFor = useCallback((p: number) => (translationStore.showing() ? translationStore.overlay(chapterUrl, p) : undefined), [chapterUrl])
   /** What a page shows right now: its enhanced copy when one is on screen. */
@@ -718,7 +720,10 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
           onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other works open like this now.') }}
           onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })} onShift={shiftHere}
           more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { setPanel(null); translation.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<SitePlates series={series} details={work.details} chapterUrl={chapterUrl} reader={error ? null : pageReader} translation={translation} /><a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
-        />
+        >
+          <NextChapterSwitch isOpen={chrome.panel === 'view'} reader={error ? null : pageReader} title={{ work: title, chapter: currentChapter ? chapterLabel(currentChapter) : '' }} page={currentPage} translation={translation}
+            next={next ? nextOnSite(sourceId, site, next, title) : chapters ? null : undefined} />
+        </ReaderTools>
       </ReaderDock>
 
       {menu}

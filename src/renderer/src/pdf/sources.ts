@@ -136,12 +136,17 @@ const measured = new Map<string, PageSize>()
 
 const NOT_LOADED = 'This page could not be loaded.'
 
+/** Its site has had too many requests. Only told of pages that nobody waits for (manga://web/...?ahead). */
+export class SiteAsksToWait extends Error {}
+
 /**
  * The picture of a page, by its address. One of a site is answered before the site has said anything, so that it does
  * not come only shows while it is read. Whatever goes wrong is told in `words`: the browser's own mean nothing to a person.
  */
 export async function pageBlob(address: string, words = NOT_LOADED): Promise<Blob> {
-  const picture = await fetch(address, { cache: 'no-store' }).then((response) => (response.ok ? response.blob() : null)).catch(() => null)
+  const response = await fetch(address, { cache: 'no-store' }).catch(() => null)
+  if (response?.status === 429) throw new SiteAsksToWait(words)
+  const picture = response?.ok ? await response.blob().catch(() => null) : null
   if (!picture) throw new Error(words)
   return picture
 }

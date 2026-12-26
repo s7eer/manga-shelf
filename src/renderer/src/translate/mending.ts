@@ -5,6 +5,7 @@ import { showNotice } from '../components/Notices'
 import type { NoticeAction } from '../components/notice-action'
 import { friendlyMessage } from '../pdf/sources'
 import { cutPiece } from './mend-piece'
+import { nextChapters } from './next-chapter'
 import type { PageReader } from './page-image'
 import { inPiece, outOfPiece } from './pages'
 import { translationStore, type ChapterTitle } from './store'
@@ -140,6 +141,7 @@ class Mending {
 
   private failed(bubbles: Bubble[], reason: TranslateFailure, message: string): void {
     if (reason === 'cancelled') return
+    if (reason === 'limit') nextChapters.limitReached(null)
     showNotice(message, [{ label: 'Try again', run: () => this.fix(...bubbles) }, ...(ENDS_ALL.has(reason) && this.toSettings ? [{ label: 'Settings', run: this.toSettings }] : [])])
   }
 

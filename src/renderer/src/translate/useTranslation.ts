@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { TranslatorId, TranslatorState, TranslatorStatus } from '../../../shared/translate'
 import { hasBackend } from '../state/library'
 import { isWantedAnyway, wantAnyway } from './already-arabic'
+import { nextChapters } from './next-chapter'
 import type { PageReader } from './page-image'
 import { translationStore } from './store'
 
@@ -67,12 +68,13 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
   const wantsPage = useRef<number>(undefined)
   /** Counts starts and stops: one that was stopped before the program had answered never begins. */
   const turn = useRef(0)
-  const start = useCallback(async (afresh = false, only?: number) => {
+  const begin = useCallback(async (afresh = false, only?: number) => {
     if (!reader || !hasBackend()) return
     const mine = ++turn.current
-    if (translationStore.busyElsewhere(reader.sourceUrl)) { setOpen('busy'); return }
+    if (translationStore.mustWait(reader.sourceUrl)) { setOpen('busy'); return }
     translationStore.clearFailure(reader.sourceUrl)
     setOpen('working')
+    nextChapters.asked(reader.sourceUrl)
     const now = await window.mangaShelf.getTranslatorStatus()
       .catch((): TranslatorStatus => ({ chosen: 'claude', states: { claude: 'not-installed', chatgpt: 'not-installed' } }))
     setStatus(now)
@@ -84,8 +86,10 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
     // What is there stays until a new one can be made: it may be a friend's.
     translationStore.show(true)
     await translationStore[afresh ? 'again' : 'translate'](reader, { work, chapter: chapterName }, currentPage, now.chosen, only)
+    if (translationStore.chapter(reader.sourceUrl).failure?.reason === 'limit') nextChapters.limitReached(now.chosen)
     setOpen((note) => (note === 'working' ? null : note))
   }, [reader, work, chapterName, currentPage])
+  const start = useCallback((afresh = false, only?: number) => translationStore.first(() => begin(afresh, only).finally(() => nextChapters.stirred())), [begin])
 
   const press = useCallback(() => {
     if (chapter.working) setOpen((now) => (now ? null : 'working'))
@@ -107,7 +111,12 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
     // Signed out in the middle of a chapter: what the failure says is newer than the check before it.
     status: status && needsSetup ? { ...status, states: { ...status.states, [status.chosen]: failure!.reason as TranslatorState } } : status,
     press,
-    stop: useCallback(() => { turn.current++; translationStore.stop(); setOpen(null) }, []),
+    stop: useCallback(() => {
+      turn.current++
+      if (sourceUrl) nextChapters.stoppedByHand(sourceUrl)
+      translationStore.stop()
+      setOpen(null)
+    }, [sourceUrl]),
     again: useCallback(() => { void start(true) }, [start]),
     againPage: useCallback((page: number) => { void start(false, page) }, [start]),
     anyway: useCallback(() => { wantAnyway(work); void start() }, [work, start]),

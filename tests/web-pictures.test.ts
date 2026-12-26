@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LookupError } from '../src/main/lookup'
 import type { StoredPicture } from '../src/main/picture-store'
-import { RANK, WebPictures, type WebPicturesOptions } from '../src/main/web-pictures'
+import { SourceService } from '../src/main/sources/service'
+import { NoPicture, RANK, WebPictures, type WebPicturesOptions } from '../src/main/web-pictures'
 import { jpeg } from './picture-bytes'
 
 /** A site that answers only when the test says so. */
@@ -647,6 +648,24 @@ describe('a picture that stops half way at a site whose mark for a file is no pr
   it('is read from the start when the site never said that it can send parts', async () => {
     await broken({ etag: mark.etag })
     expect(site.asked[1].headers).toEqual({})
+  })
+})
+
+describe('a page of a chapter that is translated ahead', () => {
+  const ask = async (ahead: () => Promise<void>, options: { ahead?: boolean; mayAsk?: boolean }) => {
+    const said: string[] = []
+    const pictures = { ahead: (url: string) => { said.push(`ahead ${url}`); return ahead() }, response: async (url: string) => { said.push(`shown ${url}`); return new Response('') } }
+    const error = await SourceService.prototype.webImageResponse.call({ pictures } as unknown as SourceService, '1.jpg', options).then(() => null, (cause: unknown) => cause)
+    return { said, error }
+  }
+  it('is brought to the disk after everything else, and handed over from there', async () => {
+    expect((await ask(async () => {}, { ahead: true })).said).toEqual(['ahead 1.jpg', 'shown 1.jpg'])
+    expect((await ask(async () => {}, {})).said).toEqual(['shown 1.jpg'])
+    expect((await ask(async () => {}, { ahead: true, mayAsk: false })).said).toEqual(['shown 1.jpg'])
+  })
+  it('is not asked for in another way when its site asks to wait, also in words of its own', async () => {
+    for (const cause of [new LookupError('rate-limited'), new NoPicture()]) expect(await ask(async () => { throw cause }, { ahead: true })).toMatchObject({ said: ['ahead 1.jpg'], error: { code: 'rate-limited' } })
+    expect(await ask(async () => { throw new LookupError('not-found') }, { ahead: true })).toMatchObject({ error: { code: 'not-found' } })
   })
 })
 

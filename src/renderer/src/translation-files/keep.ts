@@ -8,6 +8,7 @@ import { isSameTranslation, joinTranslation, standingOf } from '../../../shared/
 import type { Chapter } from '../../../shared/types'
 import { novelArabic } from '../novel/arabic'
 import type { LibraryActions } from '../state/library'
+import { nextChapters } from '../translate/next-chapter'
 import { translationStore } from '../translate/store'
 import { arabicMarks, keysOf, markId } from './arabic-marks'
 import type { Addition, Fit, Target, Weighed, Work } from './compare'
@@ -21,8 +22,12 @@ const ownOf = (key: KeptKey): Promise<Kept | null> =>
 const mendsOf = async (key: KeptKey, work = ''): Promise<MendsOfChapter> =>
   (key.kind === 'text' ? { kept: [], shown: [] } : window.mangaShelf.loadMends({ sourceUrl: key.sourceUrl, pageCount: key.pageCount! }, work))
 
-/** It is being translated at this moment, and would be written over by that. */
-export const isBusy = (key: KeptKey): boolean => (key.kind === 'text' ? novelArabic.chapter(key.chapter).working : translationStore.chapter(key.sourceUrl).working)
+/** It is being translated at this moment, and would be written over by that. One that is made ahead ends for what a person does here. */
+export const isBusy = (key: KeptKey): boolean => (key.kind === 'text' ? novelArabic.chapter(key.chapter).working : translationStore.chapter(key.sourceUrl).working && !translationStore.givesWay(key.sourceUrl))
+
+/** What a person does with these chapters, once none of them is being made ahead any more. */
+const undisturbed = <T>(keys: readonly KeptKey[], run: () => Promise<T>): Promise<T> =>
+  (keys.some((key) => key.kind === 'pages' && translationStore.givesWay(key.sourceUrl)) ? translationStore.first(run) : run())
 
 /** Chapters read together. */
 const AT_ONCE = 8
@@ -70,12 +75,12 @@ async function write(changes: readonly { key: KeptKey; translation: Kept | null 
 }
 
 /** Takes changes back, and answers with how many stay: a chapter that was translated since is not touched. */
-async function takeBack(changes: readonly Change[], work: string, names: KnownName[]): Promise<number> {
+const takeBack = (changes: readonly Change[], work: string, names: KnownName[]): Promise<number> => undisturbed(changes.map(({ key }) => key), async () => {
   const still: { key: KeptKey; translation: Kept | null }[] = []
   for (const { key, before, after } of changes) if (!isBusy(key) && isSameTranslation(await ownOf(key), after)) still.push({ key, translation: before })
   if (still.length) await write(still, work, names)
   return changes.length - still.length
-}
+})
 
 /** What a chapter becomes; null when the file has nothing for it. */
 function changeOf(chapter: FileChapter, { key, own, standing }: Weighed, replace: boolean): Change | null {
@@ -97,7 +102,10 @@ export interface Outcome {
  * Keeps the additions. `replace`: also where a translation is here that says something else, as far as somebody was asked
  * about it. That question may have stood for long, so what is here is looked at again.
  */
-export async function keep(file: TranslationFile, additions: readonly Addition[], replace: boolean, { setChapterMeta }: Pick<LibraryActions, 'setChapterMeta'>): Promise<Outcome> {
+export const keep = (file: TranslationFile, additions: readonly Addition[], replace: boolean, library: Pick<LibraryActions, 'setChapterMeta'>): Promise<Outcome> =>
+  undisturbed(additions.flatMap(({ targets }) => targets.map(({ key }) => key)), () => keepNow(file, additions, replace, library))
+
+async function keepNow(file: TranslationFile, additions: readonly Addition[], replace: boolean, { setChapterMeta }: Pick<LibraryActions, 'setChapterMeta'>): Promise<Outcome> {
   const added: Addition[] = []
   const busy: FileChapter[] = []
   const byWork = new Map<string, Change[]>()
@@ -129,12 +137,17 @@ export async function keep(file: TranslationFile, additions: readonly Addition[]
 }
 
 /** Takes the translation of a chapter out of all its editions, with the names it brought and what was mended in it. Answers with the way back; null when there was none. */
-export async function removeTranslation(work: Work, chapter: Chapter): Promise<Outcome['undo'] | null> {
+export function removeTranslation(work: Work, chapter: Chapter): Promise<Outcome['undo'] | null> {
   const keys = keysOf(work, chapter).map(({ key }) => key)
+  return undisturbed(keys, () => removeNow(work, chapter, keys))
+}
+
+async function removeNow(work: Work, chapter: Chapter, keys: KeptKey[]): Promise<Outcome['undo'] | null> {
   const kept = await window.mangaShelf.keptTranslations(keys)
   const found = keys.flatMap((key, at) => { const one = kept[at]; return one && !isBusy(key) ? [key.kind === 'pages' ? { ...key, pageCount: one.pages } : key] : [] })
   const before = await Promise.all(found.map(ownOf)), mended = await Promise.all(found.map((key) => mendsOf(key)))
   if (!found.length) return null
+  for (const key of found) if (key.kind === 'pages') nextChapters.stoppedByHand(key.sourceUrl)
   const names = await window.mangaShelf.getWorkNames(work.title).catch(() => [])
   const others = work.chapters.flatMap((other) => (other.key === chapter.key ? [] : arabicMarks.of(markId(work, other))?.key ?? []))
   await write(found.map((key) => ({ key, translation: null })), work.title, [], others)

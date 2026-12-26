@@ -15,7 +15,7 @@ Manga Shelf has no account, no advertising and no tracking. Nothing is sent to t
 | The place where a list of sites lies | When you open the list. If you keep it: once a day after a site was asked, and again when a site is in trouble, at most every six hours | The question for the file, with the name of the app and without cookies | **Sites**, Add, the × beside the list |
 | ComicVine | Only with a key of your own | Names of works, and your key | Settings, Accounts |
 | Your list on AniList | Only when you connected it | The number of the last chapter you finished, and whether you finished the work | Settings, Accounts |
-| Anthropic (Claude) or OpenAI (ChatGPT) | When you translate. In a novel that you read in Arabic, the next chapter as well once half of this one is read | The pages or the text of the chapter, the title, the names in the work, your own instructions | Do not translate |
+| Anthropic (Claude) or OpenAI (ChatGPT) | When you translate. In a novel that you read in Arabic, the next chapter as well once half of this one is read. With **Translate the next chapter too** in the reader, the next chapter of a manga as well | The pages or the text of the chapter, the title, the names in the work, your own instructions | Do not translate. For the next chapter of a manga: turn off **Translate the next chapter too** under **Page view** in the reader |
 
 Whoever is asked sees your internet address, as with every page you open. All of this happens only while the app is open. Translation runs through
 Claude Code or Codex on your PC, with your own account and under the terms of that company. The app never sees your password.
@@ -53,7 +53,7 @@ If the app sends anything that is not on this page, that is a fault: please [rep
 | المكان الذي فيه قائمة مواقع | حين تفتح القائمة. وإن احتفظت بها: مرة في اليوم بعد سؤال أحد المواقع، ومرة أخرى إذا تعثّر موقع، وأقصاها كل ست ساعات | طلب الملف باسم التطبيق وبلا كوكيز | صفحة **Sites** ثم Add، ثم × بجانب القائمة |
 | ComicVine | إذا وضعت مفتاحك فقط | أسماء الأعمال ومفتاحك | Settings ثم Accounts |
 | قائمتك في AniList | إذا ربطتها فقط | رقم آخر فصل أنهيته، وهل أنهيت العمل | Settings ثم Accounts |
-| Anthropic ‏(Claude) أو OpenAI ‏(ChatGPT) | حين تترجم. وفي الرواية التي تقرؤها بالعربية يُرسل الفصل التالي أيضًا إذا بلغت نصف هذا الفصل | صفحات الفصل أو نصه، والعنوان، والأسماء التي في العمل، وتعليماتك | لا تترجم |
+| Anthropic ‏(Claude) أو OpenAI ‏(ChatGPT) | حين تترجم. وفي الرواية التي تقرؤها بالعربية يُرسل الفصل التالي أيضًا إذا بلغت نصف هذا الفصل. ومع خيار **Translate the next chapter too** في القارئ يُرسل الفصل التالي من المانجا أيضًا | صفحات الفصل أو نصه، والعنوان، والأسماء التي في العمل، وتعليماتك | لا تترجم. وللفصل التالي من المانجا: أوقف **Translate the next chapter too** في **Page view** داخل القارئ |
 
 كل من يُسأل يرى عنوانك على الإنترنت، كما في أي صفحة تفتحها. وكل هذا يحدث والتطبيق مفتوح فقط. تعمل الترجمة عن طريق Claude Code أو Codex على جهازك، بحسابك أنت وبشروط تلك الشركة، ولا يرى التطبيق كلمة مرورك.
 

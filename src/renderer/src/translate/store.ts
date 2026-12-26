@@ -5,7 +5,7 @@ import {
   type ChapterTranslation, type TranslatedLine, type TranslateFailure, type TranslateTile, type TranslationKey, type TranslatorId
 } from '../../../shared/translate'
 import { DEFAULT_TRANSLATE_PREFS, type Lettering } from '../../../shared/translate-prefs'
-import { friendlyMessage } from '../pdf/sources'
+import { SiteAsksToWait, friendlyMessage } from '../pdf/sources'
 import { hasBackend } from '../state/library'
 import { pageTurns } from '../state/page-turns'
 import { makeOverlay, type Patch } from './overlay'
@@ -47,13 +47,29 @@ interface Piece {
   lines?: TranslatedLine[]
 }
 
+/** A chapter that nobody asked for: it is made while the one before it is read (next-chapter.ts). It is quiet, and sends one request at a time. */
+interface AheadJob {
+  /** It ends as soon as somebody asks for something. Not while its chapter is open. */
+  givesWay: boolean
+  /** The page its chapter was opened at. From then on it goes like any other; 0 before that. */
+  page: number
+  isOpened: Promise<void>
+  tellOpened(): void
+}
+function aheadJob(): AheadJob {
+  let tellOpened = (): void => {}
+  const isOpened = new Promise<void>((resolve) => { tellOpened = resolve })
+  return { givesWay: true, page: 0, isOpened, tellOpened }
+}
+
 /** A page as it is sent, in one piece or in several; null when it cannot be read. */
 async function piecesOf(reader: PageReader, number: number, longest: number): Promise<Piece[] | null> {
   try {
     const page = await openPage(reader, number, longest)
     const tiles = await pageTiles(page).finally(() => page.close())
     return tiles.map(({ slice, tile }) => ({ page: number, slice, height: page.height, turn: page.turn, tile }))
-  } catch {
+  } catch (error) {
+    if (error instanceof SiteAsksToWait) throw error
     return null
   }
 }
@@ -102,6 +118,11 @@ class TranslationStore {
   private listeners = new Set<() => void>()
   private job: string | null = null
   private stopping = false
+  /** Ends the wait for a page that is still on its way. */
+  private halt: () => void = () => {}
+  private ahead: AheadJob | null = null
+  /** What people asked for and is not done yet: nothing is begun ahead meanwhile. */
+  private wishes = 0
   private requests = 0
   /** The title each chapter's names were read for, and whether one was corrected while a chapter is being translated. */
   private readFor = new Map<string, string>()
@@ -128,6 +149,47 @@ class TranslationStore {
 
   /** Another chapter is being translated right now. */
   busyElsewhere = (sourceUrl: string | undefined): boolean => this.job !== null && this.job !== sourceUrl
+  /** It has to be waited for: one that is made ahead ends for whatever a person wants. */
+  mustWait = (sourceUrl: string): boolean => this.busyElsewhere(sourceUrl) && !this.ahead?.givesWay
+  /** This chapter is being made ahead, and ends for whatever a person wants. */
+  givesWay = (sourceUrl: string): boolean => this.job === sourceUrl && !!this.ahead?.givesWay
+  /** Nothing can be begun ahead now. */
+  isBusy = (): boolean => this.job !== null || this.wishes > 0
+
+  /** Runs what a person asked for. What is made ahead ends for it, and its finished pages stay. */
+  async first<T>(run: () => Promise<T>): Promise<T> {
+    this.wishes++
+    try {
+      if (this.ahead?.givesWay) {
+        const ended = this.aheadEnds()
+        this.end()
+        await ended
+      }
+      return await run()
+    } finally {
+      this.wishes--
+      this.notify()
+    }
+  }
+  private aheadEnds(): Promise<void> {
+    return new Promise((resolve) => {
+      const stop = this.subscribe(() => { if (!this.ahead) { stop(); resolve() } })
+    })
+  }
+
+  /** A chapter was opened at this page. If it is being made ahead, it goes on from there, like one that was asked for. */
+  opened(sourceUrl: string, page: number): void {
+    if (this.job !== sourceUrl || !this.ahead) return
+    Object.assign(this.ahead, { givesWay: false, page })
+    this.ahead.tellOpened()
+  }
+  /** It is not open any more, and nobody has pressed anything for it. */
+  left(sourceUrl: string): void {
+    if (this.job === sourceUrl && this.ahead) this.ahead.givesWay = true
+  }
+  stopAhead(): void {
+    if (this.ahead?.givesWay) this.end()
+  }
 
   /** Look for a saved translation of a chapter that was just opened, with the names of its work as they are written now. */
   async open({ sourceUrl, pageCount, webImages }: PageReader, work: string): Promise<void> {
@@ -292,14 +354,24 @@ class TranslationStore {
     }
   }
 
-  /** Translate the pages of a chapter that have no translation yet, or `only` this one again: until the new one is there the old one stays. */
-  async translate(reader: PageReader, { work, chapter }: ChapterTitle, current: number, translator: TranslatorId, only?: number): Promise<void> {
-    if (this.job) return
+  /**
+   * Translate the pages of a chapter that have no translation yet, or `only` this one again: until the new one is there the old one stays.
+   * `isAhead`: nobody asked for it. Answers with what went wrong, or that it was stopped.
+   */
+  async translate(reader: PageReader, { work, chapter }: ChapterTitle, current: number, translator: TranslatorId, only?: number, isAhead = false): Promise<ChapterState['failure'] | 'stopped'> {
+    if (this.job || (isAhead && this.wishes)) return 'stopped'
     const { sourceUrl, pageCount } = reader
     this.job = sourceUrl
     this.stopping = false
+    const ahead = this.ahead = isAhead ? aheadJob() : null
+    const halted = new Promise<null>((resolve) => { this.halt = () => resolve(null) })
     const kept = await this.before(reader, work)
-    if (kept === undefined) { this.job = null; return }
+    if (kept === undefined) {
+      const { failure } = this.chapter(sourceUrl)
+      this.job = this.ahead = null
+      this.update(sourceUrl, ahead && !ahead.page ? { failure: null } : {})
+      return failure
+    }
     const doc: ChapterTranslation = { version: 1, pageCount, pages: { ...kept?.pages } }
     this.update(sourceUrl, { doc, working: true, failure: null, unread: [] })
     // Set while requests are out, so it is kept on an object the compiler does not narrow.
@@ -350,17 +422,33 @@ class TranslationStore {
     let inARow = 0
     /** Those the chapter is done without. */
     let leftOut: number[] = []
+    let wasStopped = false
+    const isQuiet = (): boolean => !!ahead && !ahead.page
+    const room = async (): Promise<void> => {
+      while (out.size >= (isQuiet() ? 1 : REQUESTS_AT_ONCE)) await Promise.race(isQuiet() ? [...out, ahead!.isOpened] : out)
+    }
     const dispatch = async (pieces: Piece[]): Promise<void> => {
       if (first) { first = false; await send(pieces); return }
-      while (out.size >= REQUESTS_AT_ONCE) await Promise.race(out)
+      await room()
       const request: Promise<void> = send(pieces).finally(() => out.delete(request))
       out.add(request)
     }
     try {
       let batch: Piece[] = []
-      for (const number of only ? [only] : pageOrder(pageCount, current, (page) => !!doc.pages[page])) {
+      let left = only ? [only] : pageOrder(pageCount, current, (page) => !!doc.pages[page]), from = 0
+      while (left.length) {
+        // Pages of a chapter that is made ahead are read when they can be sent, and not before.
+        if (isQuiet() && !batch.length) await room()
         if (this.stopping) break
-        const pieces = await piecesOf(reader, number, PAGE_MAX[translator])
+        if (ahead && ahead.page !== from) {
+          from = ahead.page
+          left = [...left.filter((page) => page >= from), ...left.filter((page) => page < from)]
+        }
+        const number = left.shift()!
+        const read = (): Promise<Piece[] | null> => Promise.race([piecesOf({ ...reader, isAhead: isQuiet() }, number, PAGE_MAX[translator]), halted])
+        // Whoever leaves the reader closes its files, also under this one.
+        const pieces = await read() ?? (ahead && !reader.webImages && !this.stopping ? await read() : null)
+        if (this.stopping) break
         if (!pieces) {
           unread.push(number)
           if (++inARow >= mostUnread(!!reader.webImages)) break
@@ -394,17 +482,25 @@ class TranslationStore {
       const corrected = this.outdated ? await window.mangaShelf.loadTranslation({ sourceUrl, pageCount }, work).catch(() => null) : null
       if (this.outdated) await this.renewMends(reader, work)
       this.outdated = false
-      this.job = null
+      wasStopped = this.stopping
+      this.job = this.ahead = null
       this.readFor.set(sourceUrl, work)
-      this.sampleKept = true
-      void keepSample(reader, doc)
-      this.update(sourceUrl, { doc: corrected ?? { ...doc }, working: false, failure: outcome.failure, unread: leftOut })
+      // The settings show no page that nobody has seen yet.
+      if (!isQuiet()) {
+        this.sampleKept = true
+        void keepSample(reader, doc)
+      }
+      this.update(sourceUrl, { doc: corrected ?? { ...doc }, working: false, failure: isQuiet() ? null : outcome.failure, unread: leftOut })
     }
+    return outcome.failure ?? (wasStopped ? 'stopped' : null)
   }
 
   stop(): void {
-    if (!this.job) return
+    if (this.job) this.end()
+  }
+  private end(): void {
     this.stopping = true
+    this.halt()
     window.mangaShelf.cancelTranslation()
   }
 
