@@ -351,6 +351,12 @@ const api: MangaShelfApi = {
     ipcRenderer.on('sites:changed', handler)
     return () => ipcRenderer.removeListener('sites:changed', handler)
   },
+  visibleWorks: (urls) => ipcRenderer.send('feed:visible', urls),
+  onChapterNumber: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, url: string, number: string) => listener(url, number)
+    ipcRenderer.on('feed:number', handler)
+    return () => ipcRenderer.removeListener('feed:number', handler)
+  },
   feed: (ask, count, until) => ipcRenderer.invoke('feed:get', ask, count, until) as Promise<Feed>,
   onFeedChanged: (listener) => {
     const handler = () => listener()

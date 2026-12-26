@@ -113,6 +113,8 @@ export interface SourceConnector {
   browse(page: number, only?: 'novel'): Promise<SourceListing>
   /** `page`: further ones are asked for one after the other, as long as the last had `hasMore`. */
   search(query: string, only?: 'novel', page?: number): Promise<SourceListing>
+  /** Only what a single GET of the work itself says, without retries or further pages. */
+  firstPage?(url: string, signal?: AbortSignal): Promise<SourceMangaDetails>
   details(mangaUrl: string): Promise<SourceMangaDetails>
   chapterPages(chapterUrl: string): Promise<SourceChapterPages>
   /** Sites with novels: the text of one chapter. */
@@ -264,6 +266,18 @@ export abstract class BaseConnector implements SourceConnector {
     return this.run(url, {}, this.textOf, once)
   }
 
+  protected async singlePage(url: string, signal: AbortSignal): Promise<string> {
+    try {
+      return await this.withSlot((answered) => {
+        if (signal.aborted) throw new LookupError('cancelled')
+        return this.attempt(url, {}, this.textOf, answered, this.timeoutMs, signal)
+      })
+    } catch (error) {
+      if (signal.aborted) throw new LookupError('cancelled')
+      throw error
+    }
+  }
+
   /** The list that says more was no help: until then nobody asks for it. */
   private plainUntil = Number.NEGATIVE_INFINITY
 
@@ -390,7 +404,8 @@ export abstract class BaseConnector implements SourceConnector {
     init: { method?: string; headers?: Record<string, string>; body?: string },
     handle: (response: Response, heard: () => void) => Promise<T>,
     answered = (): void => {},
-    once?: number
+    once?: number,
+    signal?: AbortSignal
   ): Promise<T> {
     let target = this.here(url)
     let lastError: unknown
@@ -405,7 +420,7 @@ export abstract class BaseConnector implements SourceConnector {
           timer = setTimeout(() => controller.abort(), patience)
         }
         try {
-          const request = { signal: controller.signal, ...init, headers: { ...this.greeting(), ...init.headers } }
+          const request = { signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, ...init, headers: { ...this.greeting(), ...init.headers } }
           const response = await (once ? this.fetcher(target, request) : this.firstAnswer(target, request))
           answered()
           if (!response.ok) throw new LookupError(refusalOf(response.status))

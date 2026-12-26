@@ -80,6 +80,9 @@ import { calendarFetch } from './calendar/network'
 import { registerFeed } from './feed/ipc'
 import { knownWorks } from './feed/known-works'
 import { FeedService } from './feed/service'
+import { ChapterNumbers } from './feed/chapter-numbers'
+import { NumberRules } from './feed/number-rules'
+import { NumberStore } from './feed/number-store'
 import { FeedStore } from './feed/store'
 import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { TRANSLATION_ENDING } from '../shared/translation-ending'
@@ -192,6 +195,7 @@ let siteTexts: SiteTexts
 let keepAhead: KeepAhead | undefined
 let calendar: CalendarService | undefined
 let feed: FeedService | undefined
+let numbers: ChapterNumbers | undefined
 let backups: ReturnType<typeof registerBackup> | undefined
 /** A downloaded chapter of a work on a site that was upscaled is read from its better pages. */
 const notedUpscales = new Set<string>()
@@ -698,6 +702,8 @@ function createWindow(): void {
     }
   })
   mainWindow = win
+  win.webContents.on('did-start-loading', () => numbers?.show([]))
+  win.webContents.on('render-process-gone', () => numbers?.show([]))
   if (restored && saved?.maximized) win.maximize()
   // Another screen, or another scale of Windows, has another room for it.
   const fitLeast = (): void => {
@@ -714,8 +720,14 @@ function createWindow(): void {
     boundsTimer = setTimeout(() => persistWindowBounds(win), 500)
   }
   setHere(false)
-  win.on('focus', () => personComes(true))
-  win.on('blur', () => personComes(false))
+  const numbersInFront = (): boolean => !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
+  const tellNumbers = (): void => { numbers?.pause(!numbersInFront()) }
+  win.on('focus', () => { personComes(true); tellNumbers() })
+  win.on('blur', () => { personComes(false); tellNumbers() })
+  win.on('show', tellNumbers)
+  win.on('hide', tellNumbers)
+  win.on('minimize', tellNumbers)
+  win.on('restore', tellNumbers)
   win.on('resize', scheduleBoundsSave)
   win.on('move', scheduleBoundsSave)
   win.on('maximize', scheduleBoundsSave)
@@ -826,6 +838,7 @@ function createWindow(): void {
     pendingFinalSave = null
     rejectPendingPdfPages('The window was closed.')
     rendererReady = false
+    numbers?.show([])
     if (mainWindow === win) mainWindow = null
     // The hidden browser must never keep the app alive without a window.
     pageBrowser.close()
@@ -1916,7 +1929,19 @@ if (!hasInstanceLock) {
       savedChapters = new SavedChapters(userData)
       const earlier = (url: string): string[] => siteManager.earlier(url)
       siteTexts = new SiteTexts(join(userData, 'novel-texts'), { earlier })
-      sourceService = new SourceService({ connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts, mostRead: new MostReadFile(join(userData, 'most-read.json')), fetchArt: siteNetwork.fetch })
+      const inFront = (): boolean => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused()
+      numbers = new ChapterNumbers({
+        store: new NumberStore(userData), rules: new NumberRules(siteNetwork.fetch),
+        eligible: (site, url) => sourceService.eligible(site, url),
+        mayAsk: (site, url) => inFront() && net.isOnline() && !sourceDownloads.busyForNumbers(site) && !keepAhead?.restsFor(site) &&
+          !feed?.restsFor(site) && sourceService.mayAsk(site, url),
+        ask: (site, url, signal) => sourceService.chapterNumber(site, url, signal),
+        tell: (url, number) => mainWindow?.webContents.send('feed:number', url, number)
+      })
+      ipcMain.on('feed:visible', (event, urls: unknown) => {
+        if (event.sender === mainWindow?.webContents && Array.isArray(urls)) numbers?.show(urls.slice(0, 200).filter((url) => typeof url === 'string'))
+      })
+      sourceService = new SourceService({ numbers, connectors: createSourceConnectors({ ...siteOptions, lists: siteTexts }), saved: savedChapters, texts: siteTexts, mostRead: new MostReadFile(join(userData, 'most-read.json')), fetchArt: siteNetwork.fetch })
       const tell = (channel: string) => (news: unknown): void => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, news) }
       const sitePictures = registerWebPictures(ipcMain, {
         userData, service: sourceService, backoffMs: siteOptions.backoffMs,
@@ -1958,7 +1983,10 @@ if (!hasInstanceLock) {
       // The page of all sites: asks nothing until the window wants to show it.
       feed = new FeedService({
         sites: sourceService, store: new FeedStore(userData), table: knownWorks, aniList: anilistClient, asker, allowed: mayLookUp, tell: () => tellWindow('feed:changed', null),
-        noteCovers: (works) => sourceService.noteWorks({ followed: works.map((work) => ({ ...work, followedAt: 0 })), series: [] })
+        noteCovers: (works) => {
+          numbers?.list(works, false)
+          sourceService.noteWorks({ followed: works.map((work) => ({ ...work, followedAt: 0 })), series: [] })
+        }
       })
       registerFeed(ipcMain, () => feed!)
       // Chapter downloads from web sources: whole chapters in the chosen download folder,
@@ -2170,6 +2198,7 @@ if (!hasInstanceLock) {
     stopTranslation?.()
     anilist?.quit()
     calendar?.quit()
+    numbers?.close()
     feed?.quit()
     backups?.quit()
     upscaleJobs?.quit()

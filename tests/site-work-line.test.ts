@@ -73,6 +73,8 @@ describe('a site in a few numbers', () => {
     expect(hereWords(chaptersThere([[127, 291]], 291))).toBe('127 to 291')
     expect(hereWords(chaptersThere([242], 291))).toBe('Only 242')
     expect(chaptersThere([[1, 307]], 246)).toHaveLength(246)
+    // A prologue takes no place of its own: the strokes of all sites stand below each other.
+    expect([chaptersThere([0, [1, 5]], 5), chaptersThere([0], 0)].map((all) => all.map(({ number }) => number))).toEqual([[1, 2, 3, 4, 5], [0]])
     expect([hasNumber([[1, 15], 10.5], 10.5), hasNumber([[1, 15]], 10.5), hasNumber([[1, 15]], 16)]).toEqual([true, false, false])
   })
   it('and by whole numbers: how many extras a site has beside them says nothing about how far it goes', () => {

@@ -28,6 +28,8 @@ import { RANK, type WebPictures } from '../web-pictures'
 import type { SourceConnector } from './base'
 import { picturesIn } from './novel-text'
 import type { KeptMostRead } from '../most-read'
+import { openNumber, type ChapterNumbers } from '../feed/chapter-numbers'
+import type { SourceId } from '../../shared/sources'
 import { Told } from './told'
 
 /** What is read most changes slowly. */
@@ -69,6 +71,7 @@ interface PageList {
 
 export interface SourceServiceOptions {
   connectors: SourceConnector[]
+  numbers?: ChapterNumbers
   /** How long manga details stay cached (default 5 minutes). */
   cacheTtlMs?: number
   /** Upper bound on cached entries; the oldest are dropped first. */
@@ -121,6 +124,8 @@ export class SourceService {
   private readonly cacheTtlMs: number
   private readonly maxCacheEntries: number
   private readonly cache = new Map<string, { at: number; value: SourceMangaDetails }>()
+  private readonly numbers?: ChapterNumbers
+  private readonly waitingFor = new Map<string, number>()
   private readonly told = new Told()
   private readonly popular = new Map<string, KeptMostRead>()
   private readonly askingPopular = new Map<string, Promise<LookupResult<SourceListing>>>()
@@ -154,6 +159,7 @@ export class SourceService {
   private cameAt = Number.NEGATIVE_INFINITY
 
   constructor(options: SourceServiceOptions) {
+    this.numbers = options.numbers
     this.saved = options.saved
     this.slowDriveMs = options.slowDriveMs ?? SLOW_DRIVE_MS
     this.texts = options.texts
@@ -193,8 +199,10 @@ export class SourceService {
   /** Works whose own page turned out to be explicit: gone from every later listing. */
   private readonly refused = new Set<string>()
 
-  private clean(listing: SourceListing): SourceListing {
-    return { ...listing, items: listing.items.filter((item) => !this.refused.has(item.url) && !isExplicitWork(item)).map((item) => this.told.add(item)) }
+  private clean(listing: SourceListing, fresh = true): SourceListing {
+    const items = listing.items.filter((item) => !this.refused.has(item.url) && !isExplicitWork(item)).map((item) => this.told.add(item))
+    this.numbers?.list(items, fresh)
+    return { ...listing, items }
   }
 
   private noteImages(connector: SourceConnector, urls: Array<string | null>): void {
@@ -236,6 +244,32 @@ export class SourceService {
     })
   }
 
+  /** Never start a background request at a foreign address, on a closed site or ahead of another request. */
+  eligible(site: SourceId, url: string): boolean {
+    const connector = this.connector(site)
+    return !!connector?.firstPage && !this.closed.has(site) && !this.refused.has(url) &&
+      url.startsWith(connector.info.baseUrl.replace(/\/$/, '') + '/') && URL.canParse(url)
+  }
+
+  mayAsk(site: SourceId, url: string): boolean {
+    return this.eligible(site, url) && !this.waitingFor.get(site) &&
+      !this.pictures?.waitingFor((address) => this.connectorForHost(address)?.info.id === site)
+  }
+
+  /** Nobody waits for the answer, so what is fetched ahead need not stop for it (see busy). */
+  async chapterNumber(site: SourceId, url: string, signal: AbortSignal): Promise<number | null> {
+    if (!this.mayAsk(site, url)) throw new LookupError('cancelled')
+    this.waitingFor.set(site, (this.waitingFor.get(site) ?? 0) + 1)
+    try {
+      const work = await this.connector(site)!.firstPage!(url, signal)
+      if (isNoWork(work)) return null
+      if (isExplicitWork(work)) { this.refused.add(url); return null }
+      return openNumber(work)
+    } finally {
+      this.waitingFor.set(site, this.waitingFor.get(site)! - 1)
+    }
+  }
+
   async details(sourceId: string, url: string): Promise<LookupResult<SourceMangaDetails>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
@@ -250,6 +284,7 @@ export class SourceService {
       throw new LookupError('explicit')
     })
     if (result.ok) {
+      this.numbers?.learn(url, openNumber(result.value))
       this.told.add(result.value)
       this.noteImages(connector, [result.value.thumbnail])
       this.cache.set(key, { at: Date.now(), value: result.value })
@@ -272,18 +307,19 @@ export class SourceService {
   async mostRead(sourceId: string): Promise<LookupResult<SourceListing>> {
     const connector = this.connector(sourceId)
     if (!connector) return siteFailure('no-site')
-    const listed = (items: SourceMangaSummary[]): SourceListing => {
+    const listed = (items: SourceMangaSummary[], fresh = true): SourceListing => {
       this.noteImages(connector, items.map((item) => item.thumbnail))
-      const { items: clean } = this.clean({ items, hasMore: false, page: 1 })
+      const { items: clean } = this.clean({ items, hasMore: false, page: 1 }, fresh)
       return { items: clean.slice(0, MOST_READ), hasMore: false, page: 1 }
     }
     if (!connector.mostRead) return { ok: true, value: listed([]) }
     const { baseUrl } = connector.info
     const kept = this.popular.get(sourceId) ?? await this.keptPopular?.get(sourceId)
     const age = kept?.baseUrl === baseUrl ? Date.now() - kept.at : Infinity
-    if (kept && age >= 0 && age < MOST_READ_MS) return { ok: true, value: listed(kept.items) }
+    if (kept && age >= 0 && age < MOST_READ_MS) return { ok: true, value: listed(kept.items, false) }
     const running = this.askingPopular.get(sourceId) ?? this.run(sourceId, async () => {
       const items = await connector.mostRead!().then((answer) => answer.items, (error: unknown) => {
+        this.numbers?.trouble(connector.info.id, classifyError(error))
         if (NOT_THERE.has(classifyError(error))) throw error
         return []
       })
@@ -663,6 +699,10 @@ export class SourceService {
   /** `site`: which one is asked, null for a picture of any. */
   private async run<T>(site: string | null, work: () => Promise<T>): Promise<LookupResult<T>> {
     this.waiting++
+    if (site) {
+      this.waitingFor.set(site, (this.waitingFor.get(site) ?? 0) + 1)
+      this.numbers?.makeWay(site as SourceId)
+    }
     // Pictures of chapters that nobody has opened yet leave the line to it.
     this.pictures?.makeWay()
     try {
@@ -671,10 +711,12 @@ export class SourceService {
       return { ok: true, value }
     } catch (error) {
       const code = classifyError(error)
+      if (site) this.numbers?.trouble(site as SourceId, code)
       if (site) this.onAnswer?.(code)
       if (site && this.closed.has(site) && !OWN_WORD.has(code)) return siteFailure('closed')
       return siteFailure(code, error instanceof LookupError ? error.movedTo : undefined)
     } finally {
+      if (site) this.waitingFor.set(site, this.waitingFor.get(site)! - 1)
       this.waiting--
       this.cameAt = performance.now()
     }

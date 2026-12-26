@@ -2,7 +2,13 @@
 import { LookupError } from '../lookup'
 import { textUpTo } from '../read-up-to'
 import type { SourceFetcher } from './base'
-import { isHumanCheck } from './structure'
+import { isHumanCheck, isTurnedAway } from './structure'
+
+export function checkedPage(html: string): string {
+  if (isHumanCheck(html)) throw new LookupError('human-check')
+  if (isTurnedAway(html)) throw new LookupError('refused')
+  return html
+}
 
 /** A page that asks is small. */
 const MOST = 1024 * 1024

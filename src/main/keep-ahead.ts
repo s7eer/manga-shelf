@@ -145,6 +145,10 @@ export class KeepAhead {
     this.quietUntil = clock() + this.firstMs
   }
 
+  restsFor(site: SourceId): boolean {
+    return !!this.rests.why(site) || this.left.has(site) || this.fetching?.chapter.sourceId === site
+  }
+
   /* ---------- what the app says ---------- */
 
   /** The library was opened or changed. */

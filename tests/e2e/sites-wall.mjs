@@ -56,7 +56,11 @@ const server = createServer(async (request, response) => {
   if (one.silent) return send('busy', 'text/html', 500)
   await nap(one.takes)
   if (chapter) return send(one.novels ? `<h1>Chapter</h1><div class="text">${'<p>It was a quiet evening in the harbour, and nobody had seen the ferry come in.</p>'.repeat(12)}</div>` : `<div class="reader">${[1, 2, 3].map((page) => `<img src="/covers/${number}-${slug}-${page}.png" width="800" height="1200">`).join('')}</div>`)
-  if (slug) { const [title, , top] = one.works.find(([title]) => slugOf(title) === slug) ?? [slug, 0, 3]; return send(`<h1>${title}</h1><ul class="chapters">${Array.from({ length: Math.min(12, top) }, (_, i) => `<li><a href="/w${number}/${slug}/chapter-${top - i}/">Chapter ${top - i}</a></li>`).join('')}</ul>`) }
+  if (slug) {
+    const [title, , top] = one.works.find(([title]) => slugOf(title) === slug) ?? [slug, 0, 3]
+    const newest = top || 42
+    return send(`<h1>${title}</h1><ul class="chapters">${Array.from({ length: Math.min(12, newest) }, (_, i) => `<li><a href="/w${number}/${slug}/chapter-${newest - i}/">Chapter ${newest - i}</a></li>`).join('')}</ul>`)
+  }
   const page = Number(url.searchParams.get('page') ?? 1), wanted = url.searchParams.get('q')?.toLowerCase()
   const list = wanted === undefined ? one.works : one.works.filter(([title]) => title.toLowerCase().includes(wanted))
   send(`<html><body>${list.slice((page - 1) * 25, page * 25).map(([title, hours, number_, now]) => `<div class="card"><a href="/w${number}/${slugOf(title)}/"><img src="/covers/${number}-${slugOf(title)}.png" alt="${title}"></a><h3><a href="/w${number}/${slugOf(title)}/">${title}</a></h3>${number_ ? `<a href="/w${number}/${slugOf(title)}/chapter-${number_}/">Chapter ${number_}</a>` : ''} <time datetime="${new Date(now - hours * HOUR).toISOString()}">${Math.round(hours)} hours ago</time></div>`).join('')}</body></html>`)
@@ -461,6 +465,102 @@ if (part('own')) {
   ok(await title(offline.page) !== 'No connection' && await offline.page.locator('.sites-wall .lean.is-away').count() === 0, 'it is back with the connection')
   await goHome(offline.page)
   await offline.app.close()
+}
+/* ---------- works without a number learn quietly ---------- */
+if (part('numbers')) {
+  fill(Date.now())
+  SITES.forEach((one, at) => { one.asked.length = 0; one.silent = false; one.takes = 8 + at % 3 })
+  Object.assign(covers, { take: 0, never: [], dropped: 0 })
+  gone = false
+  const silentWork = (at, title, hours) => {
+    const row = SITES[at].works.find(([name]) => name === title)
+    if (!row) throw new Error(`no work ${title} on site ${at + 1}`)
+    row[1] = hours
+    row[2] = 0
+  }
+  const workCard = (page, name) => page.locator('[data-testid=lean-work]').filter({ hasText: name }).first()
+  const askCount = (at, fragment) => SITES[at].asked.filter((path) => path.includes(fragment)).length
+  const fast = { env: { MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0' } }
+  const reveal = async (page, name) => {
+    const card = workCard(page, name)
+    let drawn = await card.count()
+    for (let i = 0; i < 100 && !drawn; i++) { await page.mouse.move(800, 600); await page.mouse.wheel(0, 500); await nap(60); drawn = await card.count() }
+    if (drawn) await card.scrollIntoViewIfNeeded()
+    return drawn
+  }
+  silentWork(1, FAMOUS[1], 0.05)
+  const passedTitle = SITES[2].works[0][0]
+  silentWork(2, passedTitle, 0.05)
+  const run = await start('numbers', fast), { app, page, sites } = run
+  await sites(); await works(page)
+  await page.click('[data-testid=sites-order] button:has-text("Popular")'); await works(page); await nap(100)
+  await reveal(page, FAMOUS[1]); await nap(40)
+  await page.evaluate(() => {
+    const topOf = (one) => (one ? one.offsetTop + topOf(one.offsetParent) : 0), seen = new Map()
+    window.learnMoves = []
+    setInterval(() => { for (const one of document.querySelectorAll('.sites-rows .lean[data-focus-key]')) { const { focusKey: key } = one.dataset, top = topOf(one); if (seen.has(key) && Math.abs(seen.get(key) - top) > 2) window.learnMoves.push(`${key} ${seen.get(key)} to ${top}`); seen.set(key, top) } }, 50)
+  })
+  const before = await rows(page)
+  const learned = await page.waitForFunction((name) => [...document.querySelectorAll('[data-testid=lean-work]')].some((one) => one.textContent.includes(name) && one.querySelector('.lean-no')?.textContent.trim() === '42'), FAMOUS[1], { timeout: 6000 }).then(() => true, () => false)
+  await nap(200)
+  const after = await rows(page), moves = await page.evaluate(() => window.learnMoves)
+  const label = learned && await workCard(page, FAMOUS[1]).count() ? await workCard(page, FAMOUS[1]).getAttribute('aria-label') : ''
+  ok(learned && askCount(1, '/w02/solo-leveling') === 1, `a work without a number that stands still gets one (${askCount(1, '/w02/solo-leveling')} page asked)`)
+  ok(before.length === after.length && before.every((row, at) => row.top === after[at].top && row.keys.join() === after[at].keys.join()) && !moves.length, `nothing jumps and no order changes when the number arrives (${moves.length} moves)`)
+  ok(/^Solo Leveling, chapter 42(?:,|$)/.test(label ?? ''), `a screen reader hears the learned number (${label})`)
+  await shot(page, 'numbers')
+
+  // A work that is only scrolled past is not asked.
+  const drawn = await reveal(page, passedTitle)
+  await page.evaluate(() => scrollTo(0, 0))
+  await nap(4000)
+  const pastSlug = `/w03/${slugOf(passedTitle)}`
+  ok(drawn > 0 && SITES[2].asked.every((path) => !path.includes(pastSlug)), `a work only scrolled past is not asked (${SITES[2].asked.filter((path) => path.includes(pastSlug)).length} asked)`)
+
+  // The learned number is kept on the disk, and arrives without a question at the next start.
+  const file = resolve(folderOf('numbers'), 'chapter-numbers.json')
+  await app.close()
+  const kept = readFileSync(file, 'utf8')
+  ok(kept.includes('/w02/solo-leveling/') && kept.length < 1024 * 1024, `the learned number is kept in one small file (${Math.round(kept.length / 1024)} KB)`)
+  SITES.forEach((one) => { one.asked.length = 0 })
+  const again = await start('numbers', { fresh: false, ...fast })
+  await again.sites(); await works(again.page)
+  const atOnce = await again.page.waitForFunction((name) => [...document.querySelectorAll('[data-testid=lean-work]')].some((one) => one.textContent.includes(name) && one.querySelector('.lean-no')?.textContent.trim() === '42'), FAMOUS[1], { timeout: 5000 }).then(() => true, () => false)
+  await nap(2500)
+  const questioned = SITES.flatMap((one) => one.asked).filter((path) => path.startsWith('/w'))
+  ok(atOnce && questioned.length === 0, `after a new start the numbers are there at once without a question (${questioned.length} work pages asked)`)
+  await again.app.close()
+
+  // A chapter open in a reader stops the questions.
+  fill(Date.now())
+  SITES.forEach((one, at) => { one.asked.length = 0; one.silent = false; one.takes = 8 + at % 3 })
+  silentWork(1, FAMOUS[1], 0.05)
+  const own = (one, title, chapters, read) => ({
+    id: `own-${slugOf(title)}`, title, rootPath: `${baseOf(one)}/w${one.number}/${slugOf(title)}/`, addedAt: 1, layout: 'chapters',
+    chapters: Array.from({ length: chapters }, (_, i) => ({ key: `c${i + 1}`, number: i + 1, label: `Chapter ${i + 1}`, file: `${baseOf(one)}/w${one.number}/${slugOf(title)}/chapter-${i + 1}/`, kind: 'images', pageCount: 3, widePages: [], variants: [] })),
+    web: { sourceId: idOf(one), url: `${baseOf(one)}/w${one.number}/${slugOf(title)}/`, thumbnail: null, shelved: false, checkedAt: Date.now() - HOUR }, read
+  })
+  const news = (one, title, chapter, hours) => ({ sourceId: idOf(one), work: `${baseOf(one)}/w${one.number}/${slugOf(title)}/`, workTitle: title, thumbnail: null, url: `${baseOf(one)}/w${one.number}/${slugOf(title)}/chapter-${chapter}/`, title: `Chapter ${chapter}`, seenAt: Date.now() - hours * HOUR })
+  const mine = own(SITES[1], 'Amber Garden', 100, ['c98'])
+  const library = {
+    series: [mine],
+    progress: { [mine.id]: { chapterKey: 'c98', page: 3, variant: null, updatedAt: Date.now() - 40 * HOUR } }, read: { [mine.id]: ['c98'] },
+    news: [news(SITES[1], 'Amber Garden', 99, 5), news(SITES[1], 'Amber Garden', 100, 5)]
+  }
+  const reader = await start('numbers-reader', { library, ...fast })
+  await reader.size(1600, 1390)
+  await reader.sites(); await works(reader.page)
+  await reader.page.click('[data-testid=sites-order] button:has-text("Popular")'); await works(reader.page)
+  const onScreen = await reader.page.waitForFunction((name) => [...document.querySelectorAll('[data-testid=lean-work]')].some((one) => {
+    const box = one.getBoundingClientRect()
+    return one.textContent.includes(name) && box.bottom > 0 && box.top < innerHeight
+  }), FAMOUS[1], { timeout: 8000 }).then(() => true, () => false)
+  const beforeOpen = askCount(1, '/w02/solo-leveling')
+  const ownNumber = reader.page.locator('[data-testid=since-row] [data-testid=lean-work] .lean-no').first()
+  if (onScreen && await ownNumber.count()) { await ownNumber.click(); await reader.page.waitForSelector('#source-reader', { timeout: 8000 }).catch(() => {}) }
+  await nap(4000)
+  ok(onScreen && beforeOpen === 0 && askCount(1, '/w02/solo-leveling') === 0 && await reader.page.locator('#source-reader').count() === 1, `a chapter open in a reader stops the questions (${askCount(1, '/w02/solo-leveling')} asked)`)
+  await reader.app.close()
 }
 server.closeAllConnections()
 server.close()

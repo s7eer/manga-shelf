@@ -134,9 +134,12 @@ export function spansOf(ascending: readonly SourceChapter[]): Span[] | null {
   return [...spans, ...halves]
 }
 
-/** Its chapters on the line of the whole work, which ends at `last`. By whole numbers: every site counts the extras between them in its own way. */
+/**
+ * Its chapters on the line of the whole work, which ends at `last`. From 1 on and by whole numbers: every site counts a prologue and the
+ * extras in its own way, and the strokes of all sites stand below each other.
+ */
 export function chaptersThere(has: readonly Span[], last: number): NumberedChapter[] {
-  const all = chaptersOf(has, { last }).filter(({ number }) => number <= Math.max(last, 1)), whole = all.filter(({ number }) => Number.isInteger(number))
+  const all = chaptersOf(has, { last }).filter(({ number }) => number <= Math.max(last, 1)), whole = all.filter(({ number }) => Number.isInteger(number) && number > 0)
   return whole.some(({ here }) => here) ? whole : all
 }
 /** That in words: "All 386", "127 to 291", "Only 242". */

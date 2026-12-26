@@ -75,7 +75,7 @@ export function FoundWorks({ found, sources, reading, onClear, meanwhile }: Prop
       const mine = readingOf(work, reading), [first, ...rest] = work.places
       const where = `${apart(shortName(sources.find(({ id }) => id === first.sourceId)?.name ?? ''))}${rest.length ? ` +${rest.length}` : ''}`
       return {
-        key: `found-${work.key}`, name: work.title, cover: work.thumbnail && webImageSrc(work.thumbnail, 480), number: chapterNo(first.latestChapter),
+        key: `found-${work.key}`, name: work.title, cover: work.thumbnail && webImageSrc(work.thumbnail, 480), workUrl: first.url, number: chapterNo(first.latestChapter),
         lines: [...(mine ? [{ text: mine.chapter.label, mark: 'here' as const }] : []), { text: work.novel ? `Novel, ${where}` : where }]
       }
     })

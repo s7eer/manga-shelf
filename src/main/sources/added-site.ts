@@ -5,6 +5,7 @@
  */
 import type { NovelText } from '../../shared/novel'
 import { nameKey } from '../../shared/title-key'
+import { checkedPage } from './human-check'
 import { LookupError } from '../lookup'
 import { BaseConnector, pageSizes, type SourceConnectorOptions } from './base'
 import { readCards, workKeyOf } from './cards'
@@ -356,12 +357,16 @@ export class AddedSiteConnector extends BaseConnector {
     })
   }
 
-  async details(mangaUrl: string): Promise<SourceMangaDetails> {
-    const html = await this.page(mangaUrl, 'work')
+  firstPage(url: string, signal = new AbortController().signal): Promise<SourceMangaDetails> {
+    return this.details(url, signal)
+  }
+
+  async details(mangaUrl: string, signal?: AbortSignal): Promise<SourceMangaDetails> {
+    const html = signal ? checkedPage(await this.singlePage(mangaUrl, signal)) : await this.page(mangaUrl, 'work')
     const said = vcomicsWork(html, mangaUrl)
     const found = said ?? findDetails(html, mangaUrl)
     if (!found.title) throw new LookupError('not-found')
-    const listed = said?.chapters ?? await this.allChapters(html, mangaUrl)
+    const listed = said?.chapters ?? await this.allChapters(html, mangaUrl, !!signal)
     if (!listed.length) this.refuseMoved(html, mangaUrl)
     const chapters = this.site.recipe.novels ? byVolumes(listed) ?? withStraysInPlace(listed) : listed.map(({ volume: _label, ...chapter }) => chapter)
     for (const chapter of chapters) if (chapter.locked) this.locked.add(chapter.url); else this.locked.delete(chapter.url)
@@ -391,7 +396,7 @@ export class AddedSiteConnector extends BaseConnector {
   }
 
   /** The whole chapter list: what the page shows, its further pages, or Madara's separate request. */
-  private async allChapters(html: string, url: string): Promise<SourceChapter[]> {
+  private async allChapters(html: string, url: string, firstOnly: boolean): Promise<SourceChapter[]> {
     const chapters: SourceChapter[] = []
     const seen = new Map<string, number>()
     const add = (list: SourceChapter[]): number => {
@@ -412,12 +417,12 @@ export class AddedSiteConnector extends BaseConnector {
     }
     add(findChapters(html, url))
     const hasHoles = (): boolean => missingChapters(chapters) > Math.max(4, chapters.length * 0.15)
-    if (/wp-manga|madara/i.test(html) && (chapters.length < 2 || /manga-chapters-holder/.test(html) || hasHoles())) await this.madaraChapters(url, add)
-    for (const next of chapterListPages(html, url)) {
+    if (!firstOnly && /wp-manga|madara/i.test(html) && (chapters.length < 2 || /manga-chapters-holder/.test(html) || hasHoles())) await this.madaraChapters(url, add)
+    for (const next of firstOnly ? [] : chapterListPages(html, url)) {
       if (add(findChapters(await this.page(next, 'work'), next, url)) === 0) break
     }
     // A list with real gaps is usually cut short by a "Show more" button.
-    if (this.render && !this.site.recipe.render.includes('work') && hasHoles()) {
+    if (!firstOnly && this.render && !this.site.recipe.render.includes('work') && hasHoles()) {
       add(findChapters(await this.page(url, 'work', true).catch(() => ''), url))
     }
     if (this.site.recipe.novels && byVolumes(chapters)) return chapters

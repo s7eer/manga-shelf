@@ -21,6 +21,8 @@ export interface StripWork {
   art?: string | null
   /** Cut out of the picture: "291", "31.5". */
   number?: string | null
+  /** Work page of a site strip, for a missing number only. */
+  workUrl?: string
   /** Under the name, the important one first. A green stroke stands before what is `new` to the reader, a red one before where they are. */
   lines?: readonly { text: string; mark?: 'new' | 'here' }[]
   /** It was there before: quieter. */

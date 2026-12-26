@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { afterAnime, animeInStrip, animeMarks, flagOnSpread, flagOver, flagsFor, HANGS, pageOfMark, pictureOf, plateWords, saidOf, STANDS, wordsOf, type AnimeMark } from '../src/renderer/src/anime/anime-marks'
 import { lineOf, readUpTo, standingOf } from '../src/renderer/src/site-work/chapter-line'
 import { allRows, rowsAround, rowsFound, type ListRow } from '../src/renderer/src/site-work/chapter-rows'
-import { chaptersOf, flaggedNear, flagsOn, marksOf, placeAt, strokesOf, type NumberedChapter, type RulerPlace } from '../src/renderer/src/strips/chapter-ruler'
+import { chaptersOf, edgeOf, flaggedIn, flagsOn, inGap, marksOf, placeAt, rulingOf, strokeOf, strokesOf, type NumberedChapter, type RulerPlace } from '../src/renderer/src/strips/chapter-ruler'
 import { rulerOf } from '../src/renderer/src/volumes/ruler-of'
 import type { AnimeEnd, AnimeStop } from '../src/shared/anime-stop'
 import type { SourceChapter } from '../src/shared/sources'
@@ -55,11 +55,12 @@ describe('what stands on it', () => {
 
 /* ---------- the ruler ---------- */
 
-const STEP = 9, CLOTH = 66, RED = [-6, 3] as const
-/** The flags of a ruler so many strokes wide. */
-function standing(chapters: readonly NumberedChapter[], ends: number[], count: number, place: RulerPlace | null = null) {
-  const marks = animeMarks(stopAt(...ends)), strokes = strokesOf(chapters, count, place)
-  return { flags: flagsOn(flagsFor(chapters.map(({ number, here }) => (here ? String(number) : null)), marks), { total: chapters.length, count, step: STEP, place: strokes.place, red: RED, cloth: CLOTH }), red: strokes.place }
+const CLOTH = 66, RED = 9, WIDTHS = [583, 935, 1430, 1855]
+/** The flags of a ruler so wide, and from where to where its red line goes. */
+function standing(chapters: readonly NumberedChapter[], ends: number[], wide: number, place: RulerPlace | null = null) {
+  const marks = animeMarks(stopAt(...ends)), ruling = rulingOf(chapters.length, wide, [2, 6]), strokes = strokesOf(chapters, ruling, place)
+  const flags = flagsOn(flagsFor(chapters.map(({ number, here }) => (here ? String(number) : null)), marks), ruling, { place: strokes.place, red: RED, cloth: CLOTH }), left = strokes.place === null ? NaN : inGap(strokes.place, ruling, RED)
+  return { flags, ruling, line: [left, left + RED] }
 }
 /** From where to where a flag reaches. */
 const reach = ({ left, isBack, word }: { left: number; isBack: boolean; word?: string }): [number, number] => (word ? (isBack ? [left + 3 - CLOTH, left + 3] : [left, left + CLOTH]) : [left, left + 3])
@@ -67,22 +68,23 @@ const reach = ({ left, isBack, word }: { left: number; isBack: boolean; word?: s
 describe('the flag on the ruler', () => {
   it.each([5, 23, 60, 159, 291, 1343, 5000])('of %i chapters stands behind its chapter, in any window', (total) => {
     const chapters = chaptersOf([[1, total]])
-    for (const count of [66, 104, 159, 268]) for (const last of [2, Math.ceil(total / 2), total - 1, total]) {
-      const { flags: [flag, ...others] } = standing(chapters, [last], count), stroke = (flag.left + 2) / STEP
+    for (const wide of WIDTHS) for (const last of [2, Math.ceil(total / 2), total - 1, total]) {
+      const { flags: [flag, ...others], ruling } = standing(chapters, [last], wide), behind = (flag.left + (ruling.gap + 3) / 2) / ruling.step
       expect(others).toEqual([])
       expect(flag).toMatchObject({ index: last - 1, word: 'Anime' })
-      expect(Number.isInteger(stroke)).toBe(true)
-      expect(Math.abs(stroke - last / total * count)).toBeLessThanOrEqual(0.5)
+      expect(behind).toBeCloseTo(Math.round(behind), 6)
+      expect(Math.abs(behind - edgeOf(last, ruling))).toBeLessThanOrEqual(0.5 + 1e-9)
+      if (ruling.per === 1) expect(behind).toBeCloseTo(last, 6)
       const [from, to] = reach(flag)
-      expect(from).toBeGreaterThanOrEqual(-2)
-      expect(to).toBeLessThanOrEqual(count * STEP + 1)
+      expect(from).toBeGreaterThanOrEqual(-3)
+      expect(to).toBeLessThanOrEqual(wide + 6)
     }
   })
   it('has a small stroke for every season before it, also where they stand close together', () => {
-    const { flags } = standing(chaptersOf([[1, 832]]), [173, 260, 364, 441, 489, 540], 159)
+    const { flags } = standing(chaptersOf([[1, 832]]), [173, 260, 364, 441, 489, 540], 1430)
     expect(flags.map(({ index, word }) => `${index + 1}${word ? '!' : ''}`)).toEqual(['173', '260', '364', '441', '489', '540!'])
     // Four of them in the space of one stroke: the flag stands there, and one season otherwise.
-    expect(standing(chaptersOf([[1, 5000]]), [1000, 1003, 2000, 2002], 159).flags.map(({ index, word }) => `${index + 1}${word ? '!' : ''}`)).toEqual(['1003', '2002!'])
+    expect(standing(chaptersOf([[1, 5000]]), [1000, 1003, 2000, 2002], 1430).flags.map(({ index, word }) => `${index + 1}${word ? '!' : ''}`)).toEqual(['1003', '2002!'])
   })
   it('is quieter where the anime goes on, or stops at a chapter that is not here', () => {
     const quiet = (stop: AnimeStop, last: number) => flagsFor(range(1, last).map(String), animeMarks(stop)).map(({ says, word, isQuiet }) => [says, word, isQuiet])
@@ -92,42 +94,51 @@ describe('the flag on the ruler', () => {
   })
   it('stands beside the red line where both belong behind one chapter, and at the very end before it', () => {
     const chapters = chaptersOf([[1, 291]])
-    for (const count of [66, 159, 268]) for (const at of [40, 181, 270, 289, 290, 291]) {
-      const { flags: [flag], red } = standing(chapters, [at], count, placeAt(chapters, at)), [from, to] = reach(flag), line = [red! * STEP + RED[0], red! * STEP + RED[1]]
-      expect(from >= line[1] || to <= line[0], `${at} of 291 in ${count}: ${from} to ${to}, the red line ${line}`).toBe(true)
-      expect(to).toBeLessThanOrEqual(count * STEP + 1)
+    for (const wide of WIDTHS) for (const at of [40, 181, 270, 289, 290, 291]) {
+      const { flags: [flag], line } = standing(chapters, [at], wide, placeAt(chapters, at)), [from, to] = reach(flag)
+      expect(from >= line[1] || to <= line[0], `${at} of 291 in ${wide}: ${from} to ${to}, the red line ${line}`).toBe(true)
+      expect(to).toBeLessThanOrEqual(wide + 6)
+    }
+  })
+  it('keeps clear of a red line that stands in a broad slice, close behind the chapter or close before its end', () => {
+    const chapters = chaptersOf([[1, 5]])
+    for (const inside of [0, 0.005, 0.02, 0.5, 0.98, 0.995, 1]) for (const wide of WIDTHS) {
+      const at = standing(chapters, [2, 3], wide, { index: 2, inside })
+      for (const { left } of at.flags) expect(left >= at.line[1] || left + 3 <= at.line[0], `${inside} of chapter 3 in ${wide}: ${left}, the red line ${at.line}`).toBe(true)
+      expect(at.flags[0].left < at.line[0] || inside === 0).toBe(true)
     }
   })
   it('flies away from a red line that stands near', () => {
     const chapters = chaptersOf([[1, 159]])
-    expect(standing(chapters, [80], 159, placeAt(chapters, 83)).flags[0].isBack).toBe(true)
-    expect(standing(chapters, [80], 159, placeAt(chapters, 78)).flags[0].isBack).toBe(false)
-    expect(standing(chapters, [80], 159, placeAt(chapters, 100)).flags[0].isBack).toBe(false)
+    expect(standing(chapters, [80], 1430, placeAt(chapters, 83)).flags[0].isBack).toBe(true)
+    expect(standing(chapters, [80], 1430, placeAt(chapters, 78)).flags[0].isBack).toBe(false)
+    expect(standing(chapters, [80], 1430, placeAt(chapters, 100)).flags[0].isBack).toBe(false)
     // At the very beginning there is no room for that.
-    expect(standing(chapters, [2], 159, placeAt(chapters, 4)).flags[0].isBack).toBe(false)
+    expect(standing(chapters, [2], 1430, placeAt(chapters, 4)).flags[0].isBack).toBe(false)
   })
   it('stands behind half chapters and pieces of one, and between chapters that are missing', () => {
     const halves = chaptersOf([[1, 9], 10, 10.5, [11, 20]])
-    expect(standing(halves, [10], 66).flags[0].index).toBe(9)
-    expect(standing(halves, [10.5], 66).flags[0].index).toBe(10)
-    expect(standing(chaptersOf([[1, 15], [17, 26]], { last: 327 }), [26], 159).flags[0].index).toBe(25)
+    expect(standing(halves, [10], 583).flags[0].index).toBe(9)
+    expect(standing(halves, [10.5], 583).flags[0].index).toBe(10)
+    expect(standing(chaptersOf([[1, 15], [17, 26]], { last: 327 }), [26], 1430).flags[0].index).toBe(25)
     // Not here, so nothing is drawn.
-    expect(standing(chaptersOf([[1, 15], [17, 26]], { last: 327 }), [16, 200], 159).flags).toEqual([])
+    expect(standing(chaptersOf([[1, 15], [17, 26]], { last: 327 }), [16, 200], 1430).flags).toEqual([])
   })
   it('is meant by whoever points at its stroke, which can stand for several chapters', () => {
-    const chapters = chaptersOf([[1, 291]]), { flags } = standing(chapters, [63, 137, 181], 159)
-    const at = (number: number): number => flaggedNear(flags, number - 1, 159, 291) + 1
-    expect([62, 63, 64, 65].map(at)).toEqual([62, 63, 63, 65])
-    expect([60, 100, 137, 181, 185].map(at)).toEqual([60, 100, 137, 181, 185])
-    const five = standing(chaptersOf([[1, 5]]), [3], 159).flags
-    expect(range(0, 4).map((index) => flaggedNear(five, index, 159, 5))).toEqual([0, 1, 2, 3, 4])
+    const chapters = chaptersOf([[1, 291]]), { flags, ruling } = standing(chapters, [63, 137, 181], 1430)
+    const at = (number: number): number | null => flaggedIn(flags, strokeOf(number - 1, ruling), ruling)
+    expect(ruling.per).toBe(2)
+    expect([62, 63, 64, 65].map(at)).toEqual([null, 62, 62, null])
+    expect([60, 100, 137, 181, 185].map(at)).toEqual([null, null, 136, 180, null])
+    const five = standing(chaptersOf([[1, 5]]), [3], 1430)
+    expect(range(0, 4).map((stroke) => flaggedIn(five.flags, stroke, five.ruling))).toEqual([null, null, 2, null, null])
   })
   it('changes nothing of the numbers under it', () => {
     const chapters = chaptersOf([[127, 291]])
-    expect(marksOf(chapters, 1430, placeAt(chapters, 240)).map(({ text }) => text)).toEqual(['1', '127', 'You are at 240', '291'])
+    expect(marksOf(chapters, rulingOf(291, 1430, [2, 6]), placeAt(chapters, 240)).map(({ text }) => text)).toEqual(['1', '127', 'You are at 240', '291'])
   })
   it('of nothing is nothing', () => {
-    expect(standing([], [3], 159).flags).toEqual([])
+    expect(standing([], [3], 1430).flags).toEqual([])
     expect(standing(chaptersOf([[1, 9]]), [3], 0).flags).toEqual([])
   })
 })

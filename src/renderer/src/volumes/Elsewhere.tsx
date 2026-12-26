@@ -1,8 +1,9 @@
 /** Where else a work of the library is: the same lines as on its page of a site. Another site is asked for it once the page is calm. */
 import { useMemo } from 'react'
 import { isNovel } from '../../../shared/kinds'
-import type { NextUp } from '../../../shared/next-up'
+import { partRead, type NextUp } from '../../../shared/next-up'
 import type { Series } from '../../../shared/types'
+import { chapterPageCount } from '../../../shared/variants'
 import { namesOf } from '../library/work-facts'
 import { lastAnywhere, lastOf } from '../site-work/chapter-line'
 import { useOtherSite } from '../site-work/useOtherSite'
@@ -23,7 +24,7 @@ export function Elsewhere({ series, next }: { series: Series; next: NextUp | nul
   return (
     <div className="work-places">
       <WhereElse
-        url={url} places={places} sources={sources} last={last} at={stoppedAt(series, next)} wish={{ language, next: Number.isFinite(wanted) ? wanted! : null }}
+        url={url} places={places} sources={sources} last={last} at={stoppedAt(series, next)} inside={next?.step === 'resume' ? partRead(next, chapterPageCount(next.chapter, next.variant)) : undefined} wish={{ language, next: Number.isFinite(wanted) ? wanted! : null }}
         readOn={url} before={before?.url} isSilent={false} unknown={null} busy={busy} isAsked={false} onChoose={(place) => void open(place)} onAlike={({ id }, item) => void open({ sourceId: id, url: item.url })}
       />
       {dialog}

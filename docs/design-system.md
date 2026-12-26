@@ -181,7 +181,18 @@ the library: whoever uses them says in plain words and numbers what is there. `n
 | The picture in a strip | `strip-picture.ts`, `look-once.ts` | A picture is looked at once, as on Home (`home/faces.ts`, `home/looks.ts`), and what was seen is kept. It fills the strip and goes on behind the number, set so that as much as possible of its faces shows. Key art is taken where a strip is large, a cover everywhere else. Only rows near the screen ask for pictures. |
 | A number cut out | `CutNumber.tsx`, `cut-number.ts` | One looks through it into the picture. Its light is worked out from what lies under it, so its darkest corner stands out from the black by at least 3 : 1. It is grey without a picture, and for what was there before. |
 | The red line | `RedLine.tsx` | "You were here". Upright between strips or books, or `across` a list. Its words stand on a page once; the second line stands alone. |
-| The ruler | `ChapterRuler.tsx`, `chapter-ruler.ts` | Bright is what was read, dim what lies ahead, an outline what is missing. As many strokes as fit, whether there are five chapters or five thousand. Half a stroke means that some of its chapters are missing, in a `line` a slimmer one: a single one never vanishes. When another site turns out to have more chapters, the picture glides to its new place. `large` holds the key art of the work, `bar` belongs over its volumes, `line` is one site among others. |
+| The ruler | `ChapterRuler.tsx`, `chapter-ruler.ts`, `stroke-words.ts` | Bright is what was read, dim what lies ahead, an outline what is missing. A stroke is one chapter, or a few where a work has many (below). Half a stroke means that some of its chapters are missing, in a `line` a slimmer one: a single one never vanishes. When another site turns out to have more chapters, the picture glides to its new place. `large` holds the key art of the work, `bar` belongs over its volumes, `line` is one site among others. |
+
+**A stroke of the ruler is always the same number of whole chapters:** 1, 2, 5, 10, 20, 50 or 100, the smallest with which a stroke and its gap are at least 7 px wide
+(`rulingOf`; 200, 500 and 1000 are there for thousands of chapters in a narrow line). The last stroke may hold fewer. 1855 px have room for one stroke a chapter up to 265,
+for two up to 530, for five up to 1325. The strokes are equally wide and fill the ruler, so five chapters are five slices of the picture, and rulers of the same width and the
+same number of chapters have their strokes below each other. While a window is resized the strokes grow evenly, and their number changes only at these limits.
+
+- From 40 px on (`BROAD`) the red line stands inside its slice, where the reader is in the chapter, and cuts it into bright and dim. In thinner ones it stands in a gap, before a
+  chapter that was only begun. The gap grows with the strokes, from 2 to 6 px.
+- Pointed at, a stroke of 20 px or more shows its picture as if it was read and has a white edge; nothing lies over it. A thinner one is white.
+- A stroke of several chapters says all of them, "Chapters 541 to 545". A press leads to the first one that is here, or to the first unread one where others of it were read.
+  One that has a flag stands for the chapter of the flag. The arrow keys go by single chapters.
 
 A page measures itself once, with `useRoom`, and hands the room to every row:
 

@@ -118,19 +118,43 @@ ok(row.length > 12 && Math.min(...row) >= 2.7, `so can all of the first screen (
 const bring = (id) => page.evaluate((id) => document.getElementById(id).scrollIntoView({ block: 'center' }), id)
 /** Press a ruler at a share of its width, in the middle of its height. */
 const press = async (id, share) => { await bring(id); const { x, y, width, height } = await box(`#${id} .ruler-bar`); await page.mouse.move(x + share * width + height * 0.0845, y + height / 2); const says = await page.locator(`#${id} .ruler-says`).textContent(); await page.mouse.down(); await page.mouse.up(); return says }
-ok(await press('late', 0.2) === 'Chapter 59 is not here' && await said('picked') === '59', `a place gives its chapter, also a missing one (${await said('picked')})`)
+ok(await press('late', 0.202) === 'Chapters 59 and 60 are not here' && await said('picked') === '59', `a stroke of two says both, also missing ones, and a press gives the first (${await said('picked')})`)
 await nap(500); await shot('ruler')
 ok((await press('halves', 0.4)).startsWith('Chapter ') && await page.locator('#halves .ruler-gone').count() === 1, 'chapter 10 is missing beside 10.5')
 await press('five', 0.5)
 ok(await said('picked') === '3' && await page.locator('#five .ruler-gone').count() === 1, 'five chapters: the third is missing and can be pressed')
-await press('many', 0.52012)
-ok(await page.locator('#many .is-half').count() >= 1 && Math.abs(Number(await said('picked')) - 2601) < 40, `one missing among five thousand can be seen (${await said('picked')})`)
+ok(await press('many', 0.525) === 'Chapters 2601 to 2650, 2601 is not here' && await page.locator('#many .is-half').count() >= 1 && await said('picked') === '2602', `one missing among five thousand can be seen, and a press gives the first one that is here (${await said('picked')})`)
 await page.focus('#many [role=slider]')
 for (const key of ['Home', 'ArrowRight', 'ArrowRight', 'PageUp', 'Enter']) await page.keyboard.press(key)
 ok(await said('picked') === '503' && await page.getAttribute('#many [role=slider]', 'aria-valuetext') === 'Chapter 503', 'the arrow keys go from chapter to chapter, and Enter presses')
-await press('shelf', 0.5)
+await press('shelf', 0.51)
 ok(await said('volume') === '7', 'over volumes a place gives the volume')
 ok((await page.locator('#late .ruler-marks span').allTextContents()).join() === '1,127,You are at 240,291', 'its numbers say where the site begins and where the reader is')
+/** The strokes of a ruler: how many, how wide with their gap, and whether they end where the ruler ends. */
+const ruled = (selector) => page.locator(`${selector} .ruler-art`).evaluateAll((all) => all.map((art) => { const { step, gap } = Object.fromEntries(['step', 'gap'].map((name) => [name, parseFloat(getComputedStyle(art).getPropertyValue(`--ruler-${name}`))])); return { count: Math.round((art.offsetWidth + gap) / step), rest: Math.abs((art.offsetWidth + gap) / step % 1 - 0.5) } }))
+const counts = [...await ruled('#five'), ...await ruled('#halves'), ...await ruled('#shelf'), ...await ruled('#late'), ...await ruled('#many')]
+ok(counts.map(({ count }) => count).join() === '5,25,60,146,100' && counts.every(({ rest }) => rest > 0.48), `a stroke is always as many whole chapters, and they fill the ruler (${counts.map(({ count }) => count)})`)
+const lines = await ruled('#lines')
+ok(lines.slice(0, 4).every(({ count }) => count === lines[0].count) && lines.slice(4).every(({ count }) => count === 5), `the lines of all sites have the same strokes, and five chapters are five pieces (${lines.map(({ count }) => count)})`)
+const shades = () => page.locator('#begun .ruler-ahead').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity).join())
+await bring('begun'); await page.mouse.move(2, 2); await nap(400)
+const dark = await shades(), stands = await page.evaluate(() => { const line = document.querySelector('#begun .ruler-place'), art = document.querySelector('#begun .ruler-art'); return (line.offsetLeft + line.offsetWidth / 2) / art.offsetWidth * 5 })
+const seen = await press('begun', 0.7); await nap(400)
+ok(dark === '1,1,1' && await shades() === '1,1,0' && seen === 'Chapter 4' && await page.locator('#begun .ruler-pointed').evaluate((one) => getComputedStyle(one).backgroundColor) === 'rgba(0, 0, 0, 0)', `a broad slice one points at shows its picture, and nothing lies over it (${dark} and ${await shades()})`)
+ok(Math.abs(stands - 1.4) < 0.02, `the red line stands inside its slice, where the reader is (${stands.toFixed(2)})`)
+await shot('slices'); await press('five', 0.5); await nap(300); await shot('slice-missing')
+await press('few', 0.7); await nap(300); await shot('few-in-a-bar')
+/** What a ruler looks like in every frame while another site turns out to have three chapters more. */
+await page.mouse.move(2, 2); await bring('begun'); await nap(300)
+const glide = await page.evaluate(async () => {
+  const look = () => { const art = document.querySelector('#begun .ruler-art'), line = document.querySelector('#begun .ruler-place'); return [parseFloat(getComputedStyle(art).getPropertyValue('--ruler-step')), parseFloat(getComputedStyle(line).left)] }
+  const seen = [look()]
+  document.getElementById('more').click()
+  for (const from = performance.now(); performance.now() - from < 900;) { await new Promise(requestAnimationFrame); seen.push(look()) }
+  return seen
+})
+const isEven = (at) => { const all = glide.map((one) => one[at]), whole = all[0] - all.at(-1); return whole > 20 && all.every((one, i) => !i || one <= all[i - 1] + 0.1) && all.filter((one) => one < all[0] - whole * 0.1 && one > all.at(-1) + whole * 0.1).length > 3 }
+ok([0, 1].every(isEven), `strokes and red line glide together when there are more chapters (${glide[0].map(Math.round)} to ${glide.at(-1).map(Math.round)})`)
 await bring('silent'); await page.mouse.move(2, 2); await nap(400); await shot('rulers')
 
 /* ---------- windows, light mode ---------- */

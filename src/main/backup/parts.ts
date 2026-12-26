@@ -47,6 +47,7 @@ export const LEFT_OUT: Record<string, string> = {
   'calendar.json': 'asked for again',
   'anime.json': 'asked for again',
   'anilist-cache.json': 'asked for again',
+  'chapter-numbers.json': 'learned again from the sites',
   'feed.json': 'the newest works of the sites are asked for again',
   'most-read.json': 'asked for again',
   'site-list.json': 'asked for again',

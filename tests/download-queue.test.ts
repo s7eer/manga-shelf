@@ -53,6 +53,18 @@ function queue(options: Partial<SourceDownloadManagerOptions> & { dir?: string }
   return { dir, saved, manager, discarded, settled, series: join(dir, 'root', 'Work') }
 }
 
+describe('while a chapter downloads', () => {
+  it('numbers wait for the download, whichever site it is on', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((done) => { release = done })
+    const at = queue({ fetchImage: async () => { await held; return jpeg() } })
+    await at.manager.enqueue(request(5))
+    await until(() => at.manager.list()[0].status === 'running')
+    release()
+    await at.settled()
+  })
+})
+
 describe('a chapter arrives whole or not at all', () => {
   it('a web page in place of a picture stops it, and the folder never appears', async () => {
     let broken = true

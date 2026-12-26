@@ -241,6 +241,12 @@ export function chapterNumber(text: string, url: URL, workUrl: URL): number | nu
   return leading !== null && leading < 5000 ? leading : last ? sane(Number(last[1].replace('-', '.'))) : null
 }
 
+/** Uniform lock icons may be decorative. Do not advertise those chapters as open. The mark travels with copies of a chapter. */
+const uncertainLock: unique symbol = Symbol('uncertain lock')
+type UncertainLock = SourceChapter & { [uncertainLock]?: true }
+export const markUncertainLock = (chapter: SourceChapter): void => { (chapter as UncertainLock)[uncertainLock] = true }
+export const hasUncertainLock = (chapter: SourceChapter): boolean => !!(chapter as UncertainLock)[uncertainLock]
+
 /** The numbered links that belong to a work, in the page's order. */
 export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): SourceChapter[] {
   const root = parseHtml(html)
@@ -306,7 +312,7 @@ export function findChapters(html: string, pageUrl: string, workUrl = pageUrl): 
   const list = longestList([...found.values()])
   if (list.length >= 5 && list.length > own.length * 3) own = [...found.values()].filter((entry) => list.includes(entry.chapter) || (entry.rank === top && entry.worded)).map((entry) => entry.chapter)
   // A lock on every row belongs to the looks of the page.
-  if (own.every((chapter) => chapter.locked)) for (const chapter of own) delete chapter.locked
+  if (own.every((chapter) => chapter.locked)) for (const chapter of own) { markUncertainLock(chapter); delete chapter.locked }
   return withDataChapters(root, withDataTimes(root, withClosedRows(root, own, linksBelow, workTitle)))
 }
 

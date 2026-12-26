@@ -38,17 +38,17 @@ const GROUPS = [
 
 function Page() {
   const [ref, room] = useRoom()
-  const [pressed, setPressed] = useState(''), [open, setOpen] = useState(null), [picked, setPicked] = useState(''), [volume, setVolume] = useState('3')
+  const [pressed, setPressed] = useState(''), [open, setOpen] = useState(null), [picked, setPicked] = useState(''), [volume, setVolume] = useState('3'), [last, setLast] = useState(5)
   const rows = useMemo(() => wallRows(GROUPS, room, { more: true }), [room]), bones = useMemo(() => boneRows(room, 1, { name: 'On its way' }), [room])
   const few = GROUPS.find(({ key }) => `${key} rest` === open)
   const chapters = useMemo(() => ({
-    late: chaptersOf([[127, 291]]), halves: chaptersOf([[1, 9], 10.5, [11, 24]]), five: chaptersOf([1, 2, 4, 5]), many: chaptersOf([[1, 2600], [2602, 5000]]),
+    late: chaptersOf([[127, 291]]), halves: chaptersOf([[1, 9], 10.5, [11, 24]]), five: chaptersOf([1, 2, 4, 5]), begun: chaptersOf([[1, 4]], { last }), many: chaptersOf([[1, 2600], [2602, 5000]]),
     silent: chaptersOf([[1, 120]]).map((chapter) => ({ ...chapter, waits: chapter.number < 40 || chapter.number > 60 })), shelf: chaptersOf([[1, 60]])
-  }), [])
+  }), [last])
   const volumes = useMemo(() => Array.from({ length: 12 }, (_, i) => ({ name: String(i + 1), from: i * 5, to: i * 5 + 4 })), [])
   const rulers = [
     ['late', { picture: at('wide-0'), place: placeAt(chapters.late, 240), note: <>Chapters 1 to 126 are not here<small>In English they are on Paper Moon</small></> }], ['halves', { place: { index: 9, inside: 0.4 } }],
-    ['five', { picture: at('wide-1') }], ['many', { place: placeAt(chapters.many, 1200) }], ['silent', { picture: at('wide-1') }]
+    ['five', { picture: at('wide-1') }], ['begun', { picture: at('wide-0'), place: { index: 1, inside: 0.4 } }], ['many', { place: placeAt(chapters.many, 1200) }], ['silent', { picture: at('wide-1') }]
   ]
   return (
     <div className="shell" style={{ '--in': '24px', overflowX: 'clip' }}>
@@ -72,9 +72,12 @@ function Page() {
       </section>
       {rulers.map(([name, more]) => <section key={name} id={name} style={{ marginBlockEnd: 48 }}><ChapterRuler chapters={chapters[name]} label={name} onPick={(i) => setPicked(chapters[name][i].name)} {...more} /></section>)}
       <section id="shelf"><ChapterRuler look="bar" chapters={chapters.shelf} volumes={volumes} place={{ index: 11 }} chosen={volume} end="60, in July" label="shelf" onPick={(i) => setVolume(volumes.find(({ to }) => i <= to).name)} /></section>
+      <section id="few" style={{ marginBlockStart: 48 }}><ChapterRuler look="bar" chapters={chapters.five} place={{ index: 1, inside: 0.5 }} label="few" onPick={() => {}} /></section>
       <section id="lines" style={{ width: 460, marginBlockStart: 48 }}>
         {[[[1, 291]], [[127, 291]], [242], [[1, 15], [17, 291]]].map((has, i) => { const own = chaptersOf(has, { last: 291 }); return <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 150px', gap: 16, alignItems: 'center', height: 44 }}><ChapterRuler look="line" chapters={own} place={placeAt(own, 289)} label={`Site ${i + 1}`} /><small>{hereWords(own)}, {missingWords(own) ?? 'no gaps'}</small></div> })}
+        {[[[1, 5]], [[1, 2], 4]].map((has, i) => { const own = chaptersOf(has, { last: 5 }); return <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 150px', gap: 16, alignItems: 'center', height: 44 }}><ChapterRuler look="line" chapters={own} place={placeAt(own, 4, 0.5)} label={`Site ${i + 1} of five`} /><small>{hereWords(own)}, {missingWords(own) ?? 'no gaps'}</small></div> })}
       </section>
+      <button type="button" id="more" onClick={() => setLast(8)}>More chapters</button>
       <output id="pressed">{pressed}</output> <output id="picked">{picked}</output> <output id="volume">{volume}</output>
     </div>
   )

@@ -31,7 +31,7 @@ export function SiteFinds({ site, query, onlyNovels, room, reading, onOpen, onCl
     const now = Date.now()
     const strips = [...byKey].map(([key, work]): StripWork => {
       const mine = reading.of(work.title, work.kind === 'novel'), said = [site.alsoNovels && !onlyNovels && work.kind === 'novel' ? 'Novel' : null, work.latestAt ? agoShort(work.latestAt, now) : null].filter(Boolean).join(', ')
-      return { key, name: work.title, cover: work.thumbnail ? webImageSrc(work.thumbnail, 480) : null, number: chapterNo(work.latestChapter), lines: mine ? [{ text: `You are at ${mine.chapter.label.replace(/^Chapter /, '')}`, mark: 'here' }] : said ? [{ text: said }] : [] }
+      return { key, name: work.title, cover: work.thumbnail ? webImageSrc(work.thumbnail, 480) : null, workUrl: work.url, number: chapterNo(work.latestChapter), lines: mine ? [{ text: `You are at ${mine.chapter.label.replace(/^Chapter /, '')}`, mark: 'here' }] : said ? [{ text: said }] : [] }
     })
     return wallRows([{ key: 'found', known: strips, leads: false }], room, { more: pages?.more })
   }, [byKey, pages?.more, reading, room, site.alsoNovels, onlyNovels])

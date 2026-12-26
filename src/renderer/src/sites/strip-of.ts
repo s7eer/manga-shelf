@@ -37,7 +37,7 @@ export function chapterNo(latest: string | null): string | null {
 export function wallStrip(work: FeedWork, { now, alone, offline, nameOf, isMixed }: StripFacts, more: { seen?: boolean; when?: boolean; at?: string | null } = {}): StripWork {
   const ago = work.latestAt ? agoShort(work.latestAt, now) : null, site = alone ? null : nameOf(work.places[0]?.sourceId ?? ''), said = [work.kind === 'novel' && isMixed(work.places[0]?.sourceId ?? '') ? 'Novel' : null, alone || more.when ? ago : null, site].filter(Boolean).join(', ')
   return {
-    key: work.id, name: work.title, cover: cover(work.thumbnail), ...(work.art ? { art: webImageSrc(work.art) } : {}), number: chapterNo(work.latestChapter),
+    key: work.id, workUrl: work.places[0]?.url, name: work.title, cover: cover(work.thumbnail), ...(work.art ? { art: webImageSrc(work.art) } : {}), number: chapterNo(work.latestChapter),
     lines: [...(more.at ? [{ text: `You are at ${more.at}`, mark: 'here' as const }] : []), ...(said && (more.when || !more.at) ? [{ text: said }] : [])], ...(more.seen ? { seen: true } : {}), ...(offline ? { away: true } : {})
   }
 }

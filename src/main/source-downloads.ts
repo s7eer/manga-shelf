@@ -433,6 +433,10 @@ export class SourceDownloadManager {
     return notice
   }
 
+  busyForNumbers(site: SourceId): boolean {
+    return !!this.active || !!this.rests.why(site)
+  }
+
   /** Jobs for the downloads list, oldest first. The first that waits for a silent site says so. */
   list(): SourceDownloadJobState[] {
     const told = new Set<SourceId>()

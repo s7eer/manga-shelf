@@ -182,6 +182,11 @@ export class WebPictures {
 
   /* ---------- asking for a picture ---------- */
 
+  waitingFor(matches: (url: string) => boolean): boolean {
+    for (const job of this.jobs.values()) if (!job.done && matches(job.url)) return true
+    return false
+  }
+
   /**
    * For the window: answered at once, and the picture follows as it arrives. With `width`, one that is much wider comes
    * as a smaller copy, which is made once. Without `mayAsk` only a picture that is here already is given, else null.

@@ -18,6 +18,8 @@ interface Props {
   /** The last chapter of the work, and the number of the one the reader is at. */
   last: number
   at: number | null
+  /** How much of that chapter is read, where it was only begun. */
+  inside?: number
   /** The language it is read in, and the chapter to go on with. */
   wish: { language: string; next: number | null }
   /** The page of the site it is read on. */
@@ -36,7 +38,7 @@ interface Props {
   onAlike(source: SourceInfo, item: SourceMangaSummary): void
 }
 
-export function WhereElse({ url, places: { places, alike, silent, state, asks, look }, sources, last, at, wish, readOn, before, isSilent, unknown, busy, isAsked, onChoose, onAlike }: Props) {
+export function WhereElse({ url, places: { places, alike, silent, state, asks, look }, sources, last, at, inside, wish, readOn, before, isSilent, unknown, busy, isAsked, onChoose, onAlike }: Props) {
   // Who came first stays where it is; what comes later stands behind it.
   const order = useRef<string[]>([])
   const lines = useMemo(() => {
@@ -56,7 +58,7 @@ export function WhereElse({ url, places: { places, alike, silent, state, asks, l
       <p className="sr-only" role="status">{state === 'waiting' ? '' : state === 'done' ? (others ? `Also on ${others} ${others === 1 ? 'site' : 'sites'}` : silent.length ? 'None of those that answered has it' : 'None of your other sites has it') : 'Looking on your other sites'}</p>
       {isUnknown && !none && <div className={`site-line${isSilent ? ' is-silent' : ''}`} aria-current="true"><b><bdi>{unknown.name}</bdi><small>{spokenLanguage(unknown.language)}</small></b>{isSilent ? <span /> : <span className="bone" />}<em /></div>}
       {(!none || isSilent) && lines.map((place) => (
-        <Line key={place.url} place={place} name={shortName(sourceName(sources, place.sourceId))} last={last} at={at} isOwn={place.url === url} isRead={place.url === readOn} wasRead={place.url === before} isSilent={isSilent && place.url === url} isBusy={busy === place.url} onChoose={onChoose} />
+        <Line key={place.url} place={place} name={shortName(sourceName(sources, place.sourceId))} last={last} at={at} inside={inside} isOwn={place.url === url} isRead={place.url === readOn} wasRead={place.url === before} isSilent={isSilent && place.url === url} isBusy={busy === place.url} onChoose={onChoose} />
       ))}
       {waits && Array.from({ length: 4 }, (_, i) => <div key={i} className="site-line is-bone" aria-hidden="true"><span className="bone" /><span className="bone" /><span className="bone" /></div>)}
       {none && alike.length > 0 && (
@@ -82,6 +84,7 @@ interface LineProps {
   name: string
   last: number
   at: number | null
+  inside: number | undefined
   isOwn: boolean
   isRead: boolean
   wasRead: boolean
@@ -90,13 +93,13 @@ interface LineProps {
   onChoose(place: KnownPlace): void
 }
 
-function Line({ place, name, last, at, isOwn, isRead, wasRead, isSilent, isBusy, onChoose }: LineProps) {
+function Line({ place, name, last, at, inside, isOwn, isRead, wasRead, isSilent, isBusy, onChoose }: LineProps) {
   const { has, count, language } = place
   // One that counts anew in every season stands on a line of its own.
   const chapters = useMemo(() => chaptersThere(has ?? [[1, Math.max(1, count)]], has ? last : count), [has, count, last])
-  const stands = useMemo(() => (has && at !== null ? placeAt(chapters, at) : null), [has, at, chapters])
+  const stands = useMemo(() => (has && at !== null ? placeAt(chapters, at, inside) : null), [has, at, inside, chapters])
   const words = has ? siteWords(chapters) : `${count} chapter${count === 1 ? '' : 's'}`
-  const inside = (
+  const line = (
     <>
       <b><bdi>{name}</bdi><small>{spokenLanguage(language)}</small>{isRead && <i aria-hidden="true" />}</b>
       <ChapterRuler look="line" chapters={chapters} place={stands} label={name} />
@@ -104,8 +107,8 @@ function Line({ place, name, last, at, isOwn, isRead, wasRead, isSilent, isBusy,
     </>
   )
   const looks = `site-line${isRead ? ' is-read' : ''}${isSilent ? ' is-silent' : ''}`
-  return isOwn ? <div className={looks} aria-current="true">{inside}</div>
-    : <button type="button" className={looks} data-testid="other-site" data-focus-key={`site ${place.url}`} disabled={isBusy} onClick={() => onChoose(place)}>{inside}</button>
+  return isOwn ? <div className={looks} aria-current="true">{line}</div>
+    : <button type="button" className={looks} data-testid="other-site" data-focus-key={`site ${place.url}`} disabled={isBusy} onClick={() => onChoose(place)}>{line}</button>
 }
 
 /** None of the sites knows it by this name. */

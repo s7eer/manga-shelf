@@ -83,6 +83,9 @@ export interface Feed {
 
 /** Merged into MangaShelfApi. */
 export interface FeedApi {
+  /** Visible strips whose own list gives no number. An empty list leaves the page. */
+  visibleWorks(urls: string[]): void
+  onChapterNumber(listener: (url: string, number: string) => void): () => void
   /**
    * What is here now, at once. Sites that are due are asked meanwhile. The first count can be as large as the page likes: it
    * asks nobody for more than a first page. Every larger one after it means that somebody scrolls on, and asks the sites for

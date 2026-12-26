@@ -104,6 +104,18 @@ is found it is filled in, and nothing moves.
   without a work that fits there are no more.
 - On a site with a catalog in another order (`newest` in its recipe) only the first page says what is new.
 
+## Numbers when a list names none
+
+A site's lists name the newest chapter of each work; where one names none, the app keeps the newest chapter it met anywhere for that
+address with its day and shows it there (`src/main/feed/chapter-numbers.ts`), a list's own number always wins, and a sold chapter never
+counts. For a work that stands on the screen for 1.5 seconds and still has none, it asks the page of the work once, one request at a
+time per site, 2.5 seconds apart and behind other requests, at most 60 works a site a day, never while a chapter is open, a download
+runs, the window is not in front or the site rests. When somebody opens a work of the site or looks for one there, the question is called
+off and put again later. A failed work is not asked again that day, and two failures in a row, a refusal or
+a human check end the site until tomorrow. An answer is kept in `chapter-numbers.json` in the app's data folder (at most 5,000 works,
+the oldest first, written at most once in ten seconds, safe to delete and left out of backups) and asked for again after seven days
+only when the work stands on the screen again.
+
 ## On the disk
 
 `feed.json` in the app's data folder holds the lists, the answers of AniList and MangaUpdates, and how many questions were asked today. The page stands

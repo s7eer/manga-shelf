@@ -172,6 +172,14 @@ export class FeedService {
     this.options.store.close()
   }
 
+  /** Its lists are being asked for, or it failed a moment ago. */
+  restsFor(site: SourceId): boolean {
+    return [site, `${site} novel`].some((key) => {
+      const state = this.shelves.get(key)
+      return state && (state.asking || (state.failedAt && this.now() - state.failedAt < state.rests))
+    })
+  }
+
   /** Which site this is; one that was removed is none. */
   info(id: SourceId): SourceInfo | undefined {
     return this.infos.get(id)

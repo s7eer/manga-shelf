@@ -300,7 +300,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
           <WorkChapters url={url} facts={listFacts} heading={heading} counts={countsBeside(heading.title)} rows={rowFacts} asked={asked} firstHere={isSilent && !goesOnHere ? line.findIndex(({ chapter }) => chapter !== null && isHere(chapter.url)) : -1} />
         )}
         <WhereElse
-          url={url} places={places} sources={sources} last={Math.max(last, line.at(-1)?.number ?? 0)} at={standing?.place && !isSilent ? line[standing.place.index].number : null} wish={{ language, next: number }}
+          url={url} places={places} sources={sources} last={Math.max(last, line.at(-1)?.number ?? 0)} at={standing?.place && !isSilent ? line[standing.place.index].number : null} inside={standing?.place?.inside} wish={{ language, next: number }}
           readOn={readOn} before={series?.web?.before?.url} isSilent={isSilent} unknown={work ? null : { name: site, language }} busy={busy} isAsked={others} onChoose={(place) => void openPlace(place)} onAlike={({ id }, item) => void openPlace({ sourceId: id, url: item.url })}
         />
       </div>
