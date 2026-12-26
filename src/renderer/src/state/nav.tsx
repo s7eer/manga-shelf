@@ -1,7 +1,11 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { SourceId } from '../../../shared/sources'
+import type { SourceId, SourceMangaSummary } from '../../../shared/sources'
 
 export type SettingsSection = 'translation' | 'reading' | 'library' | 'upscaling' | 'accounts' | 'updates' | 'about'
+
+/** What a list says of a work: with it the page of the work stands before its site has answered. */
+export type ListedWork = Pick<SourceMangaSummary, 'title' | 'thumbnail' | 'kind'>
+export const listedOf = ({ title, thumbnail, kind }: ListedWork): ListedWork => ({ title, thumbnail, kind })
 
 export type Route =
   | { name: 'library' }
@@ -17,7 +21,7 @@ export type Route =
   | { name: 'calendar' }
   | { name: 'settings'; section?: SettingsSection }
   /** `others`: somebody wants to read it elsewhere, so the other sites are asked at once. */
-  | { name: 'source-manga'; sourceId: SourceId; url: string; others?: true }
+  | { name: 'source-manga'; sourceId: SourceId; url: string; others?: true; listed?: ListedWork }
   | { name: 'source-reader'; sourceId: SourceId; mangaUrl: string; chapterUrl: string; page: number; share?: number }
   /** A novel's chapter, from a file or a site; `paragraph` starts at 1 (kept in Progress.page). */
   | { name: 'novel'; seriesId: string; chapterKey: string; paragraph: number }

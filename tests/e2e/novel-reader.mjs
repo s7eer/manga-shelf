@@ -3,7 +3,7 @@
 // The books are real EPUB files, written by novel-fixtures.mjs.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, openSeriesSettings } from './harness.mjs'
 import { novelSeries, storyChapter, writeChapters, writeLibrary } from './novel-fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -117,7 +117,7 @@ try {
   /* ---------- a novel's page ---------- */
   await openWork('gulf')
   ok((await page.textContent('#shelf-title')) === 'منارة الخليج' && (await page.textContent('#shelf-count')).includes('5 chapters'), 'a novel has a page of its own, with its chapters')
-  ok((await page.textContent('#shelf-count')).includes('1 new') && await page.locator('[data-testid=chapter-new-5]').count() === 1, 'new chapters are marked')
+  ok((await page.textContent('#chapters-title')) === '1 new for you' && await page.locator('[data-testid=chapter-new-5]').count() === 1, 'new chapters are marked')
   await shot(page, 'novel-work')
 
   /* ---------- the page ---------- */
@@ -190,12 +190,15 @@ try {
   await page.waitForTimeout(300)
   ok(await scrolled() === tap + ran, 'and stops when it is let go of')
   await press('Home')
+  const pressed = Date.now()
   await page.keyboard.down('Space')
   for (let i = 0; i < 20; i++) { await page.keyboard.down('Space'); await page.waitForTimeout(20) }
   await page.keyboard.up('Space')
+  // A window at once and one for every 320 ms (useNovelKeys.ts), however fast the keyboard repeats it. A busy PC holds it longer here.
+  const most = (1 + Math.floor((Date.now() - pressed) / 320)) * await page.evaluate(() => document.querySelector('.novel-viewport').clientHeight)
   await still()
   const held = await scrolled()
-  ok(held > 800 && held < 3000, `Space held down does not run away (${held} px)`)
+  ok(held > 800 && held <= most, `Space held down does not run away (${held} px, at most ${most})`)
   const marked = () => page.getAttribute('#bookmark', 'aria-pressed')
   const unmarked = await marked()
   await page.keyboard.down('b')
@@ -276,7 +279,7 @@ try {
   place = await top()
   await page.keyboard.press('Escape')
   await page.waitForSelector('[data-testid=novel-work]')
-  ok(/%/.test(await page.textContent('[data-testid=novel-progress]')), `the novel's page says how far along it is (${await page.textContent('[data-testid=novel-progress]')})`)
+  ok(/%/.test(await page.textContent('.is-rows .is-active .chapter-pages')), `the novel's page says how far along it is (${await page.textContent('.is-rows .is-active .chapter-pages')})`)
   await page.click('#read')
   await drawn()
   await still()
@@ -798,7 +801,7 @@ try {
   await openWork('endless')
   await page.fill('[data-testid=chapter-search]', 'somewhere')
   ok((await page.textContent('[data-testid=found-chapters]')).includes('4998 chapters found, the first 200 are shown'), 'the page of the novel finds chapters too')
-  await page.click('[data-focus-key=series-settings]')
+  await openSeriesSettings(page)
   await page.click('#settings-dialog button:has-text("Remove from library")')
   await page.click('#settings-dialog button:has-text("Confirm remove")')
   await page.waitForTimeout(500)

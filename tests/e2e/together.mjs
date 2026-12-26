@@ -8,7 +8,7 @@ import { epubFiles, windows1256 } from '../fixtures/books.ts'
 import { makePlain7z, makeRar5 } from '../fixtures/archives.ts'
 import { ARABIC, ENGLISH } from '../fixtures/novel-story.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
-import { chooseSite as chooseSiteOn, goHome, launchApp, openAddSite, openSettings, ROOT, shot } from './harness.mjs'
+import { chooseSite as chooseSiteOn, goHome, launchApp, openAddSite, openSeriesSettings, openSettings, ROOT, shot } from './harness.mjs'
 import { KNIGHT, LETTERS, NOVEL, paper, piece, startSites } from './together-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -211,7 +211,7 @@ try {
   await page.waitForSelector('[data-testid=novel-work]')
   const about = await words('[data-testid=novel-work]')
   await look('novel-work')
-  await page.click('[data-focus-key=series-settings]')
+  await openSeriesSettings(page)
   await page.waitForSelector('#settings-dialog[open]')
   const settings = await words('#settings-dialog')
   await look('novel-settings')

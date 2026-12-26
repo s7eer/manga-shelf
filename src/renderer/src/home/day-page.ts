@@ -26,13 +26,13 @@ export const widthOf = (text: string): number =>
 export const inkOf = (text: string): number => (isPlain(text) ? widthOf(text) - 0.062 : widthOf(text))
 
 /** A piece of a name that stays in one, and what stands between it and the next one: a space, or nothing in Japanese. */
-interface Word { text: string; after: '' | ' ' }
+export interface Word { text: string; after: '' | ' ' }
 /** Scripts that write their words without a space between them. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u
 /** Signs that open something go with what follows, all others with what they stand behind. */
 const OPENS = /^[\p{Ps}\p{Pi}]+$/u
 /** Where a name can be broken: at its spaces, and in a script without any between its words. */
-function wordsOf(name: string): Word[] {
+export function wordsOf(name: string): Word[] {
   return name.trim().split(/\s+/).flatMap((part): Word[] => {
     if (!UNSPACED.test(part)) return [{ text: part, after: ' ' }]
     const pieces: string[] = []
@@ -46,7 +46,7 @@ function wordsOf(name: string): Word[] {
     return pieces.map((text, at) => ({ text, after: at < pieces.length - 1 ? '' : ' ' }))
   })
 }
-const joined = (words: readonly Word[]): string => words.map(({ text, after }, at) => (at < words.length - 1 ? text + after : text)).join('')
+export const joined = (words: readonly Word[]): string => words.map(({ text, after }, at) => (at < words.length - 1 ? text + after : text)).join('')
 
 /** Breaks words into any number of lines, so that the longest one is as short as it can be. Each stretch of them is measured once. */
 function breaker(words: readonly Word[]): (lines: number) => string[] {

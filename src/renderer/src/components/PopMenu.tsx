@@ -43,14 +43,16 @@ export function PopMenu({ label, at, items, note, onClose }: Props) {
 
   // The page under it moves: the menu would hang over something else. A wheel also moves what scrolls by itself, such as a strip.
   useEffect(() => {
-    const leave = () => close.current()
+    const leave = () => close.current(), from = window.scrollY
+    // The event of a scroll that was over before the menu came can still arrive.
+    const scrolled = () => { if (Math.abs(window.scrollY - from) > 1) leave() }
     const wheel = (event: Event) => { if (!box.current?.contains(event.target as Node)) leave() }
-    window.addEventListener('scroll', leave, { passive: true })
+    window.addEventListener('scroll', scrolled, { passive: true })
     window.addEventListener('wheel', wheel, { capture: true, passive: true })
     window.addEventListener('resize', leave)
     window.addEventListener('blur', leave)
     return () => {
-      window.removeEventListener('scroll', leave)
+      window.removeEventListener('scroll', scrolled)
       window.removeEventListener('wheel', wheel, true)
       window.removeEventListener('resize', leave)
       window.removeEventListener('blur', leave)

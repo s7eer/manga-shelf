@@ -32,8 +32,8 @@ interface Props {
   from: string
   /** Null = closed. */
   target: MoveTarget | null
-  /** A chapter that did not open in the reader, and the page that was wanted. */
-  wanted?: { chapterUrl: string; page: number }
+  /** The chapter that is to open there, by its address here, and the page: it did not open in the reader, or `over`, reading goes on from the page of the work. */
+  wanted?: { chapterUrl: string; page: number; over?: boolean }
   /** Only have a look, and leave everything as it is. */
   look?: { label: string; run(): void }
   onClose(): void
@@ -94,7 +94,7 @@ function Question({ from, target: { source, work }, wanted, look, onClose }: Pro
     setBusy(true)
     setError('')
     try {
-      await move({ move: request, siteName: there, isLeft: () => left.current, ...(open ? { open } : {}) })
+      await move({ move: request, siteName: there, isLeft: () => left.current, ...(open ? { open } : {}), over: wanted?.over })
       // Another question may be open by now.
       if (!left.current) onClose()
     } catch (cause) {

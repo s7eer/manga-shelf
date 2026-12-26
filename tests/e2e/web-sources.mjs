@@ -53,7 +53,7 @@ await page.waitForFunction(() => {
 }, null, { timeout: 45000 })
 const workTitle = (await page.textContent('#source-manga-title')) ?? ''
 ok(workTitle.trim().length > 0, `work page opened: "${workTitle}"`)
-await page.waitForSelector('.source-detail-actions .button, .source-detail-actions .reader-control', { timeout: 45000 })
+await page.waitForSelector('.site-work-does .button', { timeout: 45000 })
 const chapterButtons = page.locator('.source-chapter-open')
 const chapterCount = await chapterButtons.count()
 ok(chapterCount > 0, `chapter list rendered (${chapterCount} chapters)`)

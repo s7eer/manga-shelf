@@ -1,54 +1,193 @@
-/* One series: name and actions, the shelf with one volume pulled out, then that volume's chapters. */
-.series-page { position: relative; isolation: isolate; }
-/* The chosen cover's colours, stretched from a 14-pixel picture instead of blurred. */
-.glow {
-  position: absolute;
-  z-index: -1;
-  inset-block-start: -100px;
-  inset-inline: calc(-24px - var(--rail)) calc(-1 * clamp(20px, 3vw, 44px));
-  width: calc(100% + 24px + var(--rail) + clamp(20px, 3vw, 44px));
-  height: 640px;
-  opacity: .23;
-  pointer-events: none;
-  -webkit-mask: linear-gradient(var(--black) 30%, transparent);
-  mask: linear-gradient(var(--black) 30%, transparent);
-}
-.series-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s4) var(--s6); }
-.series-name { min-width: 0; flex: 1 1 380px; }
-.series-page .section-title { font-size: var(--t-title); }
-.series-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-block-start: var(--s4); }
-.series-meta { color: var(--soft); }
-.series-page .detail-actions { gap: var(--s4); }
-.series-page .missing-folder { margin-block-start: var(--s4); }
+/* The page of a work in the library: its name as large as the window allows, the shelf of its volumes with the ruler under it, and the
+   chapters of one volume as leaning plates (docs/design-system.md, "The page of a work in the library"). How large the name is, and how
+   high a cover beside it (--cover), site-work/name-lines.ts works out. */
+.series-page { --in: 24px; --out: clamp(20px, 3vw, 44px); margin: 0 calc(var(--out) * -1) 0 calc(var(--in) * -1); overflow-x: clip; }
+#shelf .nav-row { margin-block: calc(var(--s1) * -1) var(--s4); }
+/* A scroll bar that comes would set the name anew. */
+html:has(.series-page) { scrollbar-gutter: stable; }
+/* The page is measured once, here: from the first letter to the edge of the window. */
+.page-room { margin-inline-start: var(--in); }
 
-/* ---------- The volume's chapters ---------- */
-.volume-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); margin-block: var(--s6) var(--s4); color: var(--soft); font-size: var(--t-body); }
-.volume-head h2 { font: 400 var(--t-head)/1.2 var(--display); color: var(--text); }
-.volume-read { margin-inline-start: auto; color: var(--muted); }
-.series-page .chapters { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--s2) var(--s3); }
-.series-page .chapter-row { min-height: 54px; background: var(--surface); border-radius: var(--r-press); transition: background var(--quick); }
-.series-page .chapter-row:hover { background: var(--raised); }
-.series-page .chapter-button { padding: var(--s2) var(--s4); border: 0; color: var(--text); font: 600 var(--t-body)/1.35 var(--font); }
-.series-page .chapter-button:hover { color: var(--text); }
-.series-page .chapter-button span:last-child { color: inherit; }
-.series-page .chapter-button .chapter-pages { color: var(--muted); font: 500 var(--t-plate)/1.35 var(--font); }
-.series-page .chapter-row.is-read .chapter-label { color: var(--muted); }
-.series-page .chapter-row.is-active { background: var(--text); }
-.series-page .chapter-row.is-active .chapter-button, .series-page .chapter-row.is-active .chapter-label { color: var(--on-light); }
-.series-page .chapter-row.is-active .chapter-pages { color: var(--shelf-edge); }
-.series-page .chapter-variant { align-self: center; margin-inline: 0 var(--s3); padding: var(--s1) var(--s2); background: var(--edge); border: 0; border-radius: var(--r-press); color: var(--text); font: 600 var(--t-small)/1.35 var(--font); }
-.series-page .chapter-variant:hover { background: var(--shelf-edge); color: var(--text); }
-/* What else can be done with a chapter, upscaling too: the same menu as a right click. */
-.series-page .chapter-more { flex: none; display: grid; place-items: center; width: 40px; padding: 0; background: none; border: 0; border-radius: var(--r-press); color: var(--dim); transition: color var(--quick); }
-.series-page .chapter-more:hover, .series-page .chapter-more[aria-expanded="true"], .series-page .chapter-row:hover .chapter-more { color: var(--soft); }
-.series-page .chapter-row.is-active .chapter-more { color: var(--shelf-edge); }
-.series-page .chapter-row .chapter-button { padding-inline-end: 0; }
-/* Editions stand at the end of the row, and the page count goes under the name. */
-.series-page .chapter-row:has(.chapter-variant) .chapter-button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
-.series-page .chapter-row:has(.chapter-variant) .chapter-pages { font-size: var(--t-small); }
-.series-page .chapter-row:has(.chapter-variant):not(.is-active) .chapter-pages { color: var(--muted); }
-.series-page .chapter-variant + .chapter-variant { margin-inline-start: calc(-1 * var(--s1)); }
-.series-page .chapters:has(.chapter-variant + .chapter-variant) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
-.series-page .bookmark-remove { width: 44px; border: 0; color: var(--muted); font-size: var(--t-name); }
-.series-page .chapter-head { margin-block: var(--s6) var(--s3); border: 0; padding: 0; }
-.series-page .anilist-info { max-width: 78ch; margin-block-start: var(--s7); }
+/* ---------- The name, and with it what the work is about and what can be done ---------- */
+.work-head { display: flex; align-items: flex-end; gap: var(--s4) calc(var(--s6) + var(--s2)); padding: 0 var(--out) 0 var(--in); }
+.work-title { flex: none; width: fit-content; max-width: 100%; padding-block-end: .2em; font: 700 1em/1 var(--display); letter-spacing: -.02em; text-indent: -.03em; white-space: nowrap; }
+.work-title > span { display: block; }
+/* The display face has one weight. A Japanese name stands in a face of Windows, and there in its heavy cut. Letters that are joined keep
+   their distance, and their tails need room. */
+.work-title.is-arabic { padding-block-end: 0; font: 700 1em/1.24 var(--font); letter-spacing: 0; text-indent: 0; }
+.work-side { flex: 1; display: grid; gap: var(--s2); min-width: 0; padding-block-end: var(--s2); }
+.work-does { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-block-start: var(--s2); }
+.work-does .reader-control { min-height: 40px; padding: var(--s2) var(--s4); font-size: var(--t-plate); }
+/* The dots say that there is more, and a plate that got an arrow when it is open would push the next one. */
+.series-page .has-menu[aria-expanded]::after { content: none; }
+.more-dots { font-weight: 700; letter-spacing: .04em; }
+/* The whole story is longer than the name is high: the name stays where it is. */
+.work-head:not(.is-wide):has(.work-story.is-open) { align-items: flex-start; }
+/* A name that takes more than half the width has the line to itself. */
+.work-head.is-wide { display: block; }
+.is-wide > .work-side { grid-template-columns: minmax(min(100%, 420px), 1fr) minmax(0, auto); align-items: end; gap: var(--s2) calc(var(--s6) + var(--s3)); padding-block-start: var(--s1); }
+.is-wide .work-does { grid-area: 1 / 2 / span 3; justify-content: flex-end; margin: 0 0 var(--s1); }
+
+.work-story { max-width: 68ch; }
+.work-story > p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--soft); font-size: var(--t-body); line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.work-story > p:dir(rtl) { line-height: 1.7; }
+.work-story.is-open > p { display: block; white-space: pre-line; }
+.work-story > .work-story-waits { display: grid; align-content: space-evenly; height: 6em; }
+/* Three lines and "More", also in Arabic: so much was kept free for it. */
+.work-story.is-held { min-height: 102px; }
+.work-story-waits .bone { height: 12px; }
+.work-story-waits .bone:last-child { width: 60%; }
+.work-details { display: grid; justify-items: start; gap: var(--s2); margin-block: var(--s3) var(--s1); color: var(--muted); font-size: var(--t-note); }
+.work-details .marks { margin: 0; padding: 0; list-style: none; }
+.work-more { display: block; margin-block-start: 2px; padding: 2px 0; border: 0; border-radius: var(--r-press); background: none; color: var(--text); font: 600 var(--t-note)/1.4 var(--font); text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 4px; }
+.work-more:hover { text-decoration-color: currentColor; }
+
+.work-facts { color: var(--muted); font-size: var(--t-note); line-height: 1.45; }
+.work-facts .shelf-new-count { color: var(--leaf); }
+/* What the work is can be put right here: a word of the line, and no plate. */
+.work-facts .reader-control { display: inline; min-height: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 4px; }
+.work-facts .reader-control:hover { color: var(--text); }
+.work-facts .reader-control::before { content: none; }
+.work-facts .mark { display: inline; padding: 0; overflow: visible; background: none; color: inherit; font: inherit; }
+
+/* The cover of a work that is no shelf: whole, as high as the words beside it. */
+.work-head.has-cover { position: relative; display: grid; grid-template: 1fr auto / minmax(0, 1fr) auto; align-items: end; gap: 0 var(--s7); }
+.has-cover > .work-title { align-self: end; }
+.has-cover > .work-side { grid-area: 2 / 1; grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding-block-end: 0; }
+.has-cover .work-does { grid-area: auto; justify-content: flex-start; margin-block: var(--s2) 0; }
+.work-whole { grid-area: 1 / 2 / span 2; container-type: size; width: calc(var(--cover) * .69); height: var(--cover); }
+.work-whole, .work-whole > .book { display: flex; justify-content: flex-end; }
+.work-whole > .book { width: 100%; height: 100%; }
+/* All of it is seen, unless it is the first piece of a strip or a double page. */
+.work-whole .cover-art { display: block; width: auto; min-width: 80%; max-width: 100%; height: 100%; border-radius: var(--r-press); object-fit: cover; }
+.work-whole .cover-art.is-away { width: 100%; background: var(--raised); }
+.work-whole .work-blank { width: 100%; height: 100%; border-radius: var(--r-press); }
+
+.series-page > :is(.missing-folder, .dialog-error, .micro) { margin: var(--s5) var(--out) 0 var(--in); }
+:is(.series-page, .work-beside) > .section { margin-block-start: var(--s6); padding: 0 var(--out) 0 var(--in); }
+.series-page .section-top h3 { font: 700 var(--t-name)/1.3 var(--font); }
+.series-page > .ruler { margin: var(--s4) var(--out) 0 var(--in); }
+.work-head + .ruler { margin-block-start: var(--s6); }
+
+/* ---------- The chosen volume ---------- */
+.volume-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); padding: var(--s5) var(--out) 0 var(--in); }
+.volume-head h2 { font: 400 var(--t-chapter)/1.1 var(--display); }
+.volume-head > span { color: var(--soft); }
+.volume-head .reader-control { margin-inline-start: auto; }
+
+/* A chapter that has only a number shows it as large as numbers stand on Home. At most ten stand in a row, however wide the window is:
+   that is as many as most parts of a work have. */
+.chapters.is-plates { grid-template-columns: repeat(auto-fill, minmax(max(var(--plate, 118px), (100% - 9 * var(--s3)) / 10 - 1px), 1fr)); gap: var(--s3); margin: var(--s4) calc(var(--out) + var(--slip)) 0 calc(var(--in) + var(--slip)); }
+/* A plate leans over by so much at its foot and at its head: half of tan 9.6 degrees. */
+.is-plates { --plate-high: clamp(78px, 4.3vw, 112px); --slip: calc(var(--plate-high) * .0846); }
+.chapters.has-editions { --plate: 206px; }
+.chapters.has-editions:has(.chapter-variant + .chapter-variant) { --plate: 270px; }
+.is-plates .chapter-row { position: relative; isolation: isolate; min-height: var(--plate-high); }
+.is-plates .chapter-row::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--r-press); background: var(--surface); transform: skewX(var(--lean)); transition: background var(--quick); }
+.is-plates .chapter-row:hover::before { background: var(--edge); }
+.is-plates .chapter-button { display: grid; align-content: center; justify-content: stretch; gap: var(--s1); padding: var(--s2) var(--s2) var(--s2) calc(var(--s4) + 2px); border: 0; color: var(--text); }
+.is-plates .chapter-label { display: grid; justify-items: start; gap: 2px; }
+.chapter-no { font: 400 var(--t-chapter)/1 var(--display); letter-spacing: -.01em; }
+.chapter-name { position: relative; max-width: 100%; font: 600 var(--t-plate)/1.3 var(--font); }
+.chapter-name > bdi { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.chapter-no ~ .chapter-name > bdi { -webkit-line-clamp: 1; }
+.is-plates .chapter-end { min-width: 0; }
+.is-plates .chapter-pages { overflow: hidden; color: var(--muted); font: 400 var(--t-small)/1.35 var(--font); text-overflow: ellipsis; }
+.is-plates .chapter-check { font-weight: 400; }
+.is-plates .chapter-new { padding: 0; border: 0; background: none; color: var(--leaf); font: inherit; font-weight: 600; }
+.is-plates .chapter-row.is-active::before { background: var(--edge); }
+.is-plates .chapter-row.is-active:hover::before { background: var(--shelf-edge); }
+.is-plates .chapter-row.is-active .chapter-pages { color: var(--text); font-weight: 600; }
+/* The red line, as on the shelf: here reading goes on. */
+.is-plates .chapter-row.is-active::after { content: ''; position: absolute; z-index: 1; inset: -9px auto -9px -10px; width: 7px; background: var(--red); transform: skewX(var(--lean)); }
+.is-plates .chapter-button:focus-visible { outline: none; }
+.is-plates .chapter-row:has(> .chapter-button:focus-visible)::before { outline: 2px solid var(--text); outline-offset: 2px; }
+/* The name of a chapter further on is covered until one points at it: it can tell too much. */
+.is-covered .chapter-name { transition: color var(--quick); }
+.is-covered:not(:hover, :focus-within) .chapter-name { color: var(--clear); }
+.is-covered .chapter-name::after { content: ''; position: absolute; inset: 2px 0; background: var(--edge); transform: skewX(var(--lean)); transition: opacity var(--quick); }
+.is-covered:is(:hover, :focus-within) .chapter-name::after { opacity: 0; }
+/* Other editions of a chapter stand at the foot of its plate, and what else can be done with it at the head. */
+.chapter-editions { position: absolute; right: var(--s4); bottom: calc(var(--s2) + 2px); display: flex; gap: var(--s1); }
+.is-plates .chapter-variant { min-height: 24px; margin: 0; padding: 2px var(--s2); border: 0; border-radius: var(--r-press); background: var(--raised); color: var(--text); font: 600 var(--t-small)/1.35 var(--font); }
+.is-plates .chapter-variant:hover, .is-active .chapter-variant { background: var(--shelf-edge); color: var(--text); }
+.is-plates .chapter-more { position: absolute; top: 2px; right: 0; display: grid; place-items: center; width: 32px; height: 28px; padding: 0; border: 0; border-radius: var(--r-press); background: none; color: var(--muted); opacity: 0; transition: opacity var(--quick), color var(--quick); }
+.is-plates .chapter-row:is(:hover, :focus-within) .chapter-more, .is-plates .chapter-more[aria-expanded="true"] { opacity: 1; }
+.is-plates .chapter-more:is(:hover, [aria-expanded="true"]) { color: var(--text); }
+@media (hover: none) { .is-plates .chapter-more { opacity: 1; } }
+
+/* ---------- The chapters of a novel, which have names: a row for each, its number large, its name on its own side ---------- */
+.work-list { padding-block-start: var(--s1); }
+/* A name on the other side of its number may not stand too far from it: the rows take a good half of the page, and what else belongs to
+   the novel stands beside them. */
+@media (min-width: 1241px) {
+  .work-columns { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); column-gap: 60px; }
+  .work-list { --out: 0px; }
+  .work-beside { --in: 0px; }
+}
+.work-list > .micro { margin: var(--s4) var(--out) 0 var(--in); }
+.work-list .novel-sections { gap: 0; margin: var(--s3) var(--out) 0 var(--in); }
+.volume-head .novel-search { align-self: center; }
+.is-rows { display: block; }
+.is-rows .chapter-row { position: relative; isolation: isolate; border-block-end: 1px solid var(--line); }
+.is-rows .chapter-row:hover { background: var(--wash); }
+.is-rows .chapter-button { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: var(--s4); min-height: 45px; padding: var(--s1) 0; border: 0; border-radius: var(--r-press); color: var(--text); }
+.is-rows .chapter-no { font-size: var(--t-head); }
+.is-rows.is-named .chapter-button { grid-template-columns: minmax(0, 1fr) auto; }
+.is-named .chapter-no { display: none; }
+.is-rows .chapter-label { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.is-rows .chapter-name { flex: 1; min-width: 0; color: var(--text); font: 600 var(--t-strip)/1.35 var(--font); overflow-wrap: anywhere; text-align: start; }
+.is-rows .is-read .chapter-name { color: var(--soft); font-weight: 500; }
+.is-rows .chapter-check { order: 1; }
+.is-rows .chapter-new { order: 1; padding: 0; border: 0; background: none; color: var(--leaf); font: 600 var(--t-note)/1.35 var(--font); }
+.is-rows .chapter-button .chapter-pages { color: var(--text); font: 600 var(--t-note)/1.35 var(--font); }
+.is-rows .chapter-more { flex: none; display: grid; place-items: center; width: 40px; padding: 0; border: 0; border-radius: var(--r-press); background: none; color: var(--dim); transition: color var(--quick); }
+.is-rows .chapter-row:hover .chapter-more, .is-rows .chapter-more:is(:hover, [aria-expanded="true"]) { color: var(--soft); }
+.is-rows .chapter-row.is-active { border-color: var(--clear); }
+.is-rows .chapter-row.is-active::before { content: ''; position: absolute; inset: 0 calc(var(--s3) * -1); z-index: -1; border-radius: var(--r-press); background: var(--raised); }
+.is-rows .chapter-row.is-active:hover { background: none; }
+.is-rows .chapter-row.is-active:hover::before { background: var(--edge); }
+/* The one that was asked for on the ruler. */
+.is-rows .is-asked::after { content: ''; position: absolute; inset-block: var(--s3); inset-inline-start: calc(var(--s4) * -1); width: 4px; background: var(--text); transform: skewX(var(--lean)); }
+.is-rows .is-covered .chapter-name { flex: 0 1 auto; margin-inline-end: auto; }
+.is-rows .is-covered .chapter-name:dir(rtl) { margin-inline: 0 auto; }
+
+.chapter-earlier { padding-block: var(--s2); }
+
+/* ---------- Bookmarks ---------- */
+.bookmarks-of { padding: var(--s6) var(--out) 0 var(--in); }
+.bookmarks-of h2 { font: 700 var(--t-name)/1.3 var(--font); }
+.bookmarks-of .bookmarks { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); margin: var(--s3) var(--s2) 0; }
+.bookmarks-of .chapter-row { position: relative; isolation: isolate; max-width: 100%; min-height: 40px; }
+.bookmarks-of .chapter-row::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--r-press); background: var(--surface); transform: skewX(var(--lean)); transition: background var(--quick); }
+.bookmarks-of .chapter-row:hover::before { background: var(--edge); }
+.bookmarks-of .chapter-button { gap: var(--s3); padding: var(--s2) 0 var(--s2) var(--s4); border: 0; color: var(--text); font: 600 var(--t-plate)/1.35 var(--font); }
+.bookmarks-of .chapter-label { display: flex; align-items: baseline; gap: 0; white-space: pre; }
+.bookmarks-of .chapter-label > bdi { overflow: hidden; text-overflow: ellipsis; }
+.bookmarks-of :is(.chapter-pages, .bookmark-where) { color: var(--muted); font: 400 var(--t-note)/1.35 var(--font); }
+.bookmarks-of .bookmark-remove { width: 36px; border: 0; color: var(--muted); font-size: var(--t-name); }
+
+/* ---------- Where else it is: two sites side by side under the volumes, one under the other beside the chapters of a novel ---------- */
+.work-places > section { position: static; padding: var(--s6) var(--out) 0 var(--in); }
+.series-page:not(.novel-work) > .work-places > section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s7); }
+.series-page:not(.novel-work) > .work-places > section > :not(.site-line) { grid-column: 1 / -1; }
+.series-page:not(.novel-work) .site-work-places h2 { min-height: 0; font: 700 var(--t-name)/1.3 var(--font); }
+.novel-work .work-places > section { padding-block-start: calc(var(--s5) + var(--s1)); }
+.novel-work .site-work-places h2 { font: 400 var(--t-chapter)/1.1 var(--display); }
+
+@media (max-width: 1240px) {
+  .is-wide > .work-side { grid-template-columns: minmax(0, 1fr); }
+  .is-wide .work-does { grid-area: auto; justify-content: flex-start; margin: var(--s1) 0 0; }
+  .series-page:not(.novel-work) > .work-places > section { column-gap: var(--s6); }
+}
+/* A narrow window: one thing under the other, and a cover beside the words. NARROW in site-work/name-lines.ts. */
+@media (max-width: 940px) {
+  .work-head:not(.has-cover) { display: block; }
+  .series-page:not(.novel-work) > .work-places > section { display: block; }
+  .work-side { padding-block-start: var(--s2); }
+  .work-head.has-cover { grid-template: auto / auto minmax(0, 1fr); align-items: start; gap: var(--s2) var(--s5); }
+  .has-cover > .work-title { grid-column: 1 / -1; }
+  .has-cover > .work-side { grid-area: 2 / 2; }
+  .work-whole, .work-whole > .book { justify-content: flex-start; }
+  .work-whole { grid-area: 2 / 1; width: 133px; height: 190px; margin-block-start: var(--s2); }
+}

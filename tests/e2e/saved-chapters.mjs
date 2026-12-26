@@ -158,7 +158,8 @@ if (!only || only <= 4) {
     ok(bravo.chapters.map((chapter) => chapter.key).join() === '1,2,3,4,5,6,7,8' && bravo.chapters.every((chapter) => chapter.absolutePath.startsWith(second)), 'in their order, and every one from there')
     await shot(page, 'saved-chapters-3-settings')
     await openWork(page, 'Silver Bravo')
-    ok(/8 chapters · 8 saved/.test(await words(page, '.source-chapter-heading')), `the page of the work lists them as well: "${await words(page, '.source-chapter-heading')}"`)
+    const listed = await page.locator('.source-chapter-dl.is-done').count()
+    ok(listed === 8, `the page of the work lists them as well, as saved (${listed})`)
     await openWork(page, 'Silver Alpha')
     await download(page, 1)
     await until(() => here(second, 'Silver Alpha').length === 1)
@@ -201,6 +202,8 @@ if (!only || only === 5) {
   ok(/^Looked/.test(await words(again.page, '[data-testid=news-status]')), `and the site is not called silent (${await words(again.page, '[data-testid=news-status]')})`)
   await again.page.keyboard.press('Escape')
   await openWork(again.page, 'Silver Alpha')
+  // A menu closes when the page is scrolled: the row is brought into view before.
+  await again.page.locator('.source-chapter', { hasText: /^Chapter 9/ }).scrollIntoViewIfNeeded(); await sleep(300)
   await again.page.locator('.source-chapter', { hasText: /^Chapter 9/ }).click({ button: 'right' })
   await again.page.click('text="Mark as read up to here"')
   await until(async () => /^2 new/.test(await words(again.page, '[data-testid=news-badge]')))

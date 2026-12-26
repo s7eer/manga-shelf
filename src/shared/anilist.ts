@@ -37,7 +37,15 @@ export interface AniListAlike {
   title: string
   country: string | null
   coverUrl: string | null
+  /** Its mark, 0 to 100, and how many readers have it on their lists. Information fetched before 1.9.7 has neither. */
+  score?: number
+  readers?: number
 }
+
+/** A work that is worth naming beside another one: many know it, and they like it. */
+const GOOD_SCORE = 75
+const MANY_READERS = 15_000
+export const isGoodAlike = ({ score = 0, readers = 0 }: AniListAlike): boolean => score >= GOOD_SCORE && readers >= MANY_READERS
 
 /** What is asked for since the library sorts by kind. Information fetched before that has none of it. */
 export interface AniListMore {
@@ -140,6 +148,8 @@ export interface AniListQuery {
   now?: { id: number; cover: string }
   /** Ignore the weekly cache (the "Refresh info" button). */
   force?: boolean
+  /** False for a work somebody only looks at: the window keeps the little it needs, and the cache of the library does not grow by it. */
+  keep?: false
 }
 
 export interface AniListStatus {
@@ -327,7 +337,7 @@ const cleanStaff = (value: unknown): AniListStaff[] => {
 /** A two-letter country, or null. */
 const asCountry = (value: unknown): string | null => (typeof value === 'string' && /^[A-Z]{2}$/.test(value) ? value : null)
 const asColor = (value: unknown): string | null => (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null)
-const MOST_ALIKE = 8
+const MOST_ALIKE = 12
 
 const cleanAlike = (raw: readonly unknown[]): AniListAlike[] => {
   const seen = new Set<number>()
@@ -337,8 +347,16 @@ const cleanAlike = (raw: readonly unknown[]): AniListAlike[] => {
     const title = asText(item?.title, 200)
     if (!id || !title || seen.has(id)) return []
     seen.add(id)
-    return [{ id, title, country: asCountry(item?.country), coverUrl: httpsUrl(item?.coverUrl) }]
+    const score = asInteger(item?.score ?? Number.NaN, 0, 100), readers = asInteger(item?.readers ?? Number.NaN, 0, 100_000_000)
+    return [{ id, title, country: asCountry(item?.country), coverUrl: httpsUrl(item?.coverUrl), ...(score === null ? {} : { score }), ...(readers === null ? {} : { readers }) }]
   }).slice(0, MOST_ALIKE)
+}
+
+/** For adults only, or known for little else than what it shows. */
+const KNOWN_ALL_THE_SAME = 40_000
+const isExplicit = (media: Record<string, unknown>): boolean => {
+  const genres = Array.isArray(media.genres) ? media.genres : []
+  return media.isAdult === true || genres.includes('Hentai') || (genres.includes('Ecchi') && !(Number(media.popularity) >= KNOWN_ALL_THE_SAME))
 }
 
 /** From a GraphQL media node; undefined when the question did not ask for it. */
@@ -355,8 +373,8 @@ export function parseAniListMore(raw: unknown): AniListMore | undefined {
     alike: cleanAlike((Array.isArray(nodes) ? nodes : []).map((entry) => {
       const media = record(record(entry)?.mediaRecommendation)
       const title = record(media?.title)
-      return media?.type === 'MANGA' && media.format !== 'NOVEL'
-        ? { id: media.id, title: asText(title?.english) ?? title?.romaji, country: media.countryOfOrigin, coverUrl: record(media.coverImage)?.large }
+      return media?.type === 'MANGA' && media.format !== 'NOVEL' && !isExplicit(media)
+        ? { id: media.id, title: asText(title?.english) ?? title?.romaji, country: media.countryOfOrigin, coverUrl: record(media.coverImage)?.large, score: media.averageScore, readers: media.popularity }
         : null
     }))
   }

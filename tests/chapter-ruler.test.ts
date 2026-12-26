@@ -85,10 +85,24 @@ describe('strokes', () => {
     const marked = chapters.map((chapter, i) => ({ ...chapter, read: i === 0 || i === 3 }))
     expect(strokesOf(marked, 150, { index: 1, inside: 0.5 }).ahead).toEqual([{ from: 45, to: 90 }, { from: 120, to: 150 }])
   })
+  it('of a chapter that was only begun are not bright yet: a stroke that is half read would show beside the red line', () => {
+    const chapters = chaptersOf([[1, 23]])
+    for (const count of [66, 104, 159]) {
+      const own = strokesIn(4, count, 23), begun = strokesOf(chapters, count, { index: 4, inside: 0.1 }), nearly = strokesOf(chapters, count, { index: 4, inside: 0.95 })
+      expect([begun.place, begun.ahead]).toEqual([own.from, [{ from: own.from, to: count }]])
+      expect(nearly.place).toBeLessThan(own.to)
+      expect(strokesOf(chapters, count, { index: 4, inside: 1 }).place).toBe(own.to)
+    }
+  })
   it('know what was read by itself, and what cannot be opened now', () => {
     const chapters = chaptersOf([[1, 100]]).map((chapter) => ({ ...chapter, read: chapter.number <= 40 || chapter.number > 90, waits: chapter.number > 60 }))
     const { ahead, waits, place } = strokesOf(chapters, 100, null)
     expect([ahead, waits, place]).toEqual([[{ from: 40, to: 90 }], [{ from: 60, to: 100 }], null])
+  })
+  it('of which only a part is here say how much of it, so that one that is missing makes no hole', () => {
+    const { holes } = strokesOf(chaptersOf([[1, 83], [85, 291]]), 40, null), alone = strokesOf(chaptersOf([242], { last: 291 }), 40, null).holes
+    expect(holes).toEqual([{ from: 11, to: 12, share: 0.75 }])
+    expect(alone.map(({ share }) => share)).toEqual([0.25])
   })
   it('of nothing are nothing', () => {
     expect(strokesOf([], 100, null).gone).toEqual([])
@@ -109,9 +123,21 @@ describe('the numbers under it', () => {
     expect(texts(chapters, 1430, placeAt(chapters, 291))).toEqual(['1', '127', 'You are at 291'])
     expect(texts(chaptersOf([[1, 78]], { last: 327 }), 1430, null)).toEqual(['1', '78', '327'])
   })
-  it('say what can be opened while a site is silent', () => {
+  it('say what can be opened while a site is silent, in any window', () => {
     const chapters = chaptersOf([[127, 291]]).map((chapter) => ({ ...chapter, waits: chapter.number < 281 || chapter.number > 286 }))
-    expect(texts(chapters, 1430, null)).toEqual(['1', '127', '281', '291'])
+    for (const wide of [1430, 1195, 935]) expect(texts(chapters, wide, null)).toEqual(['1', '127', '281', '291'])
+    // No room for it: then nothing, and not the last one that has to wait.
+    expect(texts(chapters, 583, null)).toEqual(['1', '127', '291'])
+  })
+  it('say the last chapter once', () => {
+    for (const wide of [583, 935, 1430, 2389]) for (const at of [86, 88, 89]) expect(texts(chaptersOf([[1, 89]]), wide, { index: at - 1 }).filter((text) => text.endsWith('89'))).toHaveLength(1)
+  })
+  it('are numbers: a notice at the end is no last chapter', () => {
+    const chapters: RulerChapter[] = [...chaptersOf([[1, 60]]), { name: 'Extra', here: true }]
+    expect(texts(chapters, 1430, null)).toEqual(['1', '60'])
+    expect(texts(chapters, 1430, { index: 58 })).toEqual(['1', 'You are at 59 of 60'])
+    expect(texts(chapters, 1430, { index: 60 })).toEqual(['1', 'You are here'])
+    expect(texts([{ name: 'Extra', here: true }, { name: 'Extra', here: true }], 1430, null)).toEqual([])
   })
   it('never stand on each other, in any window', () => {
     for (const wide of [150, 280, 560, 960, 1430, 2400]) for (const total of [1, 5, 23, 291, 5000]) for (const at of [null, 0, 0.1, 0.5, 0.97, 1]) {
@@ -125,6 +151,11 @@ describe('the numbers under it', () => {
     const chapters = chaptersOf([[1, 402]]), volumes = Array.from({ length: 43 }, (_, i) => ({ name: String(i + 1), from: Math.floor(i * 402 / 43), to: Math.floor((i + 1) * 402 / 43) - 1 }))
     expect(texts(chapters, 1430, { index: 306 }, { volumes, end: '386, in July' })).toEqual(['Volume 1', '5', '10', '15', '20', '25', '30', '35', '40', '386, in July'])
     expect(texts(chapters, 560, null, { volumes })).toEqual(['Volume 1', '10', '20', '30', '40', '402'])
+    // A file for each volume: the last one is not said twice.
+    const books = Array.from({ length: 12 }, (_, i) => ({ name: String(i + 1), from: i, to: i }))
+    expect(texts(chaptersOf([[1, 12]]), 1430, null, { volumes: books })).toEqual(['Volume 1', ...Array.from({ length: 11 }, (_, i) => String(i + 2))])
+    expect(texts(chaptersOf([[1, 12]]), 430, null, { volumes: books })).toEqual(['Volume 1', '5', '10', '12'])
+    expect(texts(chaptersOf([[1, 12]]), 1430, null, { volumes: books, end: '12, today' }).at(-1)).toBe('12, today')
     expect(texts(chaptersOf([[1, 20]]), 900, null, { volumes: [{ name: 'Part One', from: 0, to: 9 }, { name: 'Part Two', from: 10, to: 19 }] })).toEqual(['Part One', 'Part Two', '20'])
   })
 })

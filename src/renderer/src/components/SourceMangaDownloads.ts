@@ -10,7 +10,7 @@ import { chaptersHere, downloadRequests } from '../sites/download-choices'
 import { hasBackend, useLibrary } from '../state/library'
 import { useSourceDownloads } from '../state/source-downloads'
 import { showNotice } from './Notices'
-import { chapterLabel } from './SourceMangaOrder'
+import { chapterLabel } from './chapter-label'
 
 /** The newest job of every chapter URL in the downloads list. */
 export function useChapterJobs(): Map<string, SourceDownloadJobState> {

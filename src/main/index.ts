@@ -1439,6 +1439,7 @@ function normalizeAniListQuery(raw: unknown): AniListQuery | null {
   const now = value.now as { id?: unknown; cover?: unknown } | undefined
   if (now && Number.isSafeInteger(now.id) && Number(now.id) > 0 && typeof now.cover === 'string' && COVER_NAME.test(now.cover)) query.now = { id: Number(now.id), cover: now.cover }
   if (value.force === true) query.force = true
+  if (value.keep === false) query.keep = false
   return query
 }
 

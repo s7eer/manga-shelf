@@ -4,7 +4,7 @@
 // All test folders are generated under .tmp; the real manga folder is never used.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, pageView } from './harness.mjs'
+import { launchApp, ROOT, pageView, openSeriesSettings } from './harness.mjs'
 import { makePng } from './fixtures.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -68,10 +68,10 @@ const openChapterFromDetail = async (page) => {
 const backToShelf = async (page) => {
   await page.click('#reader-back')
   await page.waitForSelector('.chapter-row')
-  await page.waitForSelector('button:has-text("Series settings")')
+  await page.waitForSelector('#work-more')
 }
 const openSettings = async (page) => {
-  await page.click('button:has-text("Series settings")')
+  await openSeriesSettings(page)
   await page.waitForSelector('#settings-dialog[open]')
 }
 
@@ -141,7 +141,7 @@ try {
   page = again.page
   await page.waitForSelector('.series-card')
   await page.click('.series-card')
-  await page.waitForSelector('button:has-text("Series settings")')
+  await page.waitForSelector('#work-more')
   await page.click('.book:nth-child(1)')
   await page.waitForSelector('[data-chapter="1"]')
   await openChapterFromDetail(page)

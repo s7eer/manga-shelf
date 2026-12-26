@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { deflateSync, crc32 } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { chooseSite, goHome, launchApp, openAddSite, openSheet, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
+import { allChapters, chooseSite, goHome, launchApp, openAddSite, openSeriesSettings, openSheet, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/follow-userdata')
@@ -260,6 +260,7 @@ const newest = await siteWork(page, 'طريق الفضة').getAttribute('aria-la
 ok(/, chapter 40, 1 h$/.test(newest), `the newest chapter and its time stand under a work: ${newest}`)
 await shot(page, 'follow-5-novels')
 await openWork(page, 'طريق الفضة')
+await allChapters(page)
 ok(await page.locator('.source-chapter-open').count() === 40, 'a novel has all its chapters')
 ok(/باب 1$/.test(await words(page, '.source-chapter-name')), `the first one first: ${await words(page, '.source-chapter-name')}`)
 await shot(page, 'follow-6-novel')
@@ -371,7 +372,7 @@ ok(shelfNow() === 'Silver Kilo Returns: 1,2 | Silver Kilo: 1,2,3,4', `a new work
 const remove = async (title) => {
   await goHome(page)
   await page.locator('.series-card').filter({ has: page.getByText(title, { exact: true }) }).first().click()
-  await page.click('[data-focus-key=series-settings]')
+  await openSeriesSettings(page)
   await page.click('button:has-text("Remove from library")')
   await page.click('.settings-actions .reader-control.danger')
 }

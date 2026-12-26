@@ -321,7 +321,7 @@ const workPage = async (page, id) => {
   await page.waitForSelector('#home')
   await page.click('#home')
   await page.locator(`[data-focus-key="series-${id}"]`).first().click()
-  await page.waitForSelector('#chapters')
+  await page.waitForSelector('#shelf-title')
 }
 
 /* ---------- bookmarks inside a long picture ---------- */
@@ -731,7 +731,7 @@ part('site-marks', async () => {
   ok(library.progress[work.id].chapterKey === keyOf('Chapter 3') && library.read[work.id].join() === keyOf('Chapter 1'), `the place goes along, and only what was read is marked (${library.progress[work.id].chapterKey}, ${library.read[work.id].join()})`)
   await page.keyboard.press('Escape')
   await page.click('#source-to-library')
-  await page.waitForFunction(() => /Open in library/.test(document.querySelector('#source-to-library')?.textContent ?? ''))
+  await page.waitForSelector('#source-to-library[aria-label="Open in library"]')
   await page.click('#source-to-library')
   await page.waitForSelector('#bookmarks')
   await page.locator('#bookmarks .chapter-button').nth(1).click()

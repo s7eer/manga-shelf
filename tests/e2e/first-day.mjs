@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join, resolve } from 'node:path'
 import { drawPng, makePng, makeZip } from './fixtures.mjs'
 import { startOnline } from './fake-online.mjs'
-import { chooseSite, launchApp, openAddSite, openSettings, openSheet, openSiteWork, ROOT, shot } from './harness.mjs'
+import { chooseSite, launchApp, openAddSite, openSeriesSettings, openSettings, openSheet, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -358,7 +358,7 @@ if (!only || only === 11) {
     series: [work('shelf-0', 'Copper Gate', 4), work('shelf-1', 'Night Ferry', 1, { aliases: ['No Ferry, No Night'] })],
     settings: { downloadFolders: [{ path: downloads, layout: 'series' }] }, size: [1366, 689]
   })
-  const settings = async () => { await page.click('button:has-text("Series settings")'); await page.waitForSelector('#settings-dialog[open]') }
+  const settings = async () => { await openSeriesSettings(page); await page.waitForSelector('#settings-dialog[open]') }
   const foot = () => page.evaluate(() => { const dialog = document.querySelector('#settings-dialog').getBoundingClientRect(), button = document.querySelector('#settings-dialog .settings-actions button[type=submit]').getBoundingClientRect(); return button.top >= dialog.top && button.bottom <= dialog.bottom })
   const button = page.locator('#settings-dialog .settings-actions button[type=submit]')
   const kept = () => { const [series] = saved().series; return `${series.title}, ${series.readingDirection}` }
@@ -553,10 +553,10 @@ if (!only || only === 19) {
   await shot(page, 'first-day-19-sites')
   await page.click('#home')
   await page.locator('.following-card', { hasText: 'Silver Bravo' }).click()
-  await page.waitForSelector('.source-state[role=alert]', { timeout: 10000 })
-  ok(await page.locator('.source-follow').count() === 0 && await page.locator('text=This domain is for sale').count() === 0, `nor is its headline a work that can be followed ("${await words(page, '.source-state[role=alert]')}")`)
+  await page.waitForSelector('[data-testid=site-silent]', { timeout: 10000 })
+  ok(await page.locator('.source-follow').count() === 0 && await page.locator('text=This domain is for sale').count() === 0, `nor is its headline a work that can be followed ("${await words(page, '[data-testid=site-silent]')}")`)
   sold = false
-  await page.click('.source-state button:has-text("Try again")')
+  await page.click('#source-again')
   await page.waitForSelector('.source-chapter-open', { timeout: 10000 })
   ok(await page.locator('h1:has-text("Silver Bravo")').count() === 1 && saved().followed[0].title === 'Silver Bravo', 'and when the site is itself again, all is as it was')
   await app.close()

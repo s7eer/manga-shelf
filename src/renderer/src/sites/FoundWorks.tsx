@@ -8,7 +8,7 @@ import type { SourceInfo } from '../../../shared/sources'
 import type { AllSitesSearch } from '../state/all-sites'
 import type { FoundWork } from '../state/all-sites-merge'
 import { scrollBehavior } from '../state/motion'
-import { useNav } from '../state/nav'
+import { listedOf, useNav } from '../state/nav'
 import { webImageSrc } from '../state/sources'
 import { LeanStrip } from '../strips/LeanStrip'
 import { slipOf } from '../strips/strip-picture'
@@ -85,7 +85,7 @@ export function FoundWorks({ found, sources, reading, onClear, meanwhile }: Prop
   const [chosen, setChosen] = useState<string | null>(null)
   const open = ({ key }: StripWork): void => {
     const work = others.find((one) => `found-${one.key}` === key)
-    if (work?.places.length === 1) return navigate({ name: 'source-manga', sourceId: work.places[0].sourceId, url: work.places[0].url })
+    if (work?.places.length === 1) return navigate({ name: 'source-manga', sourceId: work.places[0].sourceId, url: work.places[0].url, listed: listedOf(work.places[0]) })
     if (!work) return
     choose(work.key)
     setChosen(work.key)

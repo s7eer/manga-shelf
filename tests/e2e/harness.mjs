@@ -75,6 +75,11 @@ export async function goHome(page) {
   await page.click('#home')
 }
 
+/** On the page of a work on a site: every chapter in the list, and not only the ones around the reader's place. */
+export async function allChapters(page) {
+  if (await page.locator('[data-testid=all-chapters]').count()) await page.click('[data-testid=all-chapters]')
+}
+
 /** Click a choice in the reader's "Page view" options, opening them when needed. */
 export async function pageView(page, selector) {
   if (!(await page.isVisible('.reader-tools'))) await page.click('#reader-view')
@@ -113,4 +118,14 @@ export const siteWork = (page, title) => page.locator('[data-testid=lean-work]')
 export async function openSiteWork(page, title) {
   await siteWork(page, title).locator('strong').click()
   await page.waitForSelector('#source-manga')
+}
+
+/** What stands behind the "···" on the page of a work in the library: its settings, and its page on the site it is read on. */
+export async function openSeriesSettings(page) {
+  await page.click('#work-more')
+  await page.click('[data-testid=series-settings]')
+}
+export async function openSitePage(page) {
+  await page.click('#work-more')
+  await page.click('[data-testid=site-page]')
 }

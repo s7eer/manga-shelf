@@ -57,12 +57,12 @@ const USER_AGENT = 'MangaShelf/1.0'
 const MAX_JSON = 8 * 1024 * 1024
 const MAX_IMAGE = 15 * 1024 * 1024
 
-/** What AniListMore holds. Eight recommendations are what a row on Home has room for. */
+/** What AniListMore holds. Of the recommendations a few are left out (shared/anilist.ts), and the others fill a row. */
 const MORE_FIELDS = `
   countryOfOrigin
   bannerImage
-  recommendations(perPage: 8, sort: RATING_DESC) {
-    nodes { mediaRecommendation { id type format countryOfOrigin title { romaji english } coverImage { large } } }
+  recommendations(perPage: 16, sort: RATING_DESC) {
+    nodes { mediaRecommendation { id type format isAdult averageScore popularity genres countryOfOrigin title { romaji english } coverImage { large } } }
   }
 `
 
@@ -764,6 +764,9 @@ export class AniListService {
     const now = this.now()
     const key = this.titleKey(input.title, input.folderName)
     const ids = candidates.map((media) => media.id)
+    if (input.keep === false) {
+      return picked ? { match: { ...toAniListMetadata(picked.media, picked.confidence, now), cover: null }, candidates: [] } : { match: null, candidates }
+    }
     // Keep every candidate, so the manual picker works from the cache later.
     for (const media of candidates) {
       this.cache.byId[String(media.id)] = {

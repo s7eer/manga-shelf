@@ -4,7 +4,7 @@
 // which page really came up. Pictures: .tmp/shots/move-*.png.
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { chooseSite, launchApp, openSiteWork, ROOT, shot, goHome } from './harness.mjs'
+import { allChapters, chooseSite, goHome, launchApp, openSeriesSettings, openSitePage, openSiteWork, ROOT, shot } from './harness.mjs'
 import { HARBOUR, kept, LANTERN, MILL, onOld, onSite, QUAY, SITES, startSites } from './move-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -58,21 +58,22 @@ async function world(name, library, steps, extra = {}) {
       const { page } = run
       await goHome(page)
       await page.locator(`.series-card:has-text("${title}")`).click()
-      await page.click('[data-focus-key=site-page]')
+      await openSitePage(page)
       await page.locator('.source-chapter-open').first().waitFor({ timeout: 30_000 })
+      await allChapters(page)
     },
-    /** The rows of "Find on other sites", once every site has answered. */
+    /** The other sites, once every one of them has answered: on the page of the work by itself, in a reader when somebody asks. */
     async found() {
       const { page } = run
       if (await page.locator('[data-testid=other-sites]').count()) await page.click('[data-testid=other-sites]')
-      await page.waitForFunction(() => /^(?:Also on|None)/.test(document.querySelector('[data-testid=other-sites-list] [role=status]')?.textContent ?? ''), null, { timeout: 30_000 })
-      return (await page.locator('.other-site').allTextContents()).map((text) => text.replace(/\s+/g, ' '))
+      await page.waitForFunction(() => /^(?:Also on|None)/.test(document.querySelector(':is([data-testid=other-sites-list], [data-testid=change-site]) [role=status]')?.textContent ?? ''), null, { timeout: 30_000 })
+      return (await page.locator('[data-testid=other-site]').allTextContents()).map((text) => text.replace(/\s+/g, ' '))
     },
     /** Opens the question for a site, and waits for both pages. */
     async ask(site) {
       const { page } = run
       await run.found()
-      await page.locator(`.other-site:has-text("${site}")`).first().click()
+      await page.locator(`[data-testid=other-site]:has-text("${site}")`).first().click()
       await page.waitForSelector('#move-dialog[open]')
       await run.peeked()
       return run.said()
@@ -141,7 +142,7 @@ await world('everything', {
   ok(folders.some((name) => /Chapter 24.*001\.png/.test(name)), 'chapter 24 of the old site is saved in the download folder')
 
   const rows = await run.found()
-  ok(rows.length === 1 && /Harbour.*45 chapters/.test(rows[0]), `the other site is found with its chapters: ${rows.join(' | ')}`)
+  ok(rows.length === 1 && /Harbour.*All 45/.test(rows[0]), `the other site is found with its chapters: ${rows.join(' | ')}`)
   const before = await run.library()
   const said = await run.ask('Harbour')
   same([await run.peek('peek-here'), await run.peek('peek-there')], ['manga/silver-road/24/4', 'comic/silver-road/24/4'], 'the page where reading stopped stands beside the same page over there')
@@ -158,8 +159,8 @@ await world('everything', {
   await shot(page, 'move-done')
   const told = await page.textContent('[data-testid=notice]:has-text("from now on")')
   ok(/Silver Road.*is read on .*Harbour.* from now on/.test(told), `it is said that it was done: ${told}`)
-  await page.waitForFunction(() => /From\s*Harbour/.test(document.querySelector('#source-manga-title')?.closest('header, section, div')?.parentElement?.textContent ?? document.body.textContent))
-  ok(/From\s*Harbour/.test(await page.textContent('main')), 'the page of the work is the one of the other site now')
+  await page.waitForFunction(() => /On Harbour in/.test(document.querySelector('.site-work-facts')?.textContent ?? ''))
+  ok(/On Harbour in/.test(await page.textContent('main')), 'the page of the work is the one of the other site now')
   const after = await run.library()
   const road = after.series[0]
   same([after.series.length, road.id, road.title, road.addedAt === before.series[0].addedAt, road.web.sourceId, road.web.url], [1, 'road', 'Silver Road', true, 'custom:fake-site.com', harbour.page], 'it is still the same work of the library, on another site')
@@ -268,7 +269,7 @@ await world('dead', { series: [silverRoad()], progress: { road: at(24, 4) }, rea
   ok(await run.reading('comic/silver-road/24/5'), 'and the way back leads there, on the other site')
   await page.click('[data-back]')
   await page.waitForTimeout(500)
-  ok(await page.locator('#shelf-title').count() === 1 || /From\s*Harbour/.test(await page.textContent('main')), 'Back leads to the work')
+  ok(await page.locator('#shelf-title').count() === 1 || /On Harbour in/.test(await page.textContent('main')), 'Back leads to the work')
 })
 
 /* ---------- 3b) the same, and the other site lacks the chapter that was wanted ---------- */
@@ -300,7 +301,7 @@ await world('gone', { series: [silverRoad()], progress: { road: at(24, 4) }, rea
   try {
     await goHome(page)
     await page.click('.series-card')
-    await page.click('[data-focus-key=series-settings]')
+    await openSeriesSettings(page)
     await page.click('[data-testid=change-site]')
     await page.waitForSelector('[data-testid=change-site]')
     const rows = await run.found()
@@ -320,7 +321,7 @@ await world('counts', {
   const before = await run.library()
   await run.bySite('Silver Road')
   const rows = await run.found()
-  ok(rows.some((row) => /Lantern.*41 chapters/.test(row)), `it is found by its other name: ${rows.join(' | ')}`)
+  ok(rows.some((row) => /Lantern.*1 to 41/.test(row)), `it is found by its other name: ${rows.join(' | ')}`)
   await run.ask('Lantern')
   same(await run.peek('peek-there'), 'series/gin-no-michi/24/4', 'the page there is another one')
   await page.click('[data-testid=move-other]')
@@ -373,7 +374,7 @@ const salt = onOld('tower-of-salt-s2')
 const gate = onOld('copper-gate')
   await run.bySite('البوابة النحاسية')
   const rows = await run.found()
-  ok(rows.length === 1 && /Lantern.*26 chapters/.test(rows[0]), `an Arabic title is found by the Latin name in its address: ${rows.join(' | ')}`)
+  ok(rows.length === 1 && /Lantern.*All 26/.test(rows[0]), `an Arabic title is found by the Latin name in its address: ${rows.join(' | ')}`)
   await run.ask('Lantern')
   // Nobody had counted the pages of chapter 5: the question does it itself.
   await run.page.waitForFunction(() => decodeURIComponent(document.querySelector('[data-testid=peek-there] img')?.src ?? '').includes('copper-gate/5/5')).catch(() => {})
@@ -411,9 +412,9 @@ await world('strip', {
   const chapter = Number((await button.first().textContent()).match(/\d+/)[0])
   await button.first().click()
   await page.waitForFunction(() => /^Also on/.test(document.querySelector('.strip-waiting [data-testid=other-sites-list] [role=status]')?.textContent ?? ''), null, { timeout: 30_000 })
-  const rows = (await page.locator('.other-site').allTextContents()).map((text) => text.replace(/\s+/g, ' '))
+  const rows = (await page.locator('[data-testid=other-site]').allTextContents()).map((text) => text.replace(/\s+/g, ' '))
   ok(/^Harbour/.test(rows[0]) && /^Lantern.*without chapter/.test(rows[1]), `the chapter that does not open is looked for elsewhere, and who has it comes first: ${rows.join(' | ')}`)
-  await page.locator('.other-site:has-text("Harbour")').click()
+  await page.locator('[data-testid=other-site]:has-text("Harbour")').click()
   await page.waitForSelector('#move-dialog[open]')
   await run.peeked()
   await shot(page, 'move-strip-reader')
@@ -428,7 +429,7 @@ await world('novel', { series: [kept('way', 'The Long Way', 'custom:third-fake-s
   const { page } = run
   await run.bySite('The Long Way')
   const rows = await run.found()
-  ok(rows.length === 1 && /Mill.*25 chapters/.test(rows[0]), `a novel is only looked for among novels: ${rows.join(' | ')}`)
+  ok(rows.length === 1 && /Mill.*All 25/.test(rows[0]), `a novel is only looked for among novels: ${rows.join(' | ')}`)
   await run.ask('Mill')
   ok(/^Line 15 of chapter 12: .*harbour/.test(await run.peek('peek-here')) && /^Line 15 of chapter 12: .*water/.test(await run.peek('peek-there')), 'the paragraph where reading stopped stands beside the same one there')
   await shot(page, 'move-novel')
@@ -469,18 +470,18 @@ await world('page', { series: [silverRoad()], progress: { road: at(24, 4) }, rea
     await page.locator('.source-chapter-open').first().waitFor()
   }
   await there('Paper Moon')
-  ok(await page.locator('[data-testid=read-elsewhere]').count() === 0, 'nothing is said on the page of a work that nobody reads')
+  ok(await page.locator('.red-across, [data-testid=read-here]').count() === 0, 'nothing is said on the page of a work that nobody reads')
   await there('Silver Road')
-  const line = await page.textContent('[data-testid=read-elsewhere]')
+  const line = await page.textContent('.red-across')
   await shot(page, 'move-page')
   await page.click('[data-testid=read-here]')
   await page.waitForSelector('#move-dialog[open]')
   await run.peeked()
   await run.accept()
+  ok(await run.reading('comic/silver-road/24/4'), 'and the reader opens there at the same page')
+  await page.click('[data-back]')
   await page.waitForFunction(() => /Resume chapter 24/.test(document.querySelector('#source-resume')?.textContent ?? ''))
-  ok(await page.locator('[data-testid=read-elsewhere]').count() === 0, 'and from then on it is read here')
-  await page.click('#source-resume')
-  ok(await run.reading('comic/silver-road/24/4'), 'at the same page')
+  ok(/^You are at 24, page 4/.test(await page.textContent('.red-across')), 'from then on it is read here')
 })
 
 /* ---------- 12) the same site, but its page has another address now ---------- */
@@ -492,7 +493,7 @@ await world('address', { series: [silverRoad()], progress: { road: at(24, 4) }, 
     const { page } = run
     await goHome(page)
     await page.click('.series-card')
-    await page.click('[data-focus-key=site-page]')
+    await openSitePage(page)
     await page.waitForSelector('[data-testid=site-silent]', { timeout: 60_000 })
     const rows = await run.found()
     same(await run.peek('peek-there'), 'manga/silver-road-new/24/4', 'and found under its new address')
@@ -507,13 +508,14 @@ await world('late', { series: [silverRoad()], progress: { road: at(24, 4) }, rea
   sites.slow.manga = 9000
   await goHome(page)
   await page.click('.series-card')
-  await page.click('[data-focus-key=site-page]')
+  await openSitePage(page)
   await page.waitForSelector('[data-testid=site-silent]', { timeout: 15_000 })
+  await allChapters(page)
   ok(/has not answered yet/.test(await page.textContent('[data-testid=site-silent]')) && await page.locator('.source-chapter-open').count() === 31, 'a slow site: the chapters the library knows are there after a moment')
   await run.found()
-  await page.locator('.other-site:has-text("Harbour")').click()
+  await page.locator('[data-testid=other-site]:has-text("Harbour")').click()
   await page.waitForSelector('#move-dialog[open]')
-  await page.waitForFunction(() => /answers again/.test(document.querySelector('[data-testid=site-silent]')?.textContent ?? ''), null, { timeout: 40_000 })
+  await page.waitForSelector('[data-testid=site-silent]', { state: 'detached', timeout: 40_000 })
   ok(await page.locator('#move-dialog[open]').count() === 1, 'it answers at last, and the question stays open')
   await run.accept()
   await page.waitForTimeout(1500)
@@ -525,8 +527,7 @@ await world('followed', { followed: [FOLLOWED] }, async (run) => {
   const { page } = run
   sites.silent.add('manga')
   await page.click('.following-card')
-  await page.waitForSelector('.source-state', { timeout: 60_000 })
-  ok(/Silver Road.*could not be opened/.test(await page.textContent('.source-state')), 'a followed work whose site is silent is called by its name')
+  await page.waitForSelector('[data-testid=site-silent]', { timeout: 60_000 })
   await run.ask('Harbour')
   await run.accept()
   const { followed, series, news = [] } = await run.library()
@@ -583,6 +584,26 @@ await world('waiting', { series: [silverRoad()], progress: { road: at(24, 4) }, 
   const saved = await page.evaluate((url) => window.mangaShelf.savedChapters(url), harbour.page)
   same([new Set(saved.map((entry) => entry.folder)).size, saved.length], [waiting, waiting], 'every saved chapter has a folder of its own')
   ok((await run.library()).series.length === 1, 'and the library still has one work of this name')
+})
+
+/* ---------- 16) from the page of the work in the library ---------- */
+await world('library-page', { series: [silverRoad()], progress: { road: at(24, 4) }, read: { road: names(1, 23) } }, async (run) => {
+  const { page } = run
+  const work = async () => { await goHome(page); await page.click('.series-card'); await page.waitForSelector('#shelf-title') }
+  const lines = async () => (await page.locator('.work-places .site-line').allTextContents()).map((text) => text.replace(/\s+/g, ' '))
+  const readOn = () => page.locator('.work-places .site-line:has(b i)').textContent()
+  await work()
+  await run.found()
+  await run.ask('Harbour')
+  same(await run.peek('peek-there'), 'comic/silver-road/24/4', 'the question shows the same page there')
+  await run.accept()
+  await run.found()
+  ok(await page.locator('#shelf-title').count() === 1 && /Harbour/.test(await page.textContent('.work-facts')) && /^Harbour/.test(await readOn()) && await page.textContent('#read').then((words) => /Resume chapter 24/.test(words)), `the page stays open, and reading goes on there: ${await page.textContent('.work-facts')}`)
+  await run.undo()
+  await run.found()
+  const asked = sites.seen.length
+  await work(); await page.waitForTimeout(2500)
+  ok((await lines()).some((line) => /^Harbour/.test(line)) && sites.seen.length === asked, `the next time nobody is asked (${sites.seen.slice(asked).join(', ')})`)
 })
 
 ok(errors.length === 0, `no error in the window${errors.length ? `: ${[...new Set(errors)].join(' | ')}` : ''}`)

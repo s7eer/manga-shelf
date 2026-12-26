@@ -4,7 +4,7 @@
 // the offline queue retrying, and disconnect.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, openSettings, openSeriesSettings } from './harness.mjs'
 import { startFakeAniList } from './fake-anilist.mjs'
 import { BOOKS, needed } from './books.mjs'
 
@@ -72,10 +72,11 @@ await page.click('.book:nth-child(1)')
 await page.waitForSelector('[data-testid=anilist-info]', { timeout: 20000 }).catch(() => {})
 ok(await page.locator('[data-testid=anilist-info]').count() === 1, 'AniList info appears in the detail view automatically')
 const synopsisBefore = await text(page, '[data-testid=anilist-synopsis]')
-ok(synopsisBefore.includes('Ken Kaneki') && !synopsisBefore.includes('identity'), `synopsis starts collapsed: "${synopsisBefore.slice(0, 60)}…"`)
+const isCut = () => page.locator('[data-testid=anilist-synopsis]').evaluate((node) => node.scrollHeight > node.clientHeight + 2)
+ok(synopsisBefore.includes('Ken Kaneki') && await isCut(), `synopsis starts collapsed: "${synopsisBefore.slice(0, 60)}…"`)
 ok(await page.locator('[data-testid=anilist-more]').count() === 1, '"More" is offered for a long synopsis')
 await page.click('[data-testid=anilist-more]')
-ok((await text(page, '[data-testid=anilist-synopsis]')).includes('identity'), '"More" shows the rest of the synopsis')
+ok((await text(page, '[data-testid=anilist-synopsis]')).includes('identity') && !(await isCut()), '"More" shows the rest of the synopsis')
 ok((await text(page, '[data-testid=anilist-author]')).includes('Sui Ishida'), `author: ${await text(page, '[data-testid=anilist-author]')}`)
 const facts = await text(page, '[data-testid=anilist-facts]')
 ok(facts.includes('Finished') && facts.includes('2014') && facts.includes('84%'), `facts: ${facts}`)
@@ -151,7 +152,7 @@ const before = server.mutations.length
 await goHome(page)
 await page.waitForTimeout(400)
 await page.click('.series-card')
-await page.click('button:has-text("Series settings")')
+await openSeriesSettings(page)
 await page.waitForSelector('[data-testid=anilist-settings]', { timeout: 10000 }).catch(() => {})
 ok((await text(page, '[data-testid=anilist-current]')).includes('Tokyo Ghoul:re'), `Series settings shows the AniList entry: ${await text(page, '[data-testid=anilist-current]')}`)
 await page.click('[data-testid=refresh-anilist]')

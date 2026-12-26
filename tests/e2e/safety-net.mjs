@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import electronPath from 'electron'
 import { makePng, makeZip } from './fixtures.mjs'
-import { cleanEnv, goHome, launchApp, openAddSite, openSettings, QUIET, ROOT, shot, sitesShown } from './harness.mjs'
+import { cleanEnv, goHome, launchApp, openAddSite, openSeriesSettings, openSettings, QUIET, ROOT, shot, sitesShown } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -269,7 +269,7 @@ if (!only || only === 4) {
   ok(state() === '5 chapters, 5 enlarged, 5 counted' && [...lengths].join() === '5', `and lost nothing while it was filled: ${state()}`)
   await card('Mine').locator('.series-card').click()
   for (const file of readdirSync(books)) renameSync(join(books, file), join(aside, file))
-  await page.click('[data-focus-key=series-settings]')
+  await openSeriesSettings(page)
   await page.click('[data-testid=rescan-series]')
   ok(!!(await until(async () => /empty or gone, so its chapters were kept/.test(words(await page.textContent('dialog[open]'))))), '“Rescan folder” says that an empty folder keeps its chapters')
   await page.keyboard.press('Escape')

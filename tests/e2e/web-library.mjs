@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { deflateSync, crc32 } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { chooseSite, goHome, launchApp, openAddSite, openSiteWork, ROOT, shot } from './harness.mjs'
+import { allChapters, chooseSite, goHome, launchApp, openAddSite, openSeriesSettings, openSiteWork, ROOT, shot } from './harness.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
 const USER_DATA = resolve(ROOT, '.tmp/web-library-userdata')
@@ -42,6 +42,7 @@ const openWork = async (name) => {
   await chooseSite(page, 'My Site')
   await openSiteWork(page, name)
   await page.locator('.source-chapter-open').first().waitFor()
+  await allChapters(page)
 }
 
 let { app, page } = await launchApp({ userData: USER_DATA, fresh: true, env })
@@ -84,7 +85,7 @@ await openWork('Silver Alpha')
 ok(/Read chapter 13/.test(await page.textContent('#source-resume')), 'chapter 12 was read to its last page: the work page offers the next one')
 ok(await page.locator('.source-chapter.is-read').count() === 1, 'and marks the chapter that was read')
 await page.click('#source-to-library')
-await page.waitForFunction(() => /Open in library/.test(document.querySelector('#source-to-library')?.textContent ?? ''))
+await page.waitForSelector('#source-to-library[aria-label="Open in library"]')
 await page.click('#source-to-library')
 await page.waitForSelector('.book.is-chosen')
 ok(await page.locator('.book').count() === 3, `its ${chapters} chapters stand as volumes on a shelf`)
@@ -148,7 +149,7 @@ await goHome(page)
 await page.waitForSelector('#hero-title')
 ok(/Silver Bravo/.test(await page.textContent('#hero-title')), 'read on, it is on Home again')
 await page.click('.series-card')
-await page.click('[data-focus-key=series-settings]')
+await openSeriesSettings(page)
 ok(await page.locator('[data-testid=edition-settings]').count() === 0, 'its settings have no folders')
 await page.click('[data-testid=rescan-series]')
 await page.waitForSelector('text=2 new chapters.')

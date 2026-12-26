@@ -124,7 +124,7 @@ function SitesPage({ sources, initialSourceId, find }: { sources: SourceInfo[]; 
       {!query && <SitesBar {...{ sites: sources, choice, states, art, offline }} onChoose={choose} onAgain={(site) => void window.mangaShelf.refreshFeed([site])} onAdd={add} onOptions={options} />}
       <div className="sites-rows" ref={box} key="rows">
         {query && one ? (
-          <SiteFinds key={one.id} site={one} query={query} onlyNovels={choice.kind === 'novel' && !!one.alsoNovels} room={room} reading={reading} onOpen={openSite} onClear={() => search('')} onMove={(address) => move(one, address)} />
+          <SiteFinds key={one.id} site={one} query={query} onlyNovels={choice.kind === 'novel' && !!one.alsoNovels} room={room} reading={reading} onOpen={(work) => openSite(work, work)} onClear={() => search('')} onMove={(address) => move(one, address)} />
         ) : query ? (
           <div className="sites-found"><FoundWorks found={found} sources={searches} reading={reading} onClear={() => search('')} meanwhile={<JustOut works={byKey} facts={facts} room={room} onOpen={openStrip} />} /></div>
         ) : (

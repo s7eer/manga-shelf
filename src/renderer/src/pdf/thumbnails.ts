@@ -228,10 +228,11 @@ export function useThumbnail(
     void ensureThumbnail(series, chapter)
   }, [visible, series, chapter, name, here])
 
-  if (web) return web.thumbnail && chapter ? `manga://web/${encodeURIComponent(web.thumbnail)}?w=720` : null
+  if (web) return web.thumbnail && chapter ? webCoverUrl(web.thumbnail) : null
   return here ? thumbUrl(name) : null
 }
 
+const webCoverUrl = (address: string): string => `manga://web/${encodeURIComponent(address)}?w=720`
 export const customCoverUrl = (name: string): string => `manga://cover/${encodeURIComponent(name)}`
 
 /** A cover file wider than this is far larger than any card. */
@@ -292,6 +293,15 @@ export function useWorkCover(series: Series, ref: RefObject<Element | null>): st
   const [shrunk] = useState(() => (cover && known.has(smallCopy(cover)) ? cover : null))
   if (!cover) return drawn
   return cover === shrunk && known.has(smallCopy(cover)) ? thumbUrl(smallCopy(cover)) : customCoverUrl(cover)
+}
+
+/** The address of a volume's cover, for what is known of its picture before it is shown. Null while there is none. */
+export function coverAddress(series: Series, volume: Volume): string | null {
+  const custom = coverOf(series, volume.number), [chapter] = volume.chapters
+  if (custom) return customCoverUrl(custom)
+  if (series.web && (series.web.thumbnail || !chapter?.absolutePath)) return series.web.thumbnail && webCoverUrl(series.web.thumbnail)
+  const name = chapter && chapter.kind !== 'text' ? thumbName(series.id, chapter) : null
+  return name && known.has(name) ? thumbUrl(name) : null
 }
 
 /**

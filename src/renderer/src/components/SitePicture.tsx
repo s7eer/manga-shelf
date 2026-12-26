@@ -49,6 +49,10 @@ export function keepSmaller(url: string, width: number): void {
   timer = window.setTimeout(() => void work(), REST_MS)
 }
 
+/** The width of each cover that was shown next to its height: a page that shows it large has the right place for it before it comes. */
+const shapes = new Map<string, number>()
+export const shapeShown = (url: string): number | null => shapes.get(url) ?? null
+
 interface Props extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' | 'width'> {
   url: string
   size?: keyof typeof COVER
@@ -57,7 +61,9 @@ interface Props extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'alt' 
 export function SitePicture({ url, size = 'card', onLoad, ...rest }: Props) {
   const width = COVER[size]
   const loaded = (event: SyntheticEvent<HTMLImageElement>) => {
-    if (event.currentTarget.naturalWidth > width * 2) keepSmaller(url, width)
+    const { naturalWidth, naturalHeight } = event.currentTarget
+    if (naturalWidth > width * 2) keepSmaller(url, width)
+    if (naturalWidth && naturalHeight) shapes.set(url, naturalWidth / naturalHeight)
     onLoad?.(event)
   }
   return <img ref={(element) => () => letGoOf(element)} src={webImageSrc(url, width)} alt="" draggable={false} onLoad={loaded} {...rest} />

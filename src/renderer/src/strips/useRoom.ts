@@ -5,6 +5,8 @@ import type { Room } from './strip-rows'
 let last: Room | null = null
 /** The rail (styles/system.css), its distance to the page, and a scroll bar. */
 const guess = (): Room => ({ wide: window.innerWidth - (window.innerWidth <= 1000 ? 76 : 88) - 24 - 15, high: window.innerHeight })
+/** No window is so small. While one is shown again or changes its screen it can have next to no width for a moment, and nothing is laid out for that. */
+const LEAST = 320
 const same = (a: Room, b: Room): boolean => Math.abs(a.wide - b.wide) < 1 && a.high === b.high
 
 /**
@@ -17,7 +19,7 @@ export function useRoom<T extends HTMLElement>(): [RefObject<T | null>, Room] {
   useLayoutEffect(() => {
     let wide = 0
     const take = () => {
-      if (!wide) return
+      if (wide < LEAST) return
       const now = { wide, high: window.innerHeight }
       last = now
       setRoom((before) => (same(before, now) ? before : now))

@@ -148,6 +148,24 @@ counts as new and how well known a work is stands in `docs/feed.md`.
 | When somebody was here | `sites/visit.ts` | More than half an hour away is another visit. The page counts as looked at while the mouse or the keys move, so one that is left open over night still has its line in the morning. |
 
 A wide picture that comes later is not put into a strip that stands: it is there at the next visit. The whole page in all its states: `node tests/e2e/sites-wall.mjs`.
+## The page of a work in the library
+
+The name stands as large as the window allows, and under it is everything there is to choose from: the volumes as whole covers, the ruler of all chapters, the
+chapters of one volume. **The white button always leads to where reading goes on**, whichever volume is chosen; only a work that was not begun, or was read to its
+end, begins with the chosen one.
+
+| Part | Where | What to know |
+|---|---|---|
+| The head | `volumes/WorkHead.tsx`, `site-work/name-lines.ts` | The story and the buttons stand beside a name of one line, else under it. The name leaves so much room that the buttons stay in one row (`PLATES`). A larger window has larger letters. The page measures itself once (`useRoom`). |
+| The story | `components/SeriesAbout.tsx`, `state/site-stories.ts` | Three lines. "More" opens all of it, with what AniList knows. What a site says of a work is kept, so that it is there at once the next time. Until its first answer its place is held, and it stays free while the page is open when there is nothing to tell. |
+| The shelf | `components/VolumeShelf.tsx`, `volumes/shelf-plan.ts` | Every place is worked out before a cover is there, out of the shapes that were seen before or stand in the first bytes of a file (`cover-shapes.ts`), and stays while the page is open. Left and right go from cover to cover, Enter chooses. |
+| Parts without a book | `volumes/printed-number.ts` | A site has one picture for the whole work: it stands on the chosen part, and one looks through the numbers of the others into it. A volume shows its own number and its chapters under it, a few chapters no book holds the first of them. |
+| One volume | `volumes/OnlyCover.tsx` | No shelf: its cover stands beside the name, higher than one on a shelf. A work of one file has no list of chapters either: the white button and the dots have all there is to it. |
+| The chapters | `components/VolumeChapters.tsx`, `volumes/chapter-plate.ts` | A plate for each, its number large, and at most ten in a row: a part of ten chapters fills it in every window. The one that comes next has the red line. A novel has rows instead (`novel/ChapterSections.tsx`), which begin near the place of its reader. They take a good half of the page, and what else belongs to the novel stands beside them. A chapter of a book is called by the number in its name (`calledNumber`), never by its place in the row. |
+| Where else it is | `volumes/Elsewhere.tsx`, `site-work/WhereElse.tsx` | The same lines as on the page of a site, for a work that is read on one. What the sites have is kept, so they are asked once in a while and not at every visit. A press asks whether to read it there from now on, and the page stays open. |
+| Everything else | the dots beside the buttons, and those of the volume | Settings and the page on the site; a cover of one's own, marks, enlarging. |
+
+The names of chapters further on than the next one are covered until one points at them: they can tell too much.
 
 ## Strips and the ruler
 
@@ -176,6 +194,7 @@ return <div ref={ref}>{rows.map(({ key, slots }) => <LeanStrip key={key} slots={
 - A first row is given as `slots`. The first work of the reader's own weighs 2.1, the second 1.5, the third 1.15, all others 1.08.
 - `more` says that other works follow later. A last row that is not full waits for them, and the rows that stand stay as they are. `later` on a row draws its strips
   only once it comes near, `onDrawn` tells that they are. `fills` of a group keeps the free places of its last row for works that are on their way.
+- A volume of the ruler with `isPart` is a few chapters no book holds: it is called by the first of them, "Chapter 1", "11", "21".
 - `chaptersOf([[1, 15], [17, 26]], { last: 327 })` makes the chapters of a ruler out of numbers, `placeAt(chapters, 26)` a place in them, `hereWords` and `missingWords` say them in words. `onPick` gives the index of a chapter, also of one that is not here.
 
 ## What a search found
@@ -196,3 +215,25 @@ The work that fits best is set like the book in front on Home, with its book clo
 - The others appear when most sites have answered. From then on what comes late goes behind the rest, and a line keeps its room when its site turns out to have nothing.
 - The lines of a language stand as they came, and glide once into order: the fullest first. What somebody points at does not move at all.
 - What stands where is kept while a work is looked at: coming back, the page is as it was left.
+## The page of a work on a site
+
+`views/SourceMangaView.tsx` puts it together; what each part shows is worked out in `site-work/`, without React where that is possible. Three rules set everything on it:
+
+- **The ruler and the list are one line.** `lineOf` puts the chapters of the site in the order they are read, with the ones it lacks in between, up to the last one that
+  any site has. The ruler draws that line and the list walks along it, so a press on the ruler leads to that chapter in the list, also to a missing one: its row says who has it.
+- **Nothing that is looked at moves.** What comes late stands at the end or waits for the next visit. The page takes its shape once: with a wide picture the ruler is large and the name
+  has the line to itself, without one the cover stands at the end and the ruler is low. It waits about a second for AniList before it decides (`useWorkFacts.ts`).
+- **No name of a chapter ahead is told.** It is covered until somebody points at it or goes there with the keyboard, also while its site is silent. The ruler says numbers only.
+
+| Part | Where | What to know |
+|---|---|---|
+| The name | `name-lines.ts`, `WorkHead.tsx` | As large as the page is wide, in up to three lines that break where a reader pauses. A short one has everything else beside it. It grows with a large window. |
+| Who reads it | `useReading.ts` | Where the reader is: on this page, or on the page of another site, whose place is then shown in the chapters of this one (`standingFrom`). |
+| The white button | `WhiteButton.tsx` | On with the next chapter. Where that cannot be read here (the site is silent, or stopped while others go on), it leads to the site that has it: `bestFor` takes the same language first. |
+| The list | `chapter-rows.ts`, `WorkChapters.tsx`, `ChapterRows.tsx` | Three chapters that were read, the red line, the next one on a plate, and what follows. The ruler is filled up to the place; a row has its tick only where the library has one, so that it can be taken away. "Find a chapter" and "All 165" open the whole list with a search, in blocks of fifty that are only drawn near the screen. How a list was left is kept while the window is open. |
+| Where else it is | `WhereElse.tsx`, `places.ts`, `state/work-places.ts` | One line for each site, all on the scale of the whole work. What a site has is kept in a few numbers. Sites are asked when the page is calm, five at a time, at most three questions and one page each, and nobody again before half a day, or three days where a site does not have it. |
+| To another site | `useOtherSite.tsx` | What is read or followed goes along when somebody says so in the question (`MoveDialog.tsx`). Anything else is only opened there. |
+| More like this | `LikeThis.tsx` | What AniList's readers also liked, as one row of strips: only works that many know and like (`isGoodAlike`), nothing explicit. |
+
+The page of a work is kept while the window is open (`state/work-pages.ts`), so coming back from the reader finds it as it was in the first frame. Its suite is
+`tests/e2e/site-work.mjs`, with sites and an AniList of its own (`site-work-sites.mjs`).

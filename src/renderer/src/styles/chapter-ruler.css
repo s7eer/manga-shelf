@@ -17,6 +17,8 @@
 /* White strokes where there is no picture. Half a stroke: only a part of its chapters is here. */
 .ruler-here { background: var(--text); }
 .ruler-art .ruler-here.is-half { top: 50%; }
+/* In a low line half a stroke would be a speck: there it is slimmer instead. */
+.ruler-here.is-part { background: repeating-linear-gradient(90deg, var(--text) 0 calc(var(--stroke) * var(--part)), var(--clear) 0 var(--step)); }
 /* Only the outline of each stroke is left. The black around it covers the soft edge of what lies under it. */
 .ruler-gone { outline: 1px solid var(--bg); background: linear-gradient(var(--outline) 0 0) 0 0 / 100% 1px no-repeat, linear-gradient(var(--outline) 0 0) 0 100% / 100% 1px no-repeat, repeating-linear-gradient(90deg, var(--outline) 0 1px, var(--bg) 1px calc(var(--stroke) - 1px), var(--outline) calc(var(--stroke) - 1px) var(--stroke), var(--bg) var(--stroke) var(--step)); }
 .ruler-art .ruler-gone.is-half { bottom: 50%; }
@@ -25,7 +27,7 @@
 /* The chapter one points at stands out of the bar. */
 .ruler-pointed { position: absolute; z-index: 1; inset-block: calc(var(--s1) * -1); background: var(--text); outline: 2px solid var(--bg); transform: skewX(var(--lean)); transform-origin: 0 calc(100% - var(--s1)); pointer-events: none; }
 .ruler-place { position: absolute; z-index: 2; top: -14px; bottom: -10px; width: 9px; background: var(--red); transform: skewX(var(--lean)); transform-origin: 0 calc(100% - 10px); pointer-events: none; }
-:is(.is-bar, .is-plain) .ruler-place { top: -6px; bottom: -4px; width: 7px; transform-origin: 0 calc(100% - 4px); }
+.is-bar .ruler-place { top: -6px; bottom: -4px; width: 7px; transform-origin: 0 calc(100% - 4px); }
 .is-line .ruler-place { top: -6px; bottom: -2px; width: 5px; transform-origin: 0 100%; }
 /* The volume that is open. */
 .ruler-chosen { position: absolute; bottom: -7px; height: 3px; background: var(--text); pointer-events: none; }

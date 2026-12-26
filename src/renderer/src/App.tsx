@@ -166,7 +166,7 @@ export function App() {
   else if (route.name === 'settings') view = (
     <SettingsView section={route.section ?? 'translation'} updates={updates} onSection={(section) => { replace({ name: 'settings', section }); window.scrollTo(0, 0) }} />
   )
-  else if (route.name === 'source-manga') view = <SourceMangaView key={route.url} sourceId={route.sourceId} url={route.url} others={route.others} />
+  else if (route.name === 'source-manga') view = <SourceMangaView key={route.url} sourceId={route.sourceId} url={route.url} others={route.others} listed={route.listed} />
   else if (route.name === 'source-reader') view = (
     // Another site, or another work: nothing of the last one stays, neither the page nor the strip.
     <SourceReaderView key={`${route.sourceId} ${route.mangaUrl}`}

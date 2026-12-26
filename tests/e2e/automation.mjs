@@ -6,7 +6,7 @@ import {
   copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync
 } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, openSettings } from './harness.mjs'
+import { launchApp, ROOT, shot, openSettings, openSeriesSettings } from './harness.mjs'
 import { BOOKS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -168,7 +168,7 @@ await page.waitForFunction(() => (document.querySelector('.card-meta')?.textCont
 ok((await text(page, '.card-meta')).includes('2 chapters'), 'offline: the series is still added')
 ok(await waitNotice(page, /Its covers and information come when there is a connection/), 'offline: it says that covers and information come with a connection')
 await page.click('.series-card')
-await page.click('button:has-text("Series settings")')
+await openSeriesSettings(page)
 await page.click('#settings-dialog button:has-text("Find online")')
 await page.waitForSelector('#online-dialog[open] [data-testid=split-error]', { timeout: 15000 }).catch(() => {})
 const offlineMessage = await text(page, '#online-dialog [data-testid=split-error]')

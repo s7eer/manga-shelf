@@ -25,8 +25,8 @@ interface Props {
   picture?: string | null
   /** Their numbers stand under it instead of the chapters'. */
   volumes?: readonly RulerVolume[]
-  /** The volume that is open. */
-  chosen?: string | null
+  /** The volume that is open, by its name, or by its index where two can have one name. */
+  chosen?: string | number | null
   /** What stands under its end instead of the last number: "386, in July". */
   end?: string
   /** About the longest stretch that is missing. */
@@ -82,7 +82,7 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
   const pointed = at !== null && at < total ? at : null
   const under = (event: PointerEvent<HTMLElement>): number => {
     const box = ref.current!.getBoundingClientRect()
-    return chapterAt(chapters, count, clamp(0, (event.clientX - box.left - slipOf(high) * (1 - clamp(0, (event.clientY - box.top) / high, 1))) / long, 0.99999))
+    return chapterAt(chapters, count, clamp(0, (event.clientX - box.left - slipOf(high) * (1 - clamp(0, (event.clientY - box.top) / high, 1))) / (count * step), 0.99999))
   }
   const start = place?.index ?? 0
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -94,8 +94,11 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
     event.preventDefault()
   }
   const nameOf = (index: number): string => {
-    const { name, here } = chapters[index], volume = volumes?.find(({ from, to }) => index >= from && index <= to)
-    return `${volume ? `${/^\d/.test(volume.name) ? `Volume ${volume.name}` : volume.name}, c` : 'C'}hapter ${name}${here ? '' : ' is not here'}`
+    const { name, label: whole, here } = chapters[index], volume = volumes?.find(({ from, to, isPart }) => !isPart && index >= from && index <= to)
+    // An extra has no number and says what it is.
+    const own = whole ?? (/^\d/.test(name) ? `chapter ${name}` : name)
+    const inside = volume && !own.startsWith('Volume') ? `${/^\d/.test(volume.name) ? `Volume ${volume.name}` : volume.name}, ${own}` : own.charAt(0).toUpperCase() + own.slice(1)
+    return `${inside}${here ? '' : ' is not here'}`
   }
   const says = [hereWords(chapters), missingWords(chapters), place && `You are at ${chapters[place.index]?.name}`].filter(Boolean).join('. ')
   const pressed = onPick && total ? {
@@ -104,7 +107,7 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
     onPointerUp: (event: PointerEvent<HTMLElement>) => { if (count && !event.button) onPick(under(event)) }
   } : { role: 'img', 'aria-label': `${label}. ${says}` }
 
-  const own = pointed === null || !count ? null : strokesIn(pointed, count, total), open = chosen ? volumes?.find(({ name }) => name === chosen) : undefined
+  const own = pointed === null || !count ? null : strokesIn(pointed, count, total), open = typeof chosen === 'number' ? volumes?.[chosen] : chosen ? volumes?.find(({ name }) => name === chosen) : undefined
   const edge = (index: number): number => index / total * long, middle = own ? (own.from + own.to) / 2 : 0
   const empty = note ? [...strokes.gone].sort((a, b) => b.to - b.from - a.to + a.from)[0] : undefined
   const over = hasPicture && !!empty && (empty.to - empty.from) * step >= NOTE
@@ -113,7 +116,8 @@ export const ChapterRuler = memo(function ChapterRuler({ chapters, place: given 
       <div ref={ref} className="ruler-bar" {...pressed}>
         <div className="ruler-art" style={{ width: Math.max(0, long) }}>
           {hasPicture ? <div className="ruler-in">{lies && <img src={picture!} alt="" draggable={false} decoding="async" style={lies} />}</div>
-            : <><Pieces list={strokes.here} step={step} name="ruler-here" /><Pieces list={strokes.holes} step={step} name="ruler-here is-half" /></>}
+            : <><Pieces list={strokes.here} step={step} apart={apart} name="ruler-here" />{look !== 'line' && <Pieces list={strokes.holes} step={step} apart={apart} name="ruler-here is-half" />}</>}
+          {look === 'line' && strokes.holes.map(({ from, to, share }) => <i key={from} className="ruler-here is-part" style={cssVars({ left: `${from * step}px`, width: `${(to - from) * step - apart}px`, '--part': String(share) })} />)}
           {look !== 'line' && <Pieces list={strokes.ahead} step={step} name="ruler-ahead" />}
           <Pieces list={strokes.waits} step={step} name="ruler-waits" />
           {look !== 'line' && <Pieces list={strokes.gone} step={step} apart={apart} name="ruler-gone" />}

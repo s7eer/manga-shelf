@@ -3,7 +3,7 @@
 // sites over one slow line and notes every request.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { chooseSite, goHome, launchApp, openSettings, openSiteWork, ROOT, shot, siteWork } from './harness.mjs'
+import { chooseSite, goHome, launchApp, openSettings, openSitePage, openSiteWork, ROOT, shot, siteWork } from './harness.mjs'
 import { LOCKED, NOVEL, PAGES, startSite, WIDTH } from './keep-ahead-site.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -81,13 +81,13 @@ ok(site.seen.filter(({ path }) => /chapter-3\/$/.test(path)).length === 1, 'its 
 /* ---------- what there is to see ---------- */
 await page.keyboard.press('Escape')
 await page.waitForSelector('.source-chapter-dl.is-ready')
-ok(await page.locator('.source-chapter-dl.is-ready').count() === 3 && /12 chapters · 3 ready · 1 locked/.test(await words('.source-chapter-heading')), `the page of the work says which are ready: ${await words('.source-chapter-heading')}`)
+ok(await page.locator('.source-chapter-dl.is-ready').count() === 3 && await page.locator('[data-testid=chapter-locked]').count() === 1, 'the page of the work says which are ready')
 await page.mouse.move(700, 300)
 await nap(700)
 await shot(page, 'keep-ahead-work')
 const before = scans('silver-alpha', 5).length
 await page.locator('.source-chapter', { hasText: /Chapter 5/ }).locator('[data-testid=source-download]').click()
-await page.waitForFunction(() => [...document.querySelectorAll('.source-chapter')].some((row) => /^Chapter 5/.test(row.textContent) && /Saved/.test(row.textContent)), null, { timeout: 15000 })
+await page.waitForFunction(() => [...document.querySelectorAll('.source-chapter')].some((row) => /Chapter 5/.test(row.textContent) && /Saved/.test(row.textContent)), null, { timeout: 15000 })
 ok(scans('silver-alpha', 5).length === before, 'saving one of them on purpose takes it from the disk')
 ok(await page.locator('.source-chapter-dl.is-ready').count() === 2, 'and then it is saved, not ready')
 
@@ -177,17 +177,17 @@ ok([...new Set(texts())].sort((a, b) => a - b).join() === '1,2,3,4' && texts().l
 await page.keyboard.press('Escape')
 await page.waitForSelector('.source-chapter-dl.is-ready')
 await nap(800)
-ok(/· [34] ready/.test(await words('.source-chapter-heading')), `its page says so too: ${await words('.source-chapter-heading')}`)
+ok([3, 4].includes(await page.locator('.source-chapter-dl.is-ready').count()), `its page says so too (${await page.locator('.source-chapter-dl.is-ready').count()})`)
 
 /* ---------- the connection is gone ---------- */
 await app.close()
 site.gone = true
 await start()
 await page.click('.series-card:has-text("Silver Charlie")')
-await page.click('[data-focus-key=site-page]')
+await openSitePage(page)
 await page.waitForSelector('[data-testid=site-silent]')
 await page.waitForSelector('.source-chapter-dl.is-ready')
-ok(/4 chapters can be read now, the others when it answers again\./.test(await words('[data-testid=site-silent]')) && await page.locator('.source-chapter-dl.is-ready').count() === 4, `the page of the work says what can be read: ${await words('[data-testid=site-silent]')}`)
+ok(/^4 can be read now/.test(await words('#source-chapters-title')) && await page.locator('.source-chapter-dl.is-ready').count() === 4, `the page of the work says what can be read: ${await words('#source-chapters-title')}`)
 await nap(700)
 await shot(page, 'keep-ahead-offline')
 await page.click('[data-back]')

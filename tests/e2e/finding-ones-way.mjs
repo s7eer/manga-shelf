@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, openSitePage } from './harness.mjs'
 import { makeZip } from './fixtures.mjs'
 import { novelSeries, storyChapter, writeChapters } from './novel-fixtures.mjs'
 
@@ -183,8 +183,8 @@ part('look', async () => {
   await on(page, 3, '1,2')
   await page.keyboard.press('Escape')
   await page.waitForSelector('[data-chapter="3"]')
-  ok(await button(page) === 'Back to chapter 48, page 8', `beside another volume there is a way to where reading stopped: ${await button(page)} (${(await page.textContent('#read')).trim()})`)
-  await page.click('#way-back')
+  ok(await button(page) === null && /^Resume chapter 48/.test((await page.textContent('#read')).trim()), `beside another volume the white button still leads to where reading stopped: ${(await page.textContent('#read')).trim()}`)
+  await page.click('#read')
   await on(page, 48, '7,8')
   ok(await place() === '48/8', `and it opens there (${await place()})`)
 })
@@ -706,7 +706,7 @@ part('lists', async () => {
   ;({ page, place } = await open([work], { progress: { novel: { chapterKey: '2', page: 30, other: { chapterKey: '5', page: 40, variant: null } } }, read: { novel: ['1', '2', '3', '4'] } }))
   await page.click('[data-focus-key="series-novel"]')
   await page.waitForSelector('[data-testid=novel-work] [data-chapter="5"]')
-  ok(/^Chapter 5 ?44%$/.test(await row(page, '[data-testid=novel-work] [data-chapter="5"]')), `the same on the page of a novel: ${await row(page, '[data-testid=novel-work] [data-chapter="5"]')}`)
+  ok(/^5 ?Chapter 5 ?44%$/.test(await row(page, '[data-testid=novel-work] [data-chapter="5"]')), `the same on the page of a novel: ${await row(page, '[data-testid=novel-work] [data-chapter="5"]')}`)
   await page.click('#read')
   await page.waitForSelector('.novel-chunk [data-n]')
   await page.keyboard.press('c')
@@ -720,13 +720,13 @@ part('lists', async () => {
   // The page of the site itself.
   ;({ page, place } = await open([fromSite('paper')], { ...site, progress: { paper: { chapterKey: '2', page: 6, other: { chapterKey: '9', page: 4, variant: null } } }, read: { paper: range(1, 8).map(String) } }))
   await page.click('.series-card')
-  await page.click('[data-focus-key="site-page"]')
+  await openSitePage(page)
   await page.waitForSelector('.source-chapter-open')
-  await until(async () => (await page.locator('.source-chapter-open .place-left').count()) === 1)
+  await until(async () => (await page.locator('.source-chapter .place-left').count()) === 1)
   await shot(page, 'way-back-site')
-  const left = page.locator('.source-chapter-open:has(.place-left)')
+  const left = page.locator('.source-chapter:has(.place-left)')
   const words = (await left.textContent()).trim()
-  ok(/^Chapter 9.*Page 4$/.test(words), `and on the page of a site: ${words}`)
+  ok(/^9 ?Chapter 9.*Page 4$/.test(words), `and on the page of a site: ${words}`)
   await left.click()
   await on(page, 9, '3,4')
   ok(await place() === '9/4, other 2/6', `it opens there as well (${await place()})`)
@@ -850,7 +850,7 @@ part('river', async () => {
   await opened()
   // To the top of the chapter, out of the reader, and back from the page of the work and from that of the site.
   const { top } = await rows(page)
-  for (const way of [['#way-back'], ['[data-focus-key="site-page"]', '.source-chapter-open', '#way-back']]) {
+  for (const way of [['#way-back'], ['#work-more', '[data-testid=site-page]', '.source-chapter-open', '#way-back']]) {
     await page.keyboard.press('Home')
     await rest(page)
     await nap(1000)

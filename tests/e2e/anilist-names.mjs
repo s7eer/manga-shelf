@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, openSeriesSettings } from './harness.mjs'
 import { drawPng, makeZip } from './fixtures.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -122,7 +122,7 @@ const search = async (page, name) => { await page.fill('[data-testid=anilist-sea
   const now = () => t.file().series[0]
   await t.work('Orange')
   ok(/Hanainu/.test(await text(page, '[data-testid=anilist-author]')), 'a library in which the wrong Orange was taken')
-  await page.click('[data-focus-key=series-settings]')
+  await openSeriesSettings(page)
   await page.click('[data-testid=choose-anilist]')
   await page.waitForSelector('[data-testid=anilist-candidate]')
   const list = await picker(page)

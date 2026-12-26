@@ -106,7 +106,6 @@ canvas { display: block; width: 100%; height: 100%; }
   font-size: var(--t-note);
 }
 .chapter-button:hover { color: var(--text); }
-.chapter-button span:last-child { color: var(--muted); }
 .reader-stage {
   max-width: min(100%, 780px);
   margin-inline: auto;

@@ -6,7 +6,7 @@ import { chapterPageCount } from '../../../shared/variants'
 import type { AllSitesSearch } from '../state/all-sites'
 import type { FoundWork } from '../state/all-sites-merge'
 import { useAniListFacts } from '../state/anilist-facts'
-import { useNav } from '../state/nav'
+import { listedOf, useNav } from '../state/nav'
 import { useNetworkReturn } from '../state/network'
 import { PagesThere } from '../state/pages-there'
 import { readRoute } from '../state/web-library'
@@ -140,7 +140,10 @@ export function BestWork({ work, found, sources, mine, names, room, end }: Props
   }, [hold])
   const showAll = useCallback(() => setAll(true), [])
   const askAgain = (): void => { pages.forgetSilent(); pages.want(places.map(({ site, url }) => ({ sourceId: site.id, url }))); again() }
-  const open = useCallback((place: Place | null | undefined) => { if (place) navigate({ name: 'source-manga', sourceId: place.site.id, url: place.url }) }, [navigate])
+  const open = useCallback((place: Place | null | undefined) => {
+    const listed = place && work.places.find(({ url }) => url === place.url)
+    if (listed) navigate({ name: 'source-manga', sourceId: listed.sourceId, url: listed.url, listed: listedOf(listed) })
+  }, [navigate, work])
   // One of them may be gone from its site, or be tiny there: the one of AniList is large.
   const covers = useMemo(() => [...new Set([work.thumbnail, facts?.cover, ...work.places.map(({ thumbnail }) => thumbnail)])].flatMap((cover) => cover ?? []), [work, facts?.cover])
   const letters = useLetters(work.title), plan = useMemo(() => spreadOf(work.title, room, end), [work.title, room, end, letters]), first = firstChoice(choices) // eslint-disable-line react-hooks/exhaustive-deps

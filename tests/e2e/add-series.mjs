@@ -33,14 +33,13 @@ await shot(page, 'app-detail-3')
 await page.waitForTimeout(500)
 ok((await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).startsWith('Volume 3'), 'the chosen volume keeps the focus')
 ok(await page.getAttribute('.book:nth-child(3)', 'aria-pressed') === 'true' && await page.locator('.book.is-chosen').count() === 1, 'one volume is chosen')
-// The cover under the mouse turns towards it, and a drag moves the shelf without choosing.
+// The cover under the mouse rises, and a drag moves the shelf without choosing.
 {
   const book = page.locator('.book:nth-child(2)')
   const box = await book.boundingBox()
   await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.3, { steps: 4 })
   await page.waitForTimeout(300)
-  ok(parseFloat(await book.evaluate((node) => node.style.getPropertyValue('--turn-y'))) > 10
-    && (await book.locator('.book-body').evaluate((node) => getComputedStyle(node).transform)).startsWith('matrix3d'), 'the cover under the mouse turns')
+  ok(await book.locator('.volume-cover').evaluate((node) => new DOMMatrix(getComputedStyle(node).transform).f) < -3, 'the cover under the mouse rises')
   const left = () => page.evaluate(() => document.querySelector('.shelf-scroll').scrollLeft)
   const before = await left()
   await page.mouse.down()

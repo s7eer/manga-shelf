@@ -28,7 +28,13 @@ const BY_EYE: Record<string, Look> = {
   '30013-hbbRZqC5MjYh': { x: 47.6, y: 49, far: [84, 66, 1.7] },
   '30026-JXfraiazLTQe': { x: 42.3, y: 45, part: 0.157, far: [74, 45] },
   '122063-KzmzOXPHNewn': { x: 36.5, y: 36, far: [84, 45] },
-  '33006-cSteTCN5clLl': { x: 73, y: 20, far: [20, 62] }
+  '33006-cSteTCN5clLl': { x: 73, y: 20, far: [20, 62] },
+  '30656-XYzvRlsc3iK4': { x: 41.5, y: 32, far: [80, 40] },
+  '102796-tabvfWnnoui7': { x: 69, y: 55, far: [42, 42] },
+  '119257-RtxJMRCunHXc': { x: 81, y: 45, far: [10, 45] },
+  '99324-YRStIh1OXHZA': { x: 57, y: 57, far: [20, 60] },
+  '43897-Z9TD4xL2utcN': { x: 49, y: 70, far: [79, 45] },
+  '216202-iKbyh7sImfSo': { x: 19, y: 50, far: [77, 52] }
 }
 export const lookByEye = (url: string): Look | undefined => BY_EYE[/([^/]+)\.\w+$/.exec(url)?.[1] ?? '']
 

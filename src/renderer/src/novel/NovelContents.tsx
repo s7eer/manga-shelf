@@ -49,7 +49,7 @@ export function NovelContents({ open, title, onClose, onOpen, ...lists }: Props)
       onClose={(event) => { if (event.target === event.currentTarget) onClose() }}
       onClick={(event) => { if (event.target === event.currentTarget) ref.current?.close() }}>
       {open && (
-        <div className="novel-drawer-inner series-page" onKeyDown={onKeyDown}>
+        <div className="novel-drawer-inner" onKeyDown={onKeyDown}>
           <div className="dialog-head">
             <h2 id="novel-contents-title"><SeriesTitle title={title} /></h2>
             <button type="button" className="icon-button" aria-label="Close the contents" onClick={() => ref.current?.close()}>&#215;</button>

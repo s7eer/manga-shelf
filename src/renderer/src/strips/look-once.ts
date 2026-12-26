@@ -115,6 +115,12 @@ export function usePicture(src: string | null): Known {
   return seen
 }
 
+/** The width of a picture from the web next to its height, if it was looked at before in any size. */
+export function shapeSeen(url: string): number | null {
+  const src = `manga://web/${encodeURIComponent(url)}`
+  return [`${src}?w=480`, `${src}?w=720`, src].map((one) => known().get(one)?.ratio).find((ratio) => ratio !== undefined) ?? null
+}
+
 /** The first of these pictures that comes: key art, or else the cover. `gone` = there is none, or none came. */
 export function useFirstPicture(first: string | null, second: string | null): { src: string | null; facts: PictureFacts | null; gone: boolean } {
   const one = usePicture(first), other = usePicture(!first || one === 'gone' ? second : null)

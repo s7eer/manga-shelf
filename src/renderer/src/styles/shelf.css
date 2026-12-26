@@ -1,38 +1,51 @@
-/* The shelf of a series: front covers on a board. The one under the mouse turns towards it
-   like a book in the hand; its neighbours make room. */
-.shelf {
-  /* Width of a cover; the chosen one is a third larger. Bounded by the window's height so the chapters stay in view. */
-  --book: clamp(140px, min(12.5vw, 19vh), 240px);
-  --chosen: calc(var(--book) * 1.32);
-  --shape: 1.58; /* printed manga covers */
-  position: relative;
-  margin-block-start: var(--s2);
-}
-.shelf-scroll {
-  margin-inline: calc(-24px - var(--rail)) calc(-1 * clamp(20px, 3vw, 44px));
-  padding-inline: calc(24px + var(--rail)) clamp(20px, 3vw, 44px);
-  overflow: auto hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dim) transparent;
-  /* The board the books stand on. */
-  border-block-end: 14px solid var(--edge);
-  border-image: linear-gradient(var(--shelf-lip) 0 2px, var(--deep-ash) 2px, var(--surface)) 14;
-}
-.shelf-scroll:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
-.shelf-scroll.is-dragging, .shelf-scroll.is-dragging .book { cursor: grabbing; user-select: none; }
-.shelf-books {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: var(--s4);
-  width: max-content;
-  min-width: 100%;
-  height: calc(var(--chosen) * var(--shape) + 56px);
+/* The shelf of a work (components/VolumeShelf.tsx): the whole cover of every volume on one floor, the chosen one large. Where each stands,
+   volumes/shelf-plan.ts works out before a picture is there. */
+.shelf { position: relative; margin: var(--s6) 0 0 calc(var(--in) - var(--s2)); }
+/* Room for the line around a book at the edge, for the head of the red line, and for one that rises. */
+.shelf-scroll { padding: var(--s3) 0 var(--s1) var(--s2); overflow: auto hidden; scrollbar-width: none; transition: opacity var(--quick); }
+/* The shapes of its covers are being looked up. */
+.shelf.is-waiting .shelf-scroll { opacity: 0; transition: none; }
+.shelf.is-waiting .volume { transition: none; }
+.shelf-scroll.is-dragging, .shelf-scroll.is-dragging .volume { cursor: grabbing; user-select: none; }
+.shelf-books { position: relative; }
+.volume { position: absolute; bottom: 0; display: grid; gap: var(--s2); padding: 0; border: 0; background: none; color: var(--soft); text-align: start; scroll-margin-inline: var(--s2) var(--s7); transition: left var(--move) var(--ease), width var(--move) var(--ease); }
+.volume-label { display: flex; align-items: center; gap: var(--s2); height: 1em; font: 400 var(--t-body)/1 var(--display); white-space: nowrap; transition: color var(--quick); }
+.volume-check { color: var(--leaf); font: 600 var(--t-note)/1 var(--font); }
+.volume-new { width: 4px; height: 12px; background: var(--leaf); transform: skewX(var(--lean)); }
+.volume-cover { position: relative; display: block; overflow: hidden; border-radius: var(--r-press); background: var(--raised); transition: height var(--move) var(--ease), transform var(--move) var(--ease); }
+.volume-cover .cover-art { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
+.volume.is-chosen .volume-label { color: var(--text); font-size: var(--t-volume); }
+.volume:hover .volume-label { color: var(--text); }
+.volume:hover .volume-cover { transform: translateY(-6px); }
+.is-dragging .volume .volume-cover { transform: none; }
+.volume:focus-visible { z-index: 1; outline: none; }
+.volume:focus-visible .volume-cover { outline: 3px solid var(--text); outline-offset: 3px; }
+.shelf-here { position: absolute; bottom: 0; display: flex; margin-inline-start: calc(var(--s3) * -1); pointer-events: none; transition: left var(--move) var(--ease); }
+/* A part of a work that no book holds: the number it begins with, cut out of the black. */
+.volume-part { display: grid; align-content: center; justify-items: center; gap: var(--s3); height: 100%; background: var(--surface); }
+.volume-part small { color: var(--muted); font: 400 var(--t-name)/1 var(--display); }
+/* It has no number either. */
+.volume-blank { display: grid; place-content: center; height: 100%; padding: var(--s3); overflow: hidden; background: var(--surface); color: var(--soft); font: 600 var(--t-plate)/1.25 var(--font); text-align: center; overflow-wrap: anywhere; }
+/* Under a picture that takes its time: it is only seen when that is long. */
+.volume-under { display: block; height: 100%; }
+.volume-under.is-late { animation: blank-shows var(--quick) var(--settle) backwards; }
+.volume-under + .cover-art { position: absolute; inset: 0; }
+@keyframes blank-shows { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .volume, .volume-cover, .shelf-here { transition: none; }
+  .volume:hover .volume-cover { transform: none; outline: 2px solid var(--muted); }
 }
 
-/* ---------- One book ---------- */
-.book {
-  position: relative;
+/* To the volumes beyond the edges. */
+.shelf-arrow { position: absolute; z-index: 3; right: var(--s3); bottom: calc(var(--tall) * .39 - 26px); isolation: isolate; width: 44px; height: 52px; padding: 0; border: 0; background: none; color: var(--on-light); font: 700 var(--t-name)/1 var(--font); opacity: 0; transition: opacity var(--quick); }
+.shelf-arrow::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--r-press); background: var(--text); transform: skewX(var(--lean)); transition: background var(--quick); }
+.shelf-arrow:hover::before { background: var(--text-press); }
+.shelf-arrow.is-before { right: auto; left: var(--s2); }
+.shelf:hover .shelf-arrow { opacity: 1; }
+@media (hover: none) { .shelf-arrow { opacity: 1; } }
+
+/* ---------- The closed book on Home (home/Lead.tsx) ---------- */
+.hero-cover {
   flex: none;
   width: var(--book);
   height: calc(var(--book) * var(--shape));
@@ -41,10 +54,8 @@
   background: none;
   color: var(--text);
   perspective: 900px;
-  transition: width var(--move) var(--ease), height var(--move) var(--ease), translate var(--move) var(--ease);
 }
-.book.is-chosen { width: var(--chosen); height: calc(var(--chosen) * var(--shape)); margin-inline: var(--s4); }
-.book:focus-visible { outline: 2px solid var(--text); outline-offset: 5px; }
+.hero-cover:focus-visible { outline: 2px solid var(--text); outline-offset: 5px; }
 .book-body {
   position: absolute;
   inset: 0;
@@ -63,26 +74,8 @@
 .book-cover .cover-art { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; }
 .book-blank { display: grid; place-content: center; gap: var(--s3); height: 100%; padding: var(--s4); background: var(--raised); font: 700 var(--t-head)/1 var(--spine-font); text-align: center; }
 .book-blank b { font-size: var(--t-title); }
-.book-label {
-  position: absolute;
-  inset-inline: 0;
-  inset-block-end: calc(100% + 9px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s2);
-  color: var(--soft);
-  font: 600 var(--t-plate)/1 var(--font);
-  font-variant-numeric: tabular-nums;
-}
-.is-chosen .book-label { color: var(--text); }
-.book-check { color: var(--leaf); }
-.book-new { width: 8px; height: 8px; border-radius: 50%; background: var(--leaf); }
-/* How much of the volume has been read, along the foot of its cover. */
-.book-read { position: absolute; inset-inline: 0; inset-block-end: 0; height: 4px; background: linear-gradient(90deg, var(--red) 0 var(--read, 0%), var(--shadow) var(--read, 0%)); }
-.book .ribbon { top: -5px; right: 12px; width: 14px; height: 32px; transform: none; }
 
-/* The book's sides, seen only while it is turned. */
+/* Its sides, seen only while it is turned. */
 .book-pages, .book-spine { position: absolute; inset-block: 2px; width: 32px; visibility: hidden; }
 .book-pages {
   inset-inline-end: 100%;
@@ -105,52 +98,19 @@
   opacity: 0;
   transition: opacity var(--move) var(--ease);
 }
-
-/* ---------- Motion ---------- */
 @media (hover: hover) {
-  .book:hover { z-index: 2; }
-  .book:hover .book-glare { opacity: 1; }
-  .book:hover .book-label { color: var(--text); }
-  .book:hover .book-cover { box-shadow: 0 22px 34px var(--shadow); }
+  .hero-cover:hover { z-index: 2; }
+  .hero-cover:hover .book-glare { opacity: 1; }
+  .hero-cover:hover .book-cover { box-shadow: 0 22px 34px var(--shadow); }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .book:hover .book-body {
+  .hero-cover:hover .book-body {
     transform: translateY(-12px) scale(1.05) rotateX(var(--turn-x, 0deg)) rotateY(var(--turn-y, 0deg));
     transition: transform var(--quick) var(--ease);
   }
-  .book.is-chosen:hover .book-body { transform: translateY(-4px) rotateX(var(--turn-x, 0deg)) rotateY(var(--turn-y, 0deg)); }
-  .book:hover :is(.book-pages, .book-spine) { visibility: visible; }
-  .book:hover + .book { translate: 9px 0; }
-  .book:has(+ .book:hover) { translate: -9px 0; }
-  .is-dragging .book .book-body { transform: none; }
-  .is-dragging .book { translate: none; }
+  .hero-cover:hover :is(.book-pages, .book-spine) { visibility: visible; }
 }
-/* On arrival the covers rise onto the board, the chosen one first. */
 @media (prefers-reduced-motion: no-preference) {
-  .book { animation: book-rise var(--move) var(--ease) backwards; animation-delay: calc(var(--turn, 0) * 35ms); }
+  .hero-cover { animation: book-rise var(--move) var(--ease) backwards; }
   @keyframes book-rise { from { opacity: 0; translate: 0 46px; } }
 }
-
-/* ---------- To the volumes beyond the edges ---------- */
-.shelf-arrow {
-  position: absolute;
-  z-index: 3;
-  inset-block-end: calc(14px + var(--book) * var(--shape) / 2 - 26px);
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 52px;
-  border: 0;
-  border-radius: var(--r-press);
-  background: var(--text);
-  color: var(--on-light);
-  font: 700 var(--t-head)/1 var(--font);
-  transform: skewX(-8deg);
-  box-shadow: 0 6px 18px var(--shadow);
-  transition: background var(--quick);
-}
-.shelf-arrow > span { transform: skewX(8deg); }
-.shelf-arrow:hover { background: var(--on-red); }
-.shelf-arrow:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
-.shelf-arrow.is-before { inset-inline-start: -6px; }
-.shelf-arrow.is-after { inset-inline-end: -6px; }

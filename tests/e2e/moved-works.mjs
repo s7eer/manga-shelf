@@ -3,7 +3,7 @@
 // `node tests/e2e/moved-works.mjs shelf import` runs only those parts.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, openSeriesSettings } from './harness.mjs'
 import { drawPng, makeZip } from './fixtures.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -248,7 +248,7 @@ const PARTS = {
     ok(await until(() => t.file().series[0].chapters.every((chapter) => /c0\d\d\.cbz$/.test(chapter.file)), 20_000), 'files that are renamed in it are the chapters, and no extra versions of names that are gone')
     ok(t.file().series[0].chapters.every((chapter) => !chapter.variants.length) && await opens(t.page, 'Silver Road', 3), 'and they open')
     // One of its works is taken out of it, to a place the app does not know.
-    const rescan = async (title) => { await openWork(t.page, title); await t.page.click('[data-focus-key=series-settings]'); await t.page.click('[data-testid=rescan-series]'); await nap(1200); const words = await t.page.locator('#settings-dialog').innerText(); await t.page.keyboard.press('Escape'); return words }
+    const rescan = async (title) => { await openWork(t.page, title); await openSeriesSettings(t.page); await t.page.click('[data-testid=rescan-series]'); await nap(1200); const words = await t.page.locator('#settings-dialog').innerText(); await t.page.keyboard.press('Escape'); return words }
     await rename(join(now, 'Copper Gate'), join(BASE, 'downloads', 'Copper Gate'))
     ok(await until(async () => (await missing(t.page)) === 1, 15_000), 'one of its works is moved out of it: its card says that its folder is not there')
     lay(join(now, 'Silver Road'), 13, 13)
@@ -360,7 +360,7 @@ const PARTS = {
     const later = () => u.file().series[0]
     ok(await until(() => later().chapters.some((chapter) => chapter.key === '23')), 'also one that came while the app was closed')
     await openWork(u.page, 'Naruto')
-    await u.page.click('[data-focus-key=series-settings]')
+    await openSeriesSettings(u.page)
     lay(more, 24, 24)
     await u.page.click('[data-testid=rescan-series]')
     ok(await until(() => later().chapters.some((chapter) => chapter.key === '24')), '“Rescan folder” looks at both')
@@ -400,7 +400,7 @@ const PARTS = {
     const renamed = join(BASE, 'empty', 'B', 'Naruto (new)')
     await rename(more, renamed)
     await openWork(t.page, 'Naruto')
-    await t.page.click('[data-focus-key=series-settings]')
+    await openSeriesSettings(t.page)
     ok(await until(async () => /Folder not found/.test(await t.page.locator('[data-testid=more-folder]').innerText())), 'the second folder is renamed: the settings say that it is not there')
     await t.page.keyboard.press('Escape')
     await add(t, renamed)

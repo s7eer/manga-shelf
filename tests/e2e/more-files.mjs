@@ -4,7 +4,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
-import { launchApp, ROOT, shot, goHome, openSettings } from './harness.mjs'
+import { launchApp, ROOT, shot, goHome, openSettings, openSeriesSettings } from './harness.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
 import { makePlain7z, makeRar4, makeRar5, makeTar } from '../fixtures/archives.ts'
 import { epubFiles, story, storyArabic, windows1256 } from '../fixtures/books.ts'
@@ -273,7 +273,7 @@ ok(snapshot(BOOKS) === booksBefore, 'no book was written to')
 const rescan = async (title) => {
   await goHome(page)
   await page.locator('.series-card', { hasText: title }).first().click()
-  await page.click('[data-focus-key=series-settings]')
+  await openSeriesSettings(page)
   await page.click('[data-testid=rescan-series]')
   await page.waitForFunction(() => /found|new|removed|can.t/i.test(document.querySelector('#settings-dialog [aria-live=polite]')?.textContent ?? '') || document.querySelector('#settings-dialog .dialog-error'), null, { timeout: 15000 }).catch(() => {})
   const said = await page.textContent('#settings-dialog [aria-live=polite]').catch(() => '')
@@ -500,7 +500,7 @@ const old = await launchApp({ userData: OLD_USER })
 await old.page.waitForSelector('.series-card')
 put(join(TRAIN, '5 Home.cbz'), one(GOLD))
 await old.page.locator('.series-card', { hasText: 'Mob Psycho 100' }).first().click()
-await old.page.click('[data-focus-key=series-settings]')
+await openSeriesSettings(old.page)
 await old.page.click('[data-testid=rescan-series]')
 const end = Date.now() + 15000
 let kept = null

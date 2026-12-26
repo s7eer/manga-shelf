@@ -3,7 +3,7 @@
 // .tmp/folder-life. `node tests/e2e/folder-life.mjs pages growing` runs only those parts.
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot } from './harness.mjs'
+import { launchApp, ROOT, shot, openSeriesSettings } from './harness.mjs'
 import { drawPng, makeZip } from './fixtures.mjs'
 import { epubFiles, story } from '../fixtures/books.ts'
 
@@ -79,7 +79,7 @@ const openWork = async (page, id) => {
   for (let step = 0; step < 4 && await page.locator('#reader').count(); step++) { await page.keyboard.press('Escape'); await nap(200) }
   await page.click('#home')
   await page.locator(`[data-focus-key="series-${id}"]`).first().click()
-  await page.waitForSelector('#chapters, [data-testid=novel-work]')
+  await page.waitForSelector('#shelf-title')
 }
 const openChapter = async (page, id, chapter) => {
   await openWork(page, id)
@@ -253,7 +253,7 @@ part('inside', async () => {
   // A chapter as a folder that is filled while the page is open, and a file that is replaced: the numbers on the page follow.
   mkdirSync(join(rootPath, 'Volume 2', 'Chapter 5'))
   for (const n of range(1, 4)) writeFileSync(join(rootPath, 'Volume 2', 'Chapter 5', nameOf(n)), picture('green'))
-  const pagesOf = async (key) => words(page, `.chapter-row:has([data-chapter="${key}"]) .chapter-pages`)
+  const pagesOf = async (key) => page.getAttribute(`.chapter-button[data-chapter="${key}"]`, 'title')
   ok(await until(async () => await pagesOf('5') === '4 pages', 12000), `a folder with four pages: "${await pagesOf('5')}"`)
   for (const n of range(5, 12)) writeFileSync(join(rootPath, 'Volume 2', 'Chapter 5', nameOf(n)), picture('blue'))
   ok(await until(async () => await pagesOf('5') === '12 pages', 12000), `eight more come: "${await pagesOf('5')}"`)
@@ -330,7 +330,7 @@ part('moved', async () => {
   await page.click('[data-testid=move-accept]')
   await until(() => own().chapters.length === 6)
   await pick(right)
-  await page.click('[data-focus-key=series-settings]')
+  await openSeriesSettings(page)
   await page.click('[data-testid=change-folder]')
   ok(await until(() => own().rootPath === right && own().chapters.length === 30), `“Change folder…” in the settings of the work takes the right one without a question (${own().chapters.length} chapters)`)
   ok(/Read from the new folder now: 30 chapters\./.test(await words(page, '#settings-dialog')), 'and says so')

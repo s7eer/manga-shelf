@@ -1,0 +1,190 @@
+/* The page of a work on a site (views/SourceMangaView.tsx): its name, the ruler of its chapters, the chapters around the place of the
+   reader, and where else it is. Which shape the head has and how large the name is, site-work/name-lines.ts says: --name, --cover, --shape. */
+
+/* A scroll bar that comes would set the name anew. */
+html:has(.site-work) { scrollbar-gutter: stable; }
+#source-manga .nav-row { margin-block: calc(var(--s1) * -1) var(--s4); }
+/* From the rail to the edge of the window: strokes and strips lean over their boxes. */
+.site-work { --out: clamp(20px, 3vw, 44px); --in: 24px; margin-inline: calc(var(--s5) * -1) calc(var(--out) * -1); padding-inline-start: var(--s5); overflow-x: clip; }
+
+.site-work > .source-state { margin-inline-end: var(--out); }
+
+/* ---- Its name, what it is about, and what can be done with it ---- */
+.site-work-head { display: flex; align-items: flex-end; gap: var(--s4) var(--s7); padding-inline-end: var(--out); }
+.site-work-name { width: fit-content; max-width: 100%; padding-block-end: .2em; font: 400 var(--name, var(--t-hero))/1 var(--display); letter-spacing: -.02em; text-indent: -.03em; white-space: nowrap; }
+.site-work-name.is-rtl { padding-block-end: 0; font: 700 var(--name)/1.24 var(--font); letter-spacing: 0; text-indent: 0; }
+.site-work-name span { display: block; }
+.site-work-side { flex: 1; display: grid; gap: var(--s3); min-width: 0; padding-block-end: var(--s2); }
+.site-work-about { min-width: 0; }
+.site-work-head.is-wide { display: block; }
+.is-wide .site-work-side { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s2) var(--s7); padding-block: var(--s1) 0; }
+.site-work-head.is-cover { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; align-items: end; gap: 0 var(--s7); }
+.is-cover .site-work-side { padding-block-end: 0; }
+/* The words were not here yet when the name was: it stays at the head, and they come under it. */
+.is-cover.is-early { grid-template-rows: auto 1fr; align-items: start; }
+.is-cover.is-early .site-work-side { align-content: start; }
+/* The whole cover, at the end and at the foot of its place. */
+.site-work-cover { grid-area: 1 / 2 / 3; display: flex; align-items: flex-end; justify-content: flex-end; height: var(--cover); aspect-ratio: var(--shape); border-radius: var(--r-press); background: var(--raised); }
+.site-work-cover.is-here { background: none; }
+.site-work-cover img { display: block; width: 100%; height: 100%; border-radius: var(--r-press); object-fit: cover; }
+.site-work-cover.is-flat img { height: auto; }
+.site-work-cover.is-slim img { width: auto; }
+
+/* What is told under a name: three lines, "More", and who made it. This much room stays where a site was slow to tell it. */
+.site-work-held, .site-work-told { min-height: calc(var(--t-body) * 4.5 + var(--s5) + 23px); }
+.site-work-story { max-width: 68ch; }
+.site-work-story p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--soft); font-size: var(--t-body); line-height: 1.5; overflow-wrap: anywhere; text-align: start; text-wrap: pretty; }
+.site-work-story p:dir(rtl) { line-height: 1.7; }
+.site-work-story.is-open p { display: block; white-space: pre-line; }
+.site-work-more { margin: 2px 0 0; padding: 2px 0; border: 0; background: none; color: var(--text); font: 600 var(--t-note)/1.4 var(--font); text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 4px; }
+.site-work-more:hover { text-decoration-color: currentColor; }
+.site-work-genres { display: flex; flex-wrap: wrap; gap: 0 var(--s3); margin: var(--s2) 0 0; padding: 0; color: var(--muted); font-size: var(--t-note); line-height: 1.6; list-style: none; }
+.site-work-facts { margin-block-start: var(--s1); color: var(--muted); font-size: var(--t-note); line-height: 1.45; }
+.site-work-alert { max-width: 62ch; color: var(--soft); font-size: var(--t-name); line-height: 1.5; }
+.site-work-does { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+/* As far as the ruler under it reaches. */
+.is-beside .site-work-does { margin-inline-end: calc(var(--out) * -1); }
+.site-work-does .way-back { max-width: 100%; }
+.site-work-does .has-menu::after { display: none; }
+/* On, and said by its tick: the white plate is for the next step. */
+.site-work-does .source-follow { color: var(--text); }
+.site-work-does .source-follow::before { background: var(--raised); }
+.site-work-does .source-follow:hover::before { background: var(--edge); }
+/* Where reading goes on, and on which site: two lines on one plate. */
+.site-work-elsewhere { display: grid; justify-items: start; gap: 1px; min-height: 58px; padding-block: var(--s2); line-height: 1.2; text-align: start; }
+.site-work-elsewhere small { font: 500 var(--t-small)/1.25 var(--font); opacity: .74; }
+
+.site-work-ruler { margin-block-start: var(--s6); padding-inline-end: var(--out); }
+.site-work-head + .site-work-columns { margin-block-start: var(--s4); }
+
+/* ---- Under it: the chapters, opened at the reader's place, and beside them the sites ---- */
+.site-work-columns { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: var(--s6) 60px; align-items: start; padding: var(--s5) var(--out) 0 var(--s4); }
+:is(.site-work-chapters, .site-work-places, .site-work-alike) h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s4); min-height: 32px; margin-block-end: var(--s2); font: 400 var(--t-head)/1.3 var(--display); }
+.site-work-columns h2:focus { outline: none; }
+.site-work-columns h2 small { color: var(--soft); font: 400 var(--t-plate)/1.3 var(--font); }
+.site-work-columns h3 { margin-block: var(--s2) 0; color: var(--soft); font: 600 var(--t-note)/1.35 var(--font); }
+.site-work-further { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-block-start: var(--s4); }
+.site-work-counts { padding-block: var(--s1) var(--s2); color: var(--muted); font-size: var(--t-note); }
+.site-work-none { padding-block: var(--s4); color: var(--muted); }
+/* The search and the order stay in view while the list goes by under them. */
+.site-work-tools { position: sticky; z-index: 2; top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-inline: calc(var(--s4) * -1); padding: var(--s2) var(--s4); background: var(--bg); }
+.site-work-tools .field { flex: 1 1 180px; min-height: 40px; }
+
+/* ---- A chapter: its number, its name, and what is known of it. A name keeps its side: an Arabic one ends at the right ---- */
+.source-chapter-list { margin: 0; padding: 0; list-style: none; }
+.source-chapter { --end: 74px; position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) var(--end); height: 45px; border-block-end: 1px solid var(--line); }
+.source-chapter-open { grid-area: 1 / 1 / 2 / 3; display: grid; grid-template-columns: max(86px, calc(var(--digits, 0) * var(--t-head))) minmax(0, 1fr) var(--end); align-items: center; gap: var(--s4); min-width: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: start; }
+.source-chapter-open.is-named { grid-template-columns: minmax(0, 1fr) var(--end); }
+.source-chapter-open b { font: 400 var(--t-head)/1 var(--display); letter-spacing: -.01em; white-space: nowrap; }
+.source-chapter-hold { display: block; min-width: 0; }
+.source-chapter-name { display: block; overflow: hidden; padding-block: 2px; font: 600 var(--t-strip)/1.35 var(--font); text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.source-chapter:hover { background: var(--wash); }
+.source-chapter-open:focus-visible { outline-offset: 0; border-radius: var(--r-press); }
+.source-chapter-end { grid-area: 1 / 2; position: relative; display: flex; justify-content: flex-end; align-items: center; gap: var(--s2); min-width: 0; pointer-events: none; }
+.source-chapter-date { color: var(--muted); font-size: var(--t-note); white-space: nowrap; }
+.source-chapter-date .chapter-check { color: var(--leaf); font: 600 var(--t-body)/1 var(--font); }
+.source-chapter.is-read .source-chapter-name { color: var(--soft); font-weight: 500; }
+/* Reading goes on here: the one on a plate. */
+.source-chapter.is-current { border-color: var(--clear); }
+.source-chapter.is-current::before { content: ''; position: absolute; inset: 0 calc(var(--s4) * -1); z-index: -1; border-radius: var(--r-press); background: var(--raised); transition: background var(--quick); }
+.source-chapter.is-current:hover { background: none; }
+.source-chapter.is-current:hover::before { background: var(--edge); }
+.source-chapter.is-current .source-chapter-date { color: var(--text); font-weight: 600; }
+/* The one that was asked for on the ruler. */
+.is-asked::after { content: ''; position: absolute; inset-block: var(--s3); inset-inline-start: calc(var(--s4) * -1); width: 4px; background: var(--text); transform: skewX(var(--lean)); }
+/* The name of a chapter that lies ahead is covered until somebody points at it. */
+.source-chapter.is-covered .source-chapter-hold { position: relative; justify-self: start; max-width: 100%; }
+.source-chapter.is-covered .source-chapter-hold:has(:dir(rtl)) { justify-self: end; }
+.source-chapter.is-covered .source-chapter-hold:has(> *)::after { content: ''; position: absolute; inset: var(--s1) 0; background: color-mix(in srgb, var(--edge) 82%, var(--bg)); transform: skewX(var(--lean)); transition: opacity var(--quick); }
+.source-chapter.is-covered:is(:hover, :focus-within) .source-chapter-hold::after { opacity: 0; }
+.source-chapter.is-waiting :is(.source-chapter-open b, .source-chapter-name) { color: var(--dim); }
+.source-chapter.is-covered .source-chapter-name { transition: color var(--quick); }
+.source-chapter.is-covered:not(:hover, :focus-within) .source-chapter-name { color: var(--clear); }
+.source-chapter.is-bone { display: flex; align-items: center; justify-content: space-between; }
+.is-bone .bone { height: 14px; }
+.source-chapter.is-bone .bone:first-child { width: 46px; }
+.source-chapter.is-bone .bone:last-child { width: 42%; }
+
+/* Saving one: the button comes under the mouse and with the keyboard, in the place of the date, and stays while it has something to say. */
+.source-chapter-dl { padding: var(--s1) 0; border: 0; background: none; color: var(--muted); font: 400 var(--t-note)/1.35 var(--font); white-space: nowrap; pointer-events: auto; }
+.source-chapter-dl:disabled { opacity: 1; }
+.source-chapter-dl.is-idle { position: absolute; inset-inline-end: 0; isolation: isolate; width: 38px; height: 30px; padding: 0; color: var(--text); font-weight: 700; opacity: 0; }
+.source-chapter-dl.is-idle::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--r-press); background: var(--edge); transform: skewX(var(--lean)); }
+.source-chapter:is(:hover, :focus-within) .source-chapter-dl.is-idle { opacity: 1; }
+.source-chapter:is(:hover, :focus-within):has(.is-idle) .source-chapter-date { visibility: hidden; }
+.source-chapter-dl:hover:not(:disabled) { color: var(--text); }
+.source-chapter-dl.is-running { background: linear-gradient(var(--text) 0 0) 0 100% / var(--dl-progress, 0%) 2px no-repeat; color: var(--text); }
+.source-chapter-dl.is-error { color: var(--red-soft); }
+.source-chapter-dl.is-locked { pointer-events: none; }
+
+/* Chapters the site does not have are one row, with the sites that do. */
+.source-chapter-gap { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); height: 45px; border-block-end: 1px solid var(--line); color: var(--muted); font-size: var(--t-note); }
+.source-chapter-gap b { color: var(--dim); font: 400 var(--t-name)/1 var(--display); white-space: nowrap; }
+.source-chapter-sites { display: flex; gap: var(--s3); min-width: 0; overflow: hidden; white-space: nowrap; }
+.source-chapter-volume { display: flex; align-items: flex-end; gap: var(--s3); height: 45px; padding-block-end: var(--s2); border-block-end: 1px solid var(--line); color: var(--soft); font: 700 var(--t-plate)/1.35 var(--font); white-space: nowrap; }
+.source-chapter-volume bdi { overflow: hidden; text-overflow: ellipsis; }
+.source-chapter-volume small { color: var(--muted); font: 400 var(--t-note)/1.35 var(--font); }
+
+/* ---- A site in one line: its name, its chapters as strokes, and that in words ---- */
+.site-line { display: grid; grid-template-columns: 186px minmax(0, 1fr) 82px; align-items: center; gap: var(--s4); width: 100%; min-height: 47px; padding: var(--s1) 0; border: 0; border-block-end: 1px solid var(--line); background: none; color: var(--text); text-align: start; }
+button.site-line:hover:not(:disabled) { background: var(--wash); }
+button.site-line:disabled { opacity: 1; }
+.site-line b { overflow: hidden; font: 700 var(--t-strip)/1.3 var(--font); text-overflow: ellipsis; white-space: nowrap; }
+.site-line b small { margin-inline-start: var(--s2); color: var(--muted); font: 400 var(--t-note)/1.3 var(--font); }
+/* The site it is read on. */
+.site-line b i { display: inline-block; width: 5px; height: 12px; margin-inline-start: var(--s2); background: var(--red); transform: skewX(var(--lean)); }
+.site-line em { font: 600 var(--t-plate)/1.3 var(--font); text-align: end; white-space: nowrap; }
+.site-line em small { display: block; color: var(--muted); font: 400 var(--t-small)/1.3 var(--font); white-space: normal; }
+.site-line.is-silent :is(b, .ruler) { opacity: .4; }
+.site-line.is-alike { grid-template-columns: 186px minmax(0, 1fr) auto; }
+.site-line.is-alike > bdi { overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
+.site-line .bone { height: 14px; }
+.site-line.is-bone .bone:first-child { width: 60%; }
+.site-line.is-bone .bone:last-child { justify-self: end; width: 70%; }
+.site-work-silent { padding-block-start: var(--s3); color: var(--muted); font-size: var(--t-note); line-height: 1.45; }
+.site-work-other { margin-block-start: var(--s2); }
+/* The sites stay beside a long list where they fit. */
+@media (min-height: 760px) and (min-width: 941px) { .site-work-places { position: sticky; top: var(--s5); } }
+
+.site-work-alike { margin-block-start: var(--s7); }
+.site-work-alike h2 { padding-inline-start: var(--s4); margin-block-end: var(--s4); }
+.site-work > .section { margin-inline-end: var(--out); }
+
+/* ---- On its way: the same page without words ---- */
+.site-work-bones .site-work-name { width: 100%; height: 168px; }
+.site-work-name .bone { width: min(100%, 860px); height: 110px; border-radius: 0; transform: skewX(var(--lean)); }
+.site-work-told { display: grid; align-content: start; gap: var(--s2); padding-block-start: var(--s1); }
+.site-work-told .bone { width: min(100%, 560px); height: 14px; }
+.site-work-told .bone.is-short { width: min(60%, 320px); }
+.site-work-plates { display: flex; gap: var(--s3); align-items: center; height: 48px; }
+.site-work-plates .bone { width: 84px; height: 40px; transform: skewX(var(--lean)); }
+.site-work-plates .bone:first-child { width: 196px; height: 48px; }
+.site-work-plates .bone:last-child { width: 45px; }
+/* As high as the ruler with its numbers. */
+.site-work-ruler > .bone { height: clamp(150px, 23vh, 250px); margin-block-end: calc(var(--s2) + 22px); border-radius: 0; transform: skewX(var(--lean)); transform-origin: 0 100%; }
+.site-work-ruler > .bone.is-low { height: 40px; }
+.site-work-columns h2 .bone { width: 190px; height: 24px; }
+
+@media (max-width: 1240px) {
+  .is-wide .site-work-side { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  .site-work-columns { column-gap: var(--s6); }
+  .site-line { grid-template-columns: 124px minmax(0, 1fr) 82px; gap: var(--s3); }
+  /* The language stands under the name, and the red mark beside it. */
+  .site-line b { display: flex; flex-wrap: wrap; align-items: baseline; }
+  .site-line b bdi { overflow: hidden; max-width: calc(100% - var(--s4)); text-overflow: ellipsis; }
+  .site-line b small { flex: 1 0 100%; order: 1; margin: 0; }
+}
+/* A narrow window: one thing under the other. */
+@media (max-width: 940px) {
+  .site-work-head { display: block; }
+  .site-work-side { padding-block-start: var(--s2); }
+  .site-work-columns { grid-template-columns: minmax(0, 1fr); padding-inline-end: calc(var(--out) + var(--s4)); }
+  .site-line { grid-template-columns: 186px minmax(0, 1fr) 82px; }
+  .site-line b small { flex: none; order: 0; margin-inline-start: var(--s2); }
+}
+/* All plates in one row, also in the smallest window. */
+@media (max-width: 760px) {
+  .site-work-does { gap: var(--s2); }
+  .site-work-does .button { padding-inline: var(--s4); }
+  .site-work-does .reader-control { padding-inline: var(--s3); }
+}

@@ -96,7 +96,7 @@ export function OtherSites({ sourceId, url, title, names = NO_NAMES, chapter, no
           : nothingWords(silent, fit.length, alike.length > 0)}
       </p>
       {places.map(({ source, work, language, same, before }) => (
-        <button key={work.url} type="button" className="other-site" onClick={() => choose({ source, work })}>
+        <button key={work.url} type="button" className="other-site" data-testid="other-site" onClick={() => choose({ source, work })}>
           <strong><bdi>{shortName(source.name)}</bdi></strong>
           <span>{language === 'multi' ? LANGUAGE_NAME.multi : languageName(language)} &#183; {work.chapters.length} chapters{chapter !== null && !same ? `, without chapter ${chapter}` : ''}{before ? ', you read it there before' : ''}</span>
           <span aria-hidden="true">&#8594;</span>

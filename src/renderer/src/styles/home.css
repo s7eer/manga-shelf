@@ -102,7 +102,6 @@ html:has(.home) { scrollbar-gutter: stable; }
 .is-ltr .hero-leaf.is-far::after { scale: none; }
 /* The closed one: a novel, or a work that was not started yet. It turns towards the mouse like those on the shelf. */
 .lead .hero-cover { --book: calc(var(--lead-h) * .72); --shape: 1.5; position: absolute; z-index: 1; left: calc(79.4% - var(--book) / 2); top: calc(var(--lead-h) * .1); margin: 0; }
-.lead .hero-cover .book-label { display: none; }
 
 /* ---------- The wall: the other books, and what came out ---------- */
 .wall {

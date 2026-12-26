@@ -65,9 +65,11 @@
   --t-note: 13px;              /* help under something */
   --t-plate: 14px;             /* words on plates, names under covers */
   --t-body: 15px;              /* sentences */
-  --t-strip: 16px;             /* the name under a large leaning strip: one word of it fits its width */
+  --t-strip: 16px;             /* names in a row: a chapter, a site, and under a large leaning strip, where one word of it fits its width */
   --t-name: 17px;              /* a setting, a work in a list */
+  --t-volume: 19px;            /* the number over the volume that is chosen: two steps over the others, on the same line */
   --t-head: 24px;              /* a section */
+  --t-chapter: clamp(29px, 1.8vw, 42px);  /* the number of a chapter on its plate, and the volume it is in */
   --t-title: clamp(30px, 3.4vw, 52px);   /* a page */
   --t-hero: clamp(38px, 4.2vw, 90px);    /* the welcome on Home */
   --t-date: clamp(22px, 1.6vw, 40px);    /* the day Home is from, and larger where the name leaves room */

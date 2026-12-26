@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  isGoodAlike,
   MYANIMELIST_PROVIDER,
   allChaptersRead,
   anilistCacheFresh,
@@ -153,7 +154,7 @@ describe('AniList response parsing', () => {
         ...Array.from({ length: 20 }, (_, index) => recommended(10 + index, { countryOfOrigin: 'Korea', coverImage: { large: 'javascript:alert(1)' } }))] }
     })] } } })
     expect(parsed.more).toMatchObject({ country: 'KR', bannerUrl: 'https://s4.anilist.co/banner.jpg', color: '#e4a15d', strip: true })
-    expect(parsed.more?.alike).toHaveLength(8)
+    expect(parsed.more?.alike).toHaveLength(12)
     expect(parsed.more?.alike[0]).toEqual({ id: 1, title: 'Work 1', country: 'JP', coverUrl: 'https://s4.anilist.co/1.jpg' })
     expect(parsed.more?.alike[1]).toEqual({ id: 10, title: 'Work 10', country: null, coverUrl: null })
     // It is kept on a series and read back the same; an answer that was not asked for it has none.
@@ -193,6 +194,17 @@ describe('AniList title matching', () => {
     for (const title of ['Tokyo Ghoul:re', 'TokyoGhoulRe', '東京喰種:re', 'Tokyo Kushu:re']) {
       expect(scoreAniListCandidate(entry, { title })).toBeGreaterThanOrEqual(80)
     }
+  })
+
+  it('of what its readers also liked it leaves out what is explicit, and knows which works are good and known', () => {
+    const node = (id: number, more: Record<string, unknown>) => ({ mediaRecommendation: { id, type: 'MANGA', format: 'MANGA', isAdult: false, averageScore: 84, popularity: 60_000, genres: ['Action'], title: { romaji: `Work ${id}` }, ...more } })
+    const [{ more }] = parseAniListSearchBody({ data: { Page: { media: [mediaNode({ countryOfOrigin: 'JP', recommendations: { nodes: [
+      node(1, {}), node(2, { isAdult: true }), node(3, { genres: ['Hentai'] }), node(4, { genres: ['Ecchi'], popularity: 20_000 }), node(5, { genres: ['Ecchi'], popularity: 90_000 }),
+      node(6, { averageScore: 57 }), node(7, { popularity: 451 }), node(8, { averageScore: null, popularity: null })
+    ] } })] } } })
+    expect(more?.alike.map(({ id }) => id)).toEqual([1, 5, 6, 7, 8])
+    expect(more?.alike[0]).toMatchObject({ score: 84, readers: 60_000 })
+    expect(more?.alike.filter(isGoodAlike).map(({ id }) => id)).toEqual([1, 5])
   })
 
   it('never treats a look-alike as certain', () => {
@@ -349,6 +361,14 @@ describe('AniList service: cache, covers and progress sync', () => {
     const again = await service.lookup({ ...query, hasCustomCovers: true })
     expect(again.ok && again.value.match?.id).toBe(30013)
     expect(count.requests).toBe(before)
+  })
+
+  it('of a work somebody only looks at nothing is kept here', async () => {
+    const directory = tempDir()
+    const service = new AniListService({ directory, client: client(fakeFetch()), debounceMs: 999_999 })
+    const found = await service.lookup({ title: 'Tokyo Ghoul:re', chapterNumbers: [1, 2], keep: false })
+    expect(found.ok && found.value.match).toMatchObject({ id: 30013, cover: null })
+    expect(existsSync(join(directory, 'anilist-cache.json'))).toBe(false)
   })
 
   it('asks once, ten in a request, where works come from that were looked up before', async () => {

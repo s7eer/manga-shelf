@@ -8,6 +8,8 @@ import { clamp } from '../home/day-page'
 export interface RulerChapter {
   /** What it is called in a few letters: "289", "10.5", "0A". */
   name: string
+  /** What it is called in full, where "chapter" and that is not right: "Extra: Rain", "Volume 3". */
+  label?: string
   /** It is here. What is not is only an outline. */
   here: boolean
   /** It was read. Where no chapter says so, all before the place count as read. */
@@ -17,8 +19,8 @@ export interface RulerChapter {
 }
 /** The chapter somebody is in, by its index, and how much of it is read: 1 = all of it. */
 export interface RulerPlace { index: number; inside?: number }
-/** A volume and the indexes of its first and its last chapter. */
-export interface RulerVolume { name: string; from: number; to: number }
+/** A volume and the indexes of its first and its last chapter. `isPart`: a few chapters that are in no book, called by the first of them. */
+export interface RulerVolume { name: string; from: number; to: number; isPart?: boolean }
 
 /* ---------- out of numbers ---------- */
 
@@ -76,8 +78,8 @@ export interface Strokes {
   count: number
   /** Nothing is here. */
   gone: Piece[]
-  /** Only a part of these chapters is here. */
-  holes: Piece[]
+  /** Only a part of these chapters is here: how much of it, in quarters. */
+  holes: (Piece & { share: number })[]
   /** All of them are here. */
   here: Piece[]
   /** Not read yet. */
@@ -113,6 +115,15 @@ function pieces<T>(count: number, of: (stroke: number) => T | null): (Piece & { 
   return all
 }
 const plain = (list: Piece[]): Piece[] => list.map(({ from, to }) => ({ from, to }))
+const inQuarters = (share: number): number => clamp(0.25, Math.round(share * 4) / 4, 0.75)
+
+/** The red line stands before this stroke. In a chapter that has several of them only those count that were read whole. */
+function strokeAt({ index, inside = 1 }: RulerPlace, count: number, total: number): number {
+  const part = clamp(0, inside, 1)
+  if (total > count) return Math.round(clamp(0, index + part, total) * count / total)
+  const { from, to } = strokesIn(index, count, total)
+  return from + Math.floor(part * (to - from))
+}
 
 export function strokesOf(chapters: readonly RulerChapter[], count: number, place: RulerPlace | null): Strokes {
   const total = chapters.length
@@ -128,7 +139,7 @@ export function strokesOf(chapters: readonly RulerChapter[], count: number, plac
     return turns === 1 && left === Number(list[0].here) && right === Number(list.at(-1)!.here) ? Math.round(own) : own
   }
   const drawn = shares.map((_, stroke) => share(stroke))
-  const stands = place && Math.round(clamp(0, place.index + clamp(0, place.inside ?? 1, 1), total) * count / total)
+  const stands = place && strokeAt(place, count, total)
   const marked = chapters.some(({ read }) => read !== undefined)
   const isAhead = (stroke: number): boolean => {
     if (!drawn[stroke]) return false
@@ -141,7 +152,7 @@ export function strokesOf(chapters: readonly RulerChapter[], count: number, plac
   return {
     count,
     gone: plain(pieces(count, (stroke) => (drawn[stroke] === 0 ? true : null))),
-    holes: plain(pieces(count, (stroke) => (drawn[stroke] > 0 && drawn[stroke] < 1 ? true : null))),
+    holes: pieces(count, (stroke) => (drawn[stroke] > 0 && drawn[stroke] < 1 ? inQuarters(drawn[stroke]) : null)).map(({ from, to, value }) => ({ from, to, share: value })),
     here: plain(pieces(count, (stroke) => (drawn[stroke] === 1 ? true : null))),
     ahead: plain(pieces(count, (stroke) => (isAhead(stroke) ? true : null))),
     waits: plain(pieces(count, (stroke) => (drawn[stroke] && inside(stroke).every(({ here, waits }) => !here || waits) ? true : null))),
@@ -183,9 +194,14 @@ const BESIDE = 8
 export function marksOf(chapters: readonly RulerChapter[], wide: number, place: RulerPlace | null, { volumes, end }: { volumes?: readonly RulerVolume[]; end?: string } = {}): Mark[] {
   const total = chapters.length
   if (!total) return []
-  const marks: Mark[] = [], at = (index: number): number => index / total * wide, last = chapters[total - 1].name
+  // An extra or a notice has no number: it is not what a work ends with.
+  const isNumbered = ({ name }: RulerChapter): boolean => /^\d/.test(name), numbered = chapters.findLast(isNumbered)
+  const marks: Mark[] = [], at = (index: number): number => index / total * wide, last = (numbered ?? chapters[total - 1]).name
+  /** It stands beside the place already. */
+  let isLastSaid = false
   const boxOf = ({ at: x, text, side }: Mark): [number, number] => { const long = text.length * LETTER; return side === 'from' ? [x, x + long] : [x - long, x] }
   const put = (mark: Mark): boolean => {
+    if (!mark.isPlace && ((isLastSaid && mark.text === last) || (!numbered && !volumes?.length))) return false
     const [from, to] = boxOf(mark)
     if (from < -1 || to > wide + 1 || marks.some((other) => { const [left, right] = boxOf(other); return from < right + APART && to > left - APART })) return false
     marks.push(mark)
@@ -193,24 +209,29 @@ export function marksOf(chapters: readonly RulerChapter[], wide: number, place: 
   }
   if (place && !volumes?.length) {
     const x = at(place.index + clamp(0, place.inside ?? 1, 1)), near = (total - place.index - 1) / total < 0.06 && !end
-    const words = `You are at ${chapters[place.index].name}`, text = near && last !== chapters[place.index].name ? `${words} of ${last}` : words
+    const own = chapters[place.index], words = isNumbered(own) ? `You are at ${own.name}` : 'You are here', withLast = near && numbered && isNumbered(own), text = withLast && last !== own.name ? `${words} of ${last}` : words
     const before: Mark = { at: x - BESIDE, text, side: 'to', isPlace: true }, behind: Mark = { at: x + BESIDE, text, side: 'from', isPlace: true }
     // On the side of the chapter, or on the other one where there is no room.
     const [one, other] = (place.inside ?? 1) < 0.5 ? [behind, before] : [before, behind]
-    if (!put(one)) put(other)
+    isLastSaid = (put(one) || put(other)) && !!withLast
   }
-  const first: Mark = { at: 0, text: volumes?.length ? (/^\d/.test(volumes[0].name) ? `Volume ${volumes[0].name}` : volumes[0].name) : chapters[0].name, side: 'from' }
+  const first: Mark = { at: volumes?.length ? at(volumes[0].from) : 0, text: volumes?.length ? (/^\d/.test(volumes[0].name) ? `${volumes[0].isPart ? 'Chapter' : 'Volume'} ${volumes[0].name}` : volumes[0].name) : chapters[0].name, side: 'from' }
   put(first)
-  if (total > 1) put({ at: wide, text: end ?? last, side: 'to' })
+  const every = volumes?.length ? [1, 2, 5, 10, 20, 50, 100].find((step) => wide / volumes.length * step >= ROOMY) ?? 200 : 1
+  // By their numbers: some may be missing here.
+  const named = (volumes ?? []).filter(({ name, isPart }, i) => i && (isPart ? i : Number(name) || i + 1) % every === 0)
+  // Where each file is a volume the last one says already where it ends.
+  if (total > 1 && (end || named.at(-1)?.name !== last)) put({ at: wide, text: end ?? last, side: 'to' })
   if (volumes?.length) {
-    const every = [1, 2, 5, 10, 20, 50, 100].find((step) => wide / volumes.length * step >= ROOMY) ?? 200
-    volumes.forEach(({ name, from }, i) => { if (i && (i + 1) % every === 0) put({ at: at(from), text: name, side: 'from' }) })
+    for (const { name, from } of named) put({ at: at(from), text: name, side: 'from' })
   } else {
     const runs = pieces(total, (index) => (chapters[index].here ? (chapters[index].waits ? 'waits' : 'here') : null))
     // The longest stretches first, of what can be opened now: where they begin and end says the most.
     for (const { from, to } of runs.sort((a, b) => Number(a.value === 'waits') - Number(b.value === 'waits') || b.to - b.from - a.to + a.from).slice(0, 12)) {
-      if (from) put({ at: at(from), text: chapters[from].name, side: 'from' })
-      if (to < total && to - from > 1) put({ at: at(to), text: chapters[to - 1].name, side: 'to' })
+      const begins = { at: at(from), text: chapters[from].name }
+      if (from && !put({ ...begins, side: 'from' }) && !chapters[from].waits) put({ ...begins, side: 'to' })
+      // Where what can be opened begins, that is the number to know.
+      if (to < total && to - from > 1 && !(chapters[from].waits && chapters[to].here)) put({ at: at(to), text: chapters[to - 1].name, side: 'to' })
     }
   }
   return marks.sort((a, b) => a.at - b.at)

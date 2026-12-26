@@ -4,7 +4,7 @@
 // failure that still lets the manga be added. The manga folder is only read.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { launchApp, ROOT, shot, openSettings } from './harness.mjs'
+import { launchApp, ROOT, shot, openSettings, openSeriesSettings } from './harness.mjs'
 import { BOOKS, needed } from './books.mjs'
 
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
@@ -76,7 +76,7 @@ await page.keyboard.press('Escape')
 
 // ---------- 3) Series settings → Find online…: candidates, edit split, cancel, apply.
 await page.click('.series-card')
-await page.click('button:has-text("Series settings")')
+await openSeriesSettings(page)
 await page.click('[data-testid=find-online-series]')
 await page.waitForSelector('#online-dialog [data-testid=candidate]', { timeout: 15000 }).catch(() => {})
 ok(await page.locator('#online-dialog [data-testid=candidate]').count() === 5, `5 candidates shown (${await page.locator('#online-dialog [data-testid=candidate]').count()})`)

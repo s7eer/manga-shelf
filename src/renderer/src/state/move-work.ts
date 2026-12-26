@@ -7,6 +7,7 @@ import { useCallback, useRef } from 'react'
 import { apart } from '../../../shared/apart'
 import { presentError } from '../../../shared/errors'
 import { opensThere, planMove, targetOf, type MovePlan, type WorkMove } from '../../../shared/move-work'
+import { nextUp } from '../../../shared/next-up'
 import type { SourceDownloadJobState, SourceId } from '../../../shared/sources'
 import type { Library, Series } from '../../../shared/types'
 import { siteChapters } from '../../../shared/web-series'
@@ -31,6 +32,8 @@ export interface SiteMove {
   siteName: string
   /** A chapter that did not open in the reader, and the page that was wanted: reading goes on there. */
   open?: { chapterKey: string; page: number }
+  /** Reading goes on from the page of the work: the reader opens over it, at that chapter or at the one that comes next there. */
+  over?: boolean
   /** The question was closed: nobody waits for it any more. */
   isLeft?(): boolean
 }
@@ -100,11 +103,11 @@ const savedOf = async (workUrl: string): Promise<string[]> => (await window.mang
 /** Reads or follows a work on another site from now on. Fails without having changed anything the person would miss. */
 export function useMoveToSite(): (request: SiteMove) => Promise<void> {
   const { library, moveWork, seriesById } = useLibrary()
-  const { rewrite, replace } = useNav()
+  const { rewrite, replace, navigate } = useNav()
   const latest = useRef(library)
   latest.current = library
 
-  return useCallback(async ({ move, siteName, open, isLeft }) => {
+  return useCallback(async ({ move, siteName, open, over, isLeft }) => {
     const { from, to } = move
     const site = window.mangaShelf
     // A reader keeps its place when it is left, and that place is of the pages here.
@@ -140,7 +143,12 @@ export function useMoveToSite(): (request: SiteMove) => Promise<void> {
     const routes = { from, to: there, ...(plan?.twin ? { twin: plan.twin.id, id: plan.old.id } : {}) }
     rewrite((route) => routeAfterMove(route, routes, urls) as Route)
     const opens = plan && open && opensThere(plan, open, pages)
-    if (open) replace(opens ? readRoute(plan!.series, opens.chapter.key, opens.page, null) : { name: 'source-manga', ...there })
+    if (open && !over) replace(opens ? readRoute(plan!.series, opens.chapter.key, opens.page, null) : { name: 'source-manga', ...there })
+    else if (opens) navigate(readRoute(plan!.series, opens.chapter.key, opens.page, null))
+    else if (plan && over && !open) {
+      const next = nextUp(plan.series, placeThere(latest.current, plan), new Set(latest.current.read[plan.old.id]))
+      if (next && next.step !== 'done') navigate(readRoute(plan.series, next.chapter.key, next.page, next.variant))
+    }
     if (wanted.length) void site.downloadSourceChapters(downloadRequests({ ...to, title: jobs[0].seriesTitle }, wanted, joins)).catch((error) => console.error('The downloads could not go along', error))
     void remindAt(from, to.url).catch((error) => console.error('The reminder could not go along', error))
 
@@ -164,6 +172,12 @@ export function useMoveToSite(): (request: SiteMove) => Promise<void> {
     showNotice(plan ? `“${title}” is read on ${apart(siteName)} from now on.` : `“${title}” is followed on ${apart(siteName)} from now on.`, [
       { label: 'Undo', run: () => void undo().catch((error) => showNotice(presentError(error).message)) }
     ])
-  }, [moveWork, seriesById, rewrite, replace])
+  }, [moveWork, seriesById, rewrite, replace, navigate])
+}
+
+/** The place of a work as it will be there. */
+const placeThere = (library: Library, plan: MovePlan): Library['progress'][string] | undefined => {
+  const place = library.progress[plan.old.id], target = place && targetOf(plan, place)
+  return target ? { ...place, chapterKey: target.key, ...target.at(undefined) } : place
 }
 

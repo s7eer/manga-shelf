@@ -12,13 +12,12 @@
 [data-light] :not(.mark, .book-spine, .page-scrubber-tick, .source-state) { box-shadow: none !important; }
 /* What floats over a page without a border keeps an edge. */
 [data-light] :is(.reader-bottom, .reader-tools, .translate-note, .novel-find, .slider-card, .all-pages) { outline: 1px solid var(--edge); }
-[data-light] :is(.following-fallback, .source-cover-name) { text-shadow: none; }
+[data-light] .following-fallback { text-shadow: none; }
 
 /* A cover under the mouse gets a line around it, and stays flat. */
-[data-light] :is(.work:hover .work-cover, .book:hover .book-body) { transform: none; }
-[data-light] :is(.work:hover .work-cover, .book:hover .book-cover) { outline: 2px solid var(--muted); }
-[data-light] :is(.book:hover + .book, .book:has(+ .book:hover)) { translate: none; }
-[data-light] :is(.book-glare, .book:hover .book-pages, .book:hover .book-spine) { visibility: hidden; }
+[data-light] :is(.work:hover .work-cover, .hero-cover:hover .book-body, .volume:hover .volume-cover) { transform: none; }
+[data-light] :is(.work:hover .work-cover, .hero-cover:hover .book-cover, .volume:hover:not(:focus-visible) .volume-cover) { outline: 2px solid var(--muted); }
+[data-light] :is(.book-glare, .hero-cover:hover .book-pages, .hero-cover:hover .book-spine) { visibility: hidden; }
 /* The open book on Home lies still. */
 [data-light] .hero-leaf.is-turning { transform: rotateY(8deg) !important; }
 [data-light] .is-ltr .hero-leaf.is-turning { transform: rotateY(-8deg) !important; }
@@ -31,7 +30,7 @@
 [data-light] .came:hover img { transform: none; }
 
 /* What is loading keeps its shape without a shine running over it. */
-[data-light] :is(.bone, .skeleton-block, .skeleton-line) { animation: none; background: var(--raised); }
+[data-light] .bone { animation: none; background: var(--raised); }
 [data-light] :is(.enhance-chip, .dl-status, .translate-button)::before,
 [data-light] .translate-button::after { animation: none; }
 [data-light] .dl-bar.is-indeterminate > span { animation: none; width: 100%; opacity: .45; }
