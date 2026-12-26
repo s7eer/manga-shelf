@@ -142,7 +142,7 @@ button.site-line:disabled { opacity: 1; }
 .site-line b { overflow: hidden; font: 700 var(--t-strip)/1.3 var(--font); text-overflow: ellipsis; white-space: nowrap; }
 .site-line b small { margin-inline-start: var(--s2); color: var(--muted); font: 400 var(--t-note)/1.3 var(--font); }
 /* The site it is read on. */
-.site-line b i { display: inline-block; width: 5px; height: 12px; margin-inline-start: var(--s2); background: var(--red); transform: skewX(var(--lean)); }
+.site-line b i { display: inline-block; width: 5px; height: 12px; margin-inline-start: var(--s2); background: var(--accent); transform: skewX(var(--lean)); }
 .site-line em { font: 600 var(--t-plate)/1.3 var(--font); text-align: end; white-space: nowrap; }
 .site-line em small { display: block; color: var(--muted); font: 400 var(--t-small)/1.3 var(--font); white-space: normal; }
 .site-line.is-silent :is(b, .ruler) { opacity: .4; }

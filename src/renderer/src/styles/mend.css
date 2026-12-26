@@ -1,19 +1,19 @@
 /* Mending a bubble: the red stroke beside it, and writing into it by hand (translate/MendMarks.tsx, translate/WriteBubble.tsx). */
-.mend-mark { position: absolute; display: block; width: clamp(3px, .5%, 5px); min-height: 14px; margin-inline-start: clamp(3px, 1%, 9px); border-radius: var(--r-press); background: var(--red); pointer-events: none; transform: skewX(var(--lean)); }
+.mend-mark { position: absolute; display: block; width: clamp(3px, .5%, 5px); min-height: 14px; margin-inline-start: clamp(3px, 1%, 9px); border-radius: var(--r-press); background: var(--accent); pointer-events: none; transform: skewX(var(--lean)); }
 .mend-mark[data-state="waits"] { opacity: .55; }
 .mend-mark[data-state="works"] { animation: mend-works 1.3s ease-in-out infinite alternate; }
 @keyframes mend-works { from { transform: skewX(var(--lean)) scaleY(.3); } to { transform: skewX(var(--lean)) scaleY(1); } }
 
 .write-bubble { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: none; }
-.write-bubble::backdrop { background: var(--shadow); opacity: .82; }
+.write-bubble::backdrop { background: var(--backdrop); opacity: .82; }
 .write-piece, .write-words { position: absolute; overflow: hidden; border-radius: var(--r-press); }
 .write-piece { box-shadow: 0 8px 22px var(--shade); }
 .write-piece canvas { display: block; width: 100%; height: 100%; }
-.write-words textarea { position: absolute; padding: 0; overflow: hidden; resize: none; background: none; border: 0; outline: 0; color: var(--on-light); caret-color: var(--red); text-align: center; white-space: pre; }
+.write-words textarea { position: absolute; padding: 0; overflow: hidden; resize: none; background: none; border: 0; outline: 0; color: var(--ink); caret-color: var(--accent); text-align: center; white-space: pre; }
 .write-words[data-tone="light"] textarea { color: var(--white); }
 /* Over a drawing the letters have a rim, as on the page. */
 .write-words[data-rim="true"] textarea { paint-order: stroke fill; -webkit-text-stroke-color: var(--white); }
-.write-words[data-rim="true"][data-tone="light"] textarea { -webkit-text-stroke-color: var(--on-light); }
+.write-words[data-rim="true"][data-tone="light"] textarea { -webkit-text-stroke-color: var(--ink); }
 
 @media (prefers-reduced-motion: reduce) { .mend-mark[data-state="works"] { animation: none; } }
 [data-light] .mend-mark[data-state="works"] { animation: none; }

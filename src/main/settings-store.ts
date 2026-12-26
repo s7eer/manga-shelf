@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, renameSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { normalizeDownloadFolders, wasRemoved, workKey, type DownloadFolder } from '../shared/download-folders'
+import { readLook, type LookChoice } from '../shared/look/choice'
 import type { AppSettings, WindowSettings } from '../shared/types'
 import { isTranslator } from '../shared/translate'
 import { readTranslatePrefs } from '../shared/translate-prefs'
@@ -72,6 +73,7 @@ function normalizeSettings(raw: unknown): AppSettings {
   }
   if (value.enhanceWhileReading === true) settings.enhanceWhileReading = true
   if (value.lightMode === 'on' || value.lightMode === 'off') settings.lightMode = value.lightMode
+  if (isObject(value.look)) settings.look = readLook(value.look)
   if (value.animeStops === false) settings.animeStops = false
   if (integer(value.keepAhead) && value.keepAhead >= 0 && value.keepAhead <= 50) settings.keepAhead = value.keepAhead
   if (isTranslator(value.translator)) settings.translator = value.translator
@@ -119,7 +121,7 @@ const fields: Record<keyof AppSettings, true> = {
   gpuAcceleration: true, window: true, autoImportFolder: true, autoImportKnown: true, downloadFolders: true,
   webDownloadFolder: true, webDownloadDrive: true, downloadMappings: true, upscaleOutputFolder: true,
   weeklyBackupFolder: true, upscaleModel: true, autoLookupOnline: true, autoUpdate: true, enhanceWhileReading: true,
-  translator: true, translate: true, upscaleFor: true, lightMode: true, animeStops: true, keepAhead: true,
+  translator: true, translate: true, upscaleFor: true, lightMode: true, look: true, animeStops: true, keepAhead: true,
   anilistClientId: true, anilistUserName: true, anilistUserId: true
 }
 
@@ -289,6 +291,11 @@ export class SettingsStore {
   /** Absent = the app decides by the PC. */
   setLightMode(lightMode: AppSettings['lightMode']): AppSettings {
     return this.save({ ...this.settings, lightMode })
+  }
+
+  /** The design of the app and its colour. */
+  setLook(look: LookChoice): AppSettings {
+    return this.save({ ...this.settings, look })
   }
 
   /** A mark where the anime of a work stopped; on is stored by leaving the field out. */

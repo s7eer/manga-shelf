@@ -51,7 +51,7 @@ const RULES: { rule: string; broken(declaration: Declaration): boolean }[] = [
   // Hairlines (1-2px) and the size of a whole area (60px and up) are not steps of the scale.
   { rule: 'space is one of the --s steps', broken: ({ name, value }) => isSpace(name) && pixels(value).some((px) => px > 2 && px < 60) },
   { rule: 'movement uses --quick, --move or --settle', broken: ({ name, value }) => /^(transition|animation)(-duration)?$/.test(name) && !value.includes('infinite') && /(?<![\w.])\d*\.?\d*[1-9]\d*m?s\b/.test(value) },
-  { rule: 'pointing at something does not turn it red', broken: ({ selector, value }) => /:(hover|focus)/.test(selector) && !/remove|cancel|unfollow|danger|variant/.test(selector) && /var\(--(red|rose|maroon)\)/.test(value) }
+  { rule: 'pointing at something does not give it the colour of a place, or of a fault', broken: ({ selector, value }) => /:(hover|focus)/.test(selector) && !/remove|cancel|unfollow|danger|variant/.test(selector) && /var\(--(red|rose|maroon|accent[\w-]*)\)/.test(value) }
 ]
 
 const sheets = readdirSync(STYLES).filter((file) => file.endsWith('.css') && file !== 'system.css')

@@ -3,10 +3,10 @@
 
 /* ---------- Paper ----------
    The telling is quiet, what people say is brighter: the page has two voices of its own. */
-.novel-reader { --novel-paper: var(--black); --novel-tell: var(--muted); --novel-say: var(--text); --novel-rule: var(--edge); background: var(--novel-paper); }
-.novel-reader[data-paper="dark"] { --novel-paper: var(--surface); --novel-tell: var(--soft); --novel-rule: var(--shelf-edge); }
-.novel-reader[data-paper="sepia"] { --novel-paper: var(--sepia); --novel-tell: var(--sepia-ink); --novel-say: var(--ink); --novel-rule: var(--page-line); }
-.novel-reader[data-paper="light"] { --novel-paper: var(--paper-light); --novel-tell: var(--shelf-edge); --novel-say: var(--ink); --novel-rule: var(--page-line); }
+.novel-viewport { --novel-paper: var(--black); --novel-tell: var(--muted); --novel-say: var(--text); --novel-rule: var(--edge); background: var(--novel-paper); }
+[data-paper="dark"] > .novel-viewport { --novel-paper: var(--slate); --novel-tell: var(--slate-ink); --novel-rule: var(--edge-strong); }
+[data-paper="sepia"] > .novel-viewport { --novel-paper: var(--sepia); --novel-tell: var(--sepia-ink); --novel-say: var(--ink); --novel-rule: var(--page-line); }
+[data-paper="light"] > .novel-viewport { --novel-paper: var(--paper-light); --novel-tell: var(--paper-ink); --novel-say: var(--ink); --novel-rule: var(--page-line); }
 
 /* ---------- The text ---------- */
 /* The reader keeps the place itself when the page above it changes (useColumn.ts); the browser must not do it a second time. */
@@ -70,8 +70,8 @@
 .novel-chapter .novel-trouble .micro { font: 400 var(--t-note)/1.4 var(--font); color: var(--muted); }
 
 /* ---------- Lit letters ---------- */
-::highlight(novel-found) { background-color: var(--dim); color: var(--on-red); }
-::highlight(novel-here) { background-color: var(--red); color: var(--on-red); }
+::highlight(novel-found) { background-color: var(--dim); color: var(--white); }
+::highlight(novel-here) { background-color: var(--accent-plate); color: var(--on-accent); }
 ::highlight(novel-spoken) { background-color: var(--wash-strong); color: var(--text); }
 .novel-reader:is([data-paper="sepia"], [data-paper="light"]) ::highlight(novel-spoken) { background-color: var(--page-line); color: var(--ink); }
 /* While it is read aloud, every sentence can be pressed. */
@@ -88,10 +88,10 @@
 .novel-value { display: grid; place-items: center; flex: 1; color: var(--text); font: 600 var(--t-note)/1.2 var(--font); }
 /* Each paper is chosen by looking at it. */
 .reader-option .seg button.novel-paper { border: 1px solid var(--edge); }
-.reader-option .seg button.novel-paper[data-paper="black"]:not(:disabled) { background: var(--black); color: var(--soft); }
-.reader-option .seg button.novel-paper[data-paper="dark"]:not(:disabled) { background: var(--surface); color: var(--soft); }
+.reader-option .seg button.novel-paper[data-paper="black"]:not(:disabled) { background: var(--black); color: var(--slate-ink); }
+.reader-option .seg button.novel-paper[data-paper="dark"]:not(:disabled) { background: var(--slate); color: var(--slate-ink); }
 .reader-option .seg button.novel-paper[data-paper="sepia"]:not(:disabled) { background: var(--sepia); color: var(--sepia-ink); }
-.reader-option .seg button.novel-paper[data-paper="light"]:not(:disabled) { background: var(--paper-light); color: var(--shelf-edge); }
+.reader-option .seg button.novel-paper[data-paper="light"]:not(:disabled) { background: var(--paper-light); color: var(--paper-ink); }
 .reader-option .seg button.novel-paper[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
 .reader-option .seg button.novel-paper:hover { border-color: var(--muted); }
 
@@ -100,7 +100,7 @@
 
 /* ---------- Contents, from the side ---------- */
 .novel-drawer { position: fixed; inset: 0 auto 0 0; width: min(440px, 100vw); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; background: var(--panel); border: 0; color: var(--text); }
-.novel-drawer::backdrop { background: var(--shade); }
+.novel-drawer::backdrop { background: var(--backdrop); }
 .novel-drawer-inner { display: flex; flex-direction: column; height: 100%; padding: var(--s5) var(--s4) 0; }
 .novel-drawer .dialog-head h2 { min-width: 0; font: 700 var(--t-name)/1.35 var(--font); overflow-wrap: anywhere; }
 .novel-drawer .field { flex: none; }
@@ -114,7 +114,7 @@
 .novel-drawer .chapter-row.is-read .chapter-label { color: var(--muted); }
 .novel-drawer .chapter-row.is-active { background: var(--text); }
 .novel-drawer .chapter-row.is-active :is(.chapter-button, .chapter-label) { color: var(--on-light); }
-.novel-drawer .chapter-row.is-active .chapter-pages { color: var(--shelf-edge); }
+.novel-drawer .chapter-row.is-active .chapter-pages { color: var(--on-light); }
 .novel-sections .chapter-label { min-width: 0; overflow-wrap: anywhere; }
 .novel-section > summary { display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s2) var(--s2); border-radius: var(--r-press); color: var(--text); font: 600 var(--t-name)/1.35 var(--font); cursor: pointer; }
 .novel-section > summary::before { content: ''; flex: none; width: 7px; height: 7px; margin-inline: var(--s1); border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform var(--quick); }

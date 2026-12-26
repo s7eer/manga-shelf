@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, systemPreferences } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,6 +44,7 @@ import { SITE_LIST_ADDRESS, SiteListKeeper } from './site-list'
 import { SiteNetwork } from './site-network'
 import { SourceDownloadManager } from './source-downloads'
 import { registerLightMode } from './light-mode'
+import { Look } from './look'
 import { registerWebPictures } from './web-pictures-ipc'
 import type { KeepAhead } from './keep-ahead'
 import { registerKeepAhead } from './keep-ahead-ipc'
@@ -219,6 +220,7 @@ let stopTranslation: (() => void) | undefined
 let defaultUpscaleRoot = ''
 let rendererReady = false
 let mainWindow: BrowserWindow | null = null
+const look = new Look(app, nativeTheme, systemPreferences, clipboard, { get: () => settings.get().look, set: (choice) => { settings.setLook(choice) } }, () => (mainWindow ? [mainWindow] : []))
 let updateRuntime: UpdateRuntime | undefined
 let restartOnQuit = false
 let quitSettingsSaved = true
@@ -689,7 +691,7 @@ function createWindow(): void {
     minWidth: least.width,
     minHeight: least.height,
     show: false,
-    backgroundColor: '#08090b',
+    backgroundColor: look.ground(),
     title: 'Manga Shelf',
     autoHideMenuBar: true,
     webPreferences: {
@@ -1847,6 +1849,7 @@ if (!hasInstanceLock) {
         console.error('Could not clean up old storage files', error)
       }
       registerLightMode(app, ipcMain, { get: () => settings.get().lightMode ?? 'auto', smooth: () => settings.get().gpuAcceleration, set: (choice) => { settings.setLightMode(choice === 'auto' ? undefined : choice) } })
+      look.register(ipcMain)
       store = new LibraryStore(userData, { appVersion: app.getVersion() })
       thumbnails = new ThumbnailStore(join(userData, 'thumbnails'))
       covers = new CoverStore(join(userData, 'covers'))
@@ -2141,7 +2144,7 @@ if (!hasInstanceLock) {
           downloadWatch?.stop()
           return () => { autoImporter.start(settings.get().autoImportFolder ?? null); restartDownloadWatcher() }
         },
-        settled: () => updateRuntime?.updates.setAutomatic(settings.get().autoUpdate)
+        settled: () => { updateRuntime?.updates.setAutomatic(settings.get().autoUpdate); look.changed() }
       })
       // The renderer loads the library (and registers its roots) through library:load,
       // so a temporarily locked library.json shows the retry screen instead of blocking startup.

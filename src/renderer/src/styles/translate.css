@@ -12,7 +12,7 @@
   inset: auto 9px 6px;
   height: 3px;
   border-radius: var(--r-press);
-  background: var(--red);
+  background: var(--accent);
   animation: translate-pulse 1.1s ease-in-out infinite alternate;
 }
 @keyframes translate-pulse { from { opacity: .35; } to { opacity: 1; } }
@@ -35,7 +35,7 @@
 .translate-note strong { color: var(--text); font-size: var(--t-body); }
 .translate-actions { display: flex; gap: var(--s2); }
 .translate-progress { display: block; height: 5px; border-radius: var(--r-press); background: var(--wash-strong); overflow: hidden; }
-.translate-progress > span { display: block; height: 100%; border-radius: var(--r-press); background: var(--red); transition: width var(--move) var(--ease); }
+.translate-progress > span { display: block; height: 100%; border-radius: var(--r-press); background: var(--accent); transition: width var(--move) var(--ease); }
 .translate-steps { display: grid; gap: var(--s3); margin: 0; padding-inline-start: var(--s5); font-size: var(--t-plate); line-height: 1.5; }
 .translate-steps a { color: var(--text); text-decoration: underline; }
 .translator-picker { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }

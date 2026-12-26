@@ -6,6 +6,7 @@
 import { chosenIn } from '../../shared/chosen'
 import { normalizeDownloadFolders, REMOVED_WORK, workKey } from '../../shared/download-folders'
 import { DEFAULT_TRANSLATE_PREFS } from '../../shared/translate-prefs'
+import { joinLooks } from '../../shared/look/choice'
 import type { AppSettings } from '../../shared/types'
 
 export interface JoinSettingsOptions {
@@ -41,6 +42,7 @@ export function joinSettings(chosen: AppSettings, theirs: AppSettings, { ids, he
   next.gpuAcceleration = own.gpuAcceleration || theirs.gpuAcceleration
   next.autoLookupOnline = own.autoLookupOnline && theirs.autoLookupOnline
   next.autoUpdate = own.autoUpdate && theirs.autoUpdate
+  if (own.look && theirs.look) next.look = joinLooks(own.look, theirs.look)
   if (own.translate && theirs.translate) next.translate = { ...theirs.translate, ...chosenIn(own.translate, DEFAULT_TRANSLATE_PREFS) }
 
   // Without its folder each of these would only fail. The app asks for one when it is needed, or has one of its own.

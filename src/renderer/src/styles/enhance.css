@@ -25,7 +25,7 @@
   white-space: nowrap;
   pointer-events: none;
 }
-.enhance-chip[data-state="enhanced"] { color: var(--text); border-color: var(--rose); }
+.enhance-chip[data-state="enhanced"] { color: var(--text); border-color: var(--accent-edge); }
 .enhance-chip[data-state="enhancing"]::before {
   content: '';
   display: inline-block;
@@ -33,7 +33,7 @@
   height: 6px;
   margin-inline-end: var(--s2);
   border-radius: 50%;
-  background: var(--rose);
+  background: var(--accent);
   vertical-align: 1px;
   animation: enhance-pulse 1s ease-in-out infinite alternate;
 }

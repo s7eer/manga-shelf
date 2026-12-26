@@ -22,6 +22,7 @@ import type { ResumeInfo } from './resume'
 import { Ticks } from './Ticks'
 import type { HomeSize } from './useHomeSize'
 import { useOpenBook } from './useOpenBook'
+import { useWorkColour } from './work-colour'
 
 /** A long chapter gets a stroke for every few pages. */
 const MOST_TICKS = 90
@@ -59,6 +60,7 @@ export function Lead({ resume, now, size }: { resume: ResumeInfo; now: number; s
   const section = useRef<HTMLElement>(null)
   const coverUrl = useVolumeCover(series, volume, section)
   const art = useArt(series, coverUrl)
+  useWorkColour(art?.url ?? null)
   const book = useOpenBook(resume)
   const coming = useNextChapter(series, now)
   /** Arabic names are measured, and that needs their letters. */

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SourceId, SourceMangaSummary } from '../../../shared/sources'
 
-export type SettingsSection = 'translation' | 'reading' | 'library' | 'upscaling' | 'accounts' | 'updates' | 'about'
+export type SettingsSection = 'translation' | 'look' | 'reading' | 'library' | 'upscaling' | 'accounts' | 'updates' | 'about'
 
 /** What a list says of a work: with it the page of the work stands before its site has answered. */
 export type ListedWork = Pick<SourceMangaSummary, 'title' | 'thumbnail' | 'kind'>

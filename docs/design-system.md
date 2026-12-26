@@ -8,14 +8,21 @@ parts in `src/renderer/src/styles/parts.css`.
 a colour, a text size, a corner, a step of space or a length of movement. If a screen really needs
 something new, add it to `system.css` with a name that says what it is for, then use the name.
 
+## The mark
+
+Chapters as leaning strips: read ones, the line where the reader is, in the colour of the place, and what comes after it. In the app it is `components/AppMark.tsx`, in the colours of the
+app and without a plate. The icon of Windows is drawn from `build/icon.svg` (with a dark plate for light task bars), and from `build/icon-small.svg` for 24 pixels
+and less, where fewer and broader strips stay clear. After a change run `node scripts/make-icon.mjs`; `tests/app-mark.test.ts` keeps app and icon the same.
+
 ## Rules
 
 - **Only plates lean.** What can be pressed or chosen leans by `--lean`. Text, covers and pages stay
   straight. Tight groups (switchers, menus) keep straight plates: leaning ones would cut into each other.
-- **Red is your place.** Where reading stopped, what is on, what went wrong. Never decoration, never
-  the colour of a link, never what something turns into when it is pointed at (unless it removes something).
-- **White is the next step.** One white button on a screen: what most people came to do.
-- **Covers carry the colour.** The app itself stays black, grey and white.
+- **One colour is your place** (`--accent`, red in Ink). Where reading stopped, what is on, the line in the mark of the app. Never decoration, never
+  the colour of a link, never what something turns into when it is pointed at.
+- **Red is what went wrong** (`--red`), in every design and beside every chosen colour, and what removes something.
+- **White is the next step.** One white button on a screen: what most people came to do. On a light ground it is black.
+- **Covers carry the colour.** The app itself is its ground, its words and one colour.
 - **Say what it does.** Buttons are verbs. An error says what happened and gives the way out.
 - **Say no more than that.** No sentence that explains how something works, repeats its title, or reassures: "your files are only read" stands once, in Settings, Library.
   Where a fact comes from is said once, in Settings, About. What is only good to know goes into the tooltip, or nowhere.
@@ -29,7 +36,7 @@ something new, add it to `system.css` with a name that says what it is for, then
 
 | For | Names |
 | --- | --- |
-| Colour | by purpose: `--bg`, `--surface`, `--raised`, `--edge`, `--line`; words `--text`, `--soft`, `--muted`, `--dim`; `--red`, `--leaf` (new, ready), `--gold` (waiting for you, and the flag of the anime) |
+| Colour | by purpose: `--bg`, `--surface`, `--raised`, `--edge`, `--line`; words `--text`, `--soft`, `--muted`, `--dim`; `--accent` (your place), `--red` (what went wrong), `--leaf` (new, ready), `--gold` (waiting for you, and the flag of the anime) |
 | Type | `--t-small` 12, `--t-note` 13, `--t-plate` 14, `--t-body` 15, `--t-name` 17, `--t-head` 24, and the ones that follow the window: `--t-title` (a page), `--t-hero` (the work on Home), `--t-cover` (printed on a cover) |
 | Weight | 400, 500, 600, 700 |
 | Space | `--s1` to `--s7`: 4, 8, 12, 16, 24, 32, 48. Hairlines of 1 or 2px, and whole areas of 60px and up, are written out |
@@ -63,6 +70,41 @@ something new, add it to `system.css` with a name that says what it is for, then
 
 A work card is `components/WorkCard.tsx`; do not draw another one. A cover from a site is `components/SitePicture.tsx`,
 which asks for a fitting size and stops loading when it leaves the page.
+
+## Designs
+
+A design is a ground and one colour: a line in `DESIGNS` (`shared/look/designs.ts`), and a ground of its own in `GROUNDS` if none of those fits. `paletteOf` (`palette.ts`) works out
+every value from the two. The values of Ink stand in `system.css`; `state/look.ts` lays a stylesheet with those of the design that is on over them, at once and without a reload.
+`tests/look.test.ts` measures every design with about 150 colours, from yellow to black.
+
+| Name | For | Stands out by |
+|---|---|---|
+| `--accent` | a mark or a line | 3 : 1 from `--bg`, `--surface` and `--raised` |
+| `--accent-plate` with `--on-accent` | words on the colour | 4.5 : 1 |
+| `--accent-soft` | the colour as words | 4.5 : 1, on `--accent-deep` too |
+| `--accent-edge`, `--accent-deep` | a border, and a tinted ground | |
+
+- **What was chosen** is `settings.look` (`shared/look/choice.ts`) and comes along in a backup. The colour is the design's own, one of eight, the person's, the accent colour of Windows, or the
+  main colour of the picture on Home (`home/work-colour.ts`). A design is put on with its own colour, as its small picture shows it. "Same as Windows" has one design for light and one for dark.
+- **No flash.** `main/look.ts` gives the window its ground before the page is there, and until `data-look` is set the page is transparent. `tests/e2e/look.mjs` looks at every picture the window draws.
+- **What is read lies on black.** `.reader-viewport` has the values of Ink in every design, with the chosen colour as it can be read there (`paletteAround`). Bars, panels and dialogs follow the design. The papers of a novel are its own.
+- **Over a picture** nothing follows the design: `--over` under words, `--white` for them, `--fold` for the shade of a page.
+- **A light ground** sets `data-ground="light"`. `styles/look.css` has what needs more than other values there: a hairline around pictures, since a white cover has no edge on white, and what steps back gets pale instead of dark.
+- A contrast theme of Windows comes before every design: none is put on then.
+
+### A design of one's own
+
+"Make it mine" copies the design that is on. Settings show its parts only then. What is kept is what somebody chose (`shared/look/own-design.ts`), never what follows from it: every part but the ground is "Auto" until it is touched, and
+`worked-out.ts` works it out from the others. A copy nobody has touched is the design it came from, value by value.
+
+- **Everything can be read.** Between a very dark and a clearly light ground there is no place for quiet words, red and green at once, so a ground in between goes to the nearer side, and all else is moved on it until it stands out
+  by 4.5 : 1 or 3 : 1. The choice is kept as it was; the field shows what came of it, and one line says so. `tests/look-own.test.ts` goes through all parts with extreme colours.
+- **Two colours** (`--flow`) stand still behind the page and lean as everything does. `--bg` is the middle of them. What hides something in the colour of the page has to take the flow itself (`styles/look.css`, `data-flow`); on Home the
+  piece that runs into a picture is left out.
+- **Numbers in pictures** get one more layer (`--number-veil`) where the ground is not nearly black or white, or one colour (`data-numbers`).
+- **What cannot be changed:** red for a fault, the lean, the letters, where things stand, pages and covers.
+- **As text** a design is one line of names and colours (`lineOf`, `fromLine`). The main process reads it off the clipboard and hands on a design or nothing. One word it does not know, and the line is none.
+- Twelve at most. They lie in `settings.look.mine`; out of a backup come those that are not here (`joinLooks`).
 
 ## Contrast themes of Windows
 
@@ -109,7 +151,7 @@ colour and crowds of tiny figures. A place set by eye always comes first: add on
 
 **Light in a number** (`home/number-light.ts`). One looks through it into the picture, so it is as dark as the picture is just there. The darkest half
 of a digit decides how much of the work's own colour is laid over it, and all of what lies under the number how much brighter it gets. A number over a
-bright picture keeps the light it had.
+bright picture keeps the light it had. On a light ground it is turned around (`sink`, `burn`): a number gets as much shade as it needs to stand out by 3 : 1.
 
 **Sizes and days** are pure functions in `home/day-page.ts`, tested in `tests/home-page.test.ts`, faces, frames and light in `tests/home-pictures.test.ts`;
 the page itself in `tests/e2e/home-page.mjs`, and what its first design did not think of in `home-care.mjs`.
@@ -179,7 +221,7 @@ the library: whoever uses them says in plain words and numbers what is there. `n
 | A row | `LeanStrip.tsx` | `tall` is the first row of a page, `low` a row of the wall, `few` what is opened under one. Its height follows from the window alone, so nothing moves when a picture comes. Pointed at, a strip opens as far as its picture goes, over its neighbours but never over the red line. |
 | How rows are filled | `strip-rows.ts` | `rowPlan` gives the widths of one row. A first row that has no room for its strips goes on past the edge of the window instead of making them thin. `wallRows` puts groups, such as days, into rows: the first work of a group is the best known one and stands nearly twice as wide, works few know fill the last row, and the rest of them wait behind one plate. |
 | The picture in a strip | `strip-picture.ts`, `look-once.ts` | A picture is looked at once, as on Home (`home/faces.ts`, `home/looks.ts`), and what was seen is kept. It fills the strip and goes on behind the number, set so that as much as possible of its faces shows. Key art is taken where a strip is large, a cover everywhere else. Only rows near the screen ask for pictures. |
-| A number cut out | `CutNumber.tsx`, `cut-number.ts` | One looks through it into the picture. Its light is worked out from what lies under it, so its darkest corner stands out from the black by at least 3 : 1. It is grey without a picture, and for what was there before. |
+| A number cut out | `CutNumber.tsx`, `cut-number.ts` | One looks through it into the picture. Its light is worked out from what lies under it, so its darkest corner stands out from the black by at least 3 : 1, and its lightest one from a light page. It is grey without a picture, and for what was there before. |
 | The red line | `RedLine.tsx` | "You were here". Upright between strips or books, or `across` a list. Its words stand on a page once; the second line stands alone. |
 | The ruler | `ChapterRuler.tsx`, `chapter-ruler.ts`, `stroke-words.ts` | Bright is what was read, dim what lies ahead, an outline what is missing. A stroke is one chapter, or a few where a work has many (below). Half a stroke means that some of its chapters are missing, in a `line` a slimmer one: a single one never vanishes. When another site turns out to have more chapters, the picture glides to its new place. `large` holds the key art of the work, `bar` belongs over its volumes, `line` is one site among others. |
 

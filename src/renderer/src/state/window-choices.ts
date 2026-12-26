@@ -9,7 +9,7 @@ import { readNovelPrefs } from '../novel/prefs'
 /** For a backup. A name with a dot at its end stands for all that begin with it. */
 export const KEPT_CHOICES: readonly string[] = ['manga-shelf.novel', 'manga-shelf:library', 'manga-shelf:sites-choice', 'manga-shelf.web-work.', 'manga-shelf:volume-checks', 'manga-shelf:translate-anyway']
 /** Looked at or loaded again by itself. */
-export const PASSING_NOTES: readonly string[] = ['manga-shelf:key-art', 'manga-shelf:site-art', 'manga-shelf:pictures', 'manga-shelf:cover-shapes', 'manga-shelf:sites-visit', 'manga-shelf:site-stories', 'manga-shelf.work-pages', 'manga-shelf:work-places', 'manga-shelf:work-facts', 'manga-shelf.gone-pages', 'manga-shelf:lookups-waiting']
+export const PASSING_NOTES: readonly string[] = ['manga-shelf:key-art', 'manga-shelf:site-art', 'manga-shelf:pictures', 'manga-shelf:cover-shapes', 'manga-shelf:sites-visit', 'manga-shelf:site-stories', 'manga-shelf.work-pages', 'manga-shelf:work-places', 'manga-shelf:work-facts', 'manga-shelf.gone-pages', 'manga-shelf:lookups-waiting', 'manga-shelf:work-colour']
 
 /** Several things under one name, and how they are before anybody chose: of these only what was chosen here stays. Without a usual one all of it does. */
 const TOGETHER: Record<string, object> = {

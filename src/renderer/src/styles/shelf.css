@@ -89,7 +89,7 @@
   transform-origin: 0 50%;
   transform: rotateY(90deg);
   background: var(--raised) 100% 0 / 4000% 100%;
-  box-shadow: inset 0 0 0 100vmax var(--shade);
+  box-shadow: inset 0 0 0 100vmax var(--fold);
 }
 .book-glare {
   position: absolute;

@@ -28,7 +28,7 @@ html:has(.home) { scrollbar-gutter: stable; }
 .ticks { --thick: 5px; display: flex; align-items: end; gap: calc(var(--thick) * .6); height: 22px; }
 .ticks i { flex: none; width: var(--thick); height: 12px; background: var(--dim); opacity: .7; transform: skewX(var(--lean)); }
 .ticks .is-read { background: var(--text); opacity: 1; }
-.ticks .is-here { height: 22px; background: var(--red); opacity: 1; }
+.ticks .is-here { height: 22px; background: var(--accent); opacity: 1; }
 /* The same in one piece: every stroke in grey, over them as many white ones as lie behind, then the red one. */
 .strokes { --all: calc(var(--n, 1) * 1.6 - .6); position: relative; display: block; height: 16px; }
 .strokes[style]::before {
@@ -40,7 +40,7 @@ html:has(.home) { scrollbar-gutter: stable; }
     repeating-linear-gradient(90deg, color-mix(in srgb, var(--dim) 70%, var(--bg)) 0 calc(100% / var(--all)), transparent 0 calc(160% / var(--all)));
   transform: skewX(var(--lean));
 }
-.strokes[style]::after { content: ''; position: absolute; inset: 0 auto 0 calc(var(--at) * 160% / var(--all)); width: calc(100% / var(--all)); background: var(--red); transform: skewX(var(--lean)); }
+.strokes[style]::after { content: ''; position: absolute; inset: 0 auto 0 calc(var(--at) * 160% / var(--all)); width: calc(100% / var(--all)); background: var(--accent); transform: skewX(var(--lean)); }
 .fresh { display: inline-block; width: 4px; height: 12px; margin-inline-end: var(--s2); background: var(--leaf); transform: skewX(var(--lean)); vertical-align: -1px; }
 
 /* ---------- The work being read ---------- */
@@ -80,8 +80,8 @@ html:has(.home) { scrollbar-gutter: stable; }
 .hero-leaf { background: var(--paper-warm); }
 .hero-leaf img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; transform: scale(1.06); }
 /* The fold: each page sinks into shadow towards the middle. The one below also lies in the shadow of the leaf over it. */
-.hero-leaf::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, var(--shade), color-mix(in srgb, var(--shade) 34%, transparent) 7%, transparent 18%); }
-.hero-leaf.is-below::after { background: linear-gradient(90deg, var(--shade), color-mix(in srgb, var(--shade) 34%, transparent) 50%, transparent 82%); }
+.hero-leaf::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, var(--fold), color-mix(in srgb, var(--fold) 34%, transparent) 7%, transparent 18%); }
+.hero-leaf.is-below::after { background: linear-gradient(90deg, var(--fold), color-mix(in srgb, var(--fold) 34%, transparent) 50%, transparent 82%); }
 /* Read right to left, the page before is on the right and the one read last on the left. */
 .is-near { left: 0; transform-origin: 0 50%; }
 .is-far { right: 0; transform-origin: 100% 50%; }
@@ -148,7 +148,7 @@ html:has(.home) { scrollbar-gutter: stable; }
 }
 .is-flipped .pic { border-radius: var(--r-press) 0 0 var(--r-press); --mid: calc((var(--w) - var(--e) - var(--slant) / 2) / 2); }
 /* Nothing of the picture lies under the black while it rests there: its edge would shine through as a hairline. */
-.pic-art { position: absolute; inset: 0; background: linear-gradient(160deg, var(--deep-ash), var(--raised) 70%); clip-path: polygon(calc(var(--e) + var(--slant)) 0, 100% 0, 100% 100%, var(--e) 100%); }
+.pic-art { position: absolute; inset: 0; background: linear-gradient(160deg, var(--blank), var(--raised) 70%); clip-path: polygon(calc(var(--e) + var(--slant)) 0, 100% 0, 100% 100%, var(--e) 100%); }
 .is-flipped .pic-art { clip-path: polygon(0 0, calc(100% - var(--e)) 0, calc(100% - var(--e) - var(--slant)) 100%, 0 100%); }
 .has-no-number .pic-art { clip-path: none; }
 .pic img { position: absolute; left: var(--x); top: var(--y); width: var(--bw); height: var(--bh); max-width: none; user-select: none; }
@@ -161,10 +161,16 @@ html:has(.home) { scrollbar-gutter: stable; }
      number needs over its piece of the picture (home/number-light.ts). */
   --lift: linear-gradient(var(--raise) 0 0);
   --light: linear-gradient(color-mix(in srgb, var(--white) var(--dodge), var(--black)) 0 0);
-  background: var(--light), var(--lift), var(--art) var(--x) var(--y) / var(--bw) var(--bh) no-repeat;
-  background-blend-mode: color-dodge, screen, normal;
+  background: linear-gradient(var(--number-veil) 0 0), var(--light), var(--lift), var(--art) var(--x) var(--y) / var(--bw) var(--bh) no-repeat;
+  background-blend-mode: screen, color-dodge, screen, normal;
   background-clip: text;
   color: var(--clear);
+}
+/* On a light ground it has to be darker than the picture, by the same rule turned around. */
+[data-ground="light"] .is-there .pic-no {
+  --lift: linear-gradient(var(--sink) 0 0);
+  --light: linear-gradient(color-mix(in srgb, var(--black) var(--burn), var(--white)) 0 0);
+  background-blend-mode: multiply, color-burn, multiply, normal;
 }
 .is-flipped .pic-no { inset-inline-end: calc(var(--f) * -.031); text-align: end; text-indent: 0; }
 

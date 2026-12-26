@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 100 100">
+  <!-- The same for 24 pixels and less: fewer and broader strips. -->
+  <g transform="translate(15.9 0) skewX(-9.6)">
+    <rect y="8.5" width="84" height="83" rx="3" fill="#0b0c0f"/>
+    <g fill="#fff">
+      <rect x="3.5" y="13" width="25" height="74" rx="1"/>
+      <rect x="32" y="13" width="25" height="74" rx="1"/>
+    </g>
+    <rect x="74" y="13" width="7" height="74" rx="1" fill="#5f6775"/>
+    <rect x="60.5" width="11" height="100" rx="1" fill="#ee4248"/>
+  </g>
+</svg>

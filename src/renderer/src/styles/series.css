@@ -97,10 +97,10 @@ html:has(.series-page) { scrollbar-gutter: stable; }
 .is-plates .chapter-check { font-weight: 400; }
 .is-plates .chapter-new { padding: 0; border: 0; background: none; color: var(--leaf); font: inherit; font-weight: 600; }
 .is-plates .chapter-row.is-active::before { background: var(--edge); }
-.is-plates .chapter-row.is-active:hover::before { background: var(--shelf-edge); }
+.is-plates .chapter-row.is-active:hover::before { background: var(--edge-strong); }
 .is-plates .chapter-row.is-active .chapter-pages { color: var(--text); font-weight: 600; }
 /* The red line, as on the shelf: here reading goes on. */
-.is-plates .chapter-row.is-active::after { content: ''; position: absolute; z-index: 1; inset: -9px auto -9px -10px; width: 7px; background: var(--red); transform: skewX(var(--lean)); }
+.is-plates .chapter-row.is-active::after { content: ''; position: absolute; z-index: 1; inset: -9px auto -9px -10px; width: 7px; background: var(--accent); transform: skewX(var(--lean)); }
 .is-plates .chapter-button:focus-visible { outline: none; }
 .is-plates .chapter-row:has(> .chapter-button:focus-visible)::before { outline: 2px solid var(--text); outline-offset: 2px; }
 /* The name of a chapter further on is covered until one points at it: it can tell too much. */
@@ -111,7 +111,7 @@ html:has(.series-page) { scrollbar-gutter: stable; }
 /* Other editions of a chapter stand at the foot of its plate, and what else can be done with it at the head. */
 .chapter-editions { position: absolute; right: var(--s4); bottom: calc(var(--s2) + 2px); display: flex; gap: var(--s1); }
 .is-plates .chapter-variant { min-height: 24px; margin: 0; padding: 2px var(--s2); border: 0; border-radius: var(--r-press); background: var(--raised); color: var(--text); font: 600 var(--t-small)/1.35 var(--font); }
-.is-plates .chapter-variant:hover, .is-active .chapter-variant { background: var(--shelf-edge); color: var(--text); }
+.is-plates .chapter-variant:hover, .is-active .chapter-variant { background: var(--edge-strong); color: var(--text); }
 .is-plates .chapter-more { position: absolute; top: 2px; right: 0; display: grid; place-items: center; width: 32px; height: 28px; padding: 0; border: 0; border-radius: var(--r-press); background: none; color: var(--muted); opacity: 0; transition: opacity var(--quick), color var(--quick); }
 .is-plates .chapter-row:is(:hover, :focus-within) .chapter-more, .is-plates .chapter-more[aria-expanded="true"] { opacity: 1; }
 .is-plates .chapter-more:is(:hover, [aria-expanded="true"]) { color: var(--text); }

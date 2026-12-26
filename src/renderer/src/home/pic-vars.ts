@@ -6,7 +6,7 @@
 import { APART, DIGIT, inkOf, type Size } from './day-page'
 import type { Side } from './framing'
 import type { Look } from './looks'
-import { lightFor, type Light } from './number-light'
+import { lightFor, type Light, type NumberLight } from './number-light'
 
 type Vars = Record<string, string | number>
 /** What is known of a picture (key-art.ts). */
@@ -16,10 +16,12 @@ export const artVars = (art: Picture | null): Vars => (art
   ? { '--art': `url("${art.url}")`, '--ar': art.ratio, '--fx': (art.x / 100).toFixed(3), '--fy': (art.y / 100).toFixed(3) }
   : { '--ar': 4.75, '--fx': 0.5, '--fy': 0.5 })
 
+/** How the styles are told of the light in a number. */
+export const layersOf = ({ raise, dodge, sink, burn }: NumberLight): Record<string, string> => ({ '--raise': raise, '--dodge': `${dodge}%`, '--sink': sink, '--burn': `${burn}%` })
+
 /** The light a number needs over its own piece of the picture. Without it one looks through the number into nothing. */
 export function lightVars(art: (Picture & Light) | null, no: string | null, { wide, high, size }: Pick<Size, 'wide' | 'high' | 'size'>, side: Side): Vars {
   if (!art || !no) return {}
   const digits = { count: no.length, wide: size * inkOf(no), high: size * DIGIT }
-  const { raise, dodge } = lightFor(art, art.ratio, side, wide, high, digits.wide + APART, digits)
-  return { '--raise': raise, '--dodge': `${dodge}%` }
+  return layersOf(lightFor(art, art.ratio, side, wide, high, digits.wide + APART, digits))
 }

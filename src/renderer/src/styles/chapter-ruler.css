@@ -31,7 +31,7 @@
 /* What one points at: a thin stroke is white and stands out of the bar. A wide one shows its picture as if it was read, and has an edge in its gaps. */
 .ruler-pointed { position: absolute; z-index: 1; inset-block: calc(var(--s1) * -1); background: var(--text); outline: 2px solid var(--bg); transform: skewX(var(--lean)); transform-origin: 0 calc(100% - var(--s1)); pointer-events: none; }
 .ruler-pointed.is-lit { inset-block: 0; background: none; outline: 2px solid var(--text); outline-offset: -1px; transform-origin: 0 100%; }
-.ruler-place { position: absolute; z-index: 2; top: -14px; bottom: -10px; width: 9px; background: var(--red); transform: skewX(var(--lean)); transform-origin: 0 calc(100% - 10px); pointer-events: none; }
+.ruler-place { position: absolute; z-index: 2; top: -14px; bottom: -10px; width: 9px; background: var(--accent); transform: skewX(var(--lean)); transform-origin: 0 calc(100% - 10px); pointer-events: none; }
 .is-bar .ruler-place { top: -6px; bottom: -4px; width: 7px; transform-origin: 0 calc(100% - 4px); }
 .is-line .ruler-place { top: -6px; bottom: -2px; width: 5px; transform-origin: 0 100%; }
 /* Another site has more chapters: the outlines of what is missing come over the picture while it goes to its new place. */
@@ -52,4 +52,4 @@
 :is(.is-large, .is-bar) .ruler-marks { margin-block-start: var(--s2); }
 .ruler-marks span { position: absolute; white-space: nowrap; }
 .ruler-marks .is-to { translate: -100%; }
-.ruler-marks .is-place { color: var(--red-soft); font-weight: 600; }
+.ruler-marks .is-place { color: var(--accent-soft); font-weight: 600; }

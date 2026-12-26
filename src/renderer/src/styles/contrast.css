@@ -29,6 +29,9 @@
   .flag, .flag-sign, .ruler-says em { forced-color-adjust: none; }
   .flag-line::after { forced-color-adjust: none; background: CanvasText; }
   .thin i { forced-color-adjust: none; }
+  .app-mark .is-read { fill: CanvasText; }
+  .app-mark .is-ahead { fill: GrayText; }
+  .app-mark .is-place { fill: Highlight; }
 
   /* A covered name: its letters would be painted over what covers them. */
   .is-covered:not(:hover, :focus-within) .chapter-name { forced-color-adjust: none; }

@@ -13,7 +13,7 @@
   justify-self: center;
   min-height: 15px;
   font: 500 var(--t-small)/1.35 var(--font);
-  color: var(--red);
+  color: var(--accent-soft);
   opacity: 0;
   transition: opacity var(--quick) linear;
   white-space: nowrap;
@@ -52,7 +52,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--red);
+  background: var(--accent);
   border: 2px solid var(--bg);
   box-shadow: 0 0 0 1px var(--edge);
   margin-top: calc(var(--s1) * -1);
@@ -66,7 +66,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--red);
+  background: var(--accent);
   border: 2px solid var(--bg);
   box-shadow: 0 0 0 1px var(--edge);
 }
@@ -86,7 +86,7 @@
   width: 2px;
   height: 8px;
   border-radius: var(--r-press);
-  background: var(--red);
+  background: var(--accent);
   box-shadow: 0 0 0 1px var(--bg);
 }
 

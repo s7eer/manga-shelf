@@ -46,8 +46,8 @@
 .tome-cover { aspect-ratio: auto; transform-origin: 100% 50%; transition: transform var(--settle) var(--ease); }
 .is-ltr .tome-cover { transform-origin: 0 50%; }
 /* The page lies in the shadow of its cover, and the cover turns away from the light. */
-.tome-page::after, .tome-cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(270deg, var(--shade) 34%, color-mix(in srgb, var(--shade) 30%, transparent) 58%, transparent 86%); }
-.tome-cover::after { background: linear-gradient(270deg, transparent, var(--shade)); opacity: 0; transition: opacity var(--settle) var(--ease); }
+.tome-page::after, .tome-cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(270deg, var(--fold) 34%, color-mix(in srgb, var(--fold) 30%, transparent) 58%, transparent 86%); }
+.tome-cover::after { background: linear-gradient(270deg, transparent, var(--fold)); opacity: 0; transition: opacity var(--settle) var(--ease); }
 .is-ltr :is(.tome-page, .tome-cover)::after { scale: -1 1; }
 .tome-book > .mark { position: absolute; z-index: 1; inset: var(--s2) auto auto var(--s2); max-width: calc(100% - 16px); background: var(--bg); transition: opacity var(--quick); }
 .tome-book > .card-site { inset: var(--s2) var(--s2) auto auto; display: grid; padding: var(--s1); }

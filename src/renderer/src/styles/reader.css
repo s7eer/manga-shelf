@@ -1,6 +1,6 @@
 /* The reader covers the window: the page takes all of it and the controls float over its edges.
    Shared by library chapters and site chapters. */
-.reader { position: fixed; inset: 0; z-index: 16; background: var(--black); overflow: hidden; }
+.reader { position: fixed; inset: 0; z-index: 16; background: var(--around) var(--around-flow); overflow: hidden; }
 .reader-viewport { position: absolute; inset: 0; }
 .reader .reader-stage { border-radius: 0; box-shadow: none; }
 .reader .reader-stage .page-button, .reader .vertical-pages .vpage { border: 0; border-radius: 0; }
@@ -83,7 +83,7 @@ button.reader-box:hover { background: var(--edge); }
 }
 .dock-button:hover:not(:disabled) { background: var(--wash-strong); color: var(--text); }
 .dock-button[aria-pressed="true"], .dock-button[aria-expanded="true"] { background: var(--text); color: var(--on-light); }
-.dock-button.enhance-toggle[aria-pressed="true"] { background: none; color: var(--red-soft); }
+.dock-button.enhance-toggle[aria-pressed="true"] { background: none; color: var(--accent-soft); }
 .dock-button.enhance-toggle[aria-pressed="true"]:hover { background: var(--wash-strong); }
 .dock-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .reader-center { position: relative; display: flex; align-items: center; gap: var(--s4); padding-inline: var(--s3); }
@@ -115,9 +115,9 @@ button.reader-box:hover { background: var(--edge); }
 .reader-option .seg button[aria-pressed="true"] { background: var(--text); color: var(--on-light); }
 .reader-switch { display: flex; align-items: center; justify-content: space-between; padding: 0; background: none; border: 0; color: var(--text); font: 600 var(--t-plate)/1.35 var(--font); }
 .reader-switch > span { position: relative; width: 46px; height: 26px; border-radius: var(--r-round); background: var(--edge); transition: background var(--quick); }
-.reader-switch > span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--on-red); transition: left var(--quick); }
-.reader-switch[aria-checked="true"] > span { background: var(--red); }
-.reader-switch[aria-checked="true"] > span::after { left: 23px; }
+.reader-switch > span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--knob); transition: left var(--quick); }
+.reader-switch[aria-checked="true"] > span { background: var(--accent); }
+.reader-switch[aria-checked="true"] > span::after { left: 23px; background: var(--on-accent); }
 .reader-pairs { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); font: 600 var(--t-plate)/1.35 var(--font); }
 .reader-pairs p { margin: 0; }
 .reader-more { display: grid; gap: var(--s2); padding-block-start: var(--s4); border-block-start: 1px solid var(--wash-strong); }
@@ -174,7 +174,7 @@ button.reader-box:hover { background: var(--edge); }
 .panel-chapter small { color: var(--muted); font-size: var(--t-note); }
 .panel-chapter:hover { background: var(--wash-strong); color: var(--text); }
 .panel-chapter:focus-visible { outline-offset: -2px; }
-.panel-chapter[aria-current] { border-inline-start-color: var(--red); color: var(--text); font-weight: 700; }
+.panel-chapter[aria-current] { border-inline-start-color: var(--accent); color: var(--text); font-weight: 700; }
 
 /* ---------- Trouble ---------- */
 .reader .reader-warning { position: absolute; z-index: 3; top: 76px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 40px)); margin: 0; }

@@ -25,7 +25,7 @@
 /* ---- Mark: a word on or beside a work ---- */
 .mark { display: inline-block; max-width: 100%; overflow: hidden; padding: var(--s1) var(--s2); border-radius: var(--r-press); background: var(--raised); color: var(--soft); font: 600 var(--t-small)/1.2 var(--font); text-overflow: ellipsis; white-space: nowrap; }
 .mark.is-new { background: none; box-shadow: inset 0 0 0 1px var(--leaf); color: var(--leaf); }
-.mark.is-here { background: var(--red); color: var(--on-red); }
+.mark.is-here { background: var(--accent-plate); color: var(--on-accent); }
 .marks { display: flex; flex-wrap: wrap; gap: var(--s1); }
 
 /* ---- Section ---- */
@@ -38,7 +38,7 @@
 .work { position: relative; display: flex; flex-direction: column; gap: var(--s2); min-width: 0; padding: 0; background: none; border: 0; border-radius: var(--r-press); color: var(--text); text-align: start; perspective: 900px; }
 .work-cover { position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--r-press); background: var(--raised); box-shadow: 0 10px 22px var(--shade); transition: transform var(--move) var(--ease), box-shadow var(--move) var(--ease); }
 .work-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.work-blank { display: grid; place-items: center; height: 100%; background: linear-gradient(160deg, var(--deep-ash), var(--raised) 70%); color: var(--muted); font: 400 var(--t-title)/1 var(--display); }
+.work-blank { display: grid; place-items: center; height: 100%; background: linear-gradient(160deg, var(--blank), var(--raised) 70%); color: var(--muted); font: 400 var(--t-title)/1 var(--display); }
 /* No picture will come: the name is printed on it, in lines and letters that home/day-page.ts works out for a cover of any size. */
 .work-cover:has(> .is-printed) { container-type: inline-size; }
 .work-blank.is-printed { place-content: center; color: var(--text); font-size: calc(var(--printed) * 100cqw); line-height: 1.2; letter-spacing: -.012em; text-align: center; white-space: nowrap; }
@@ -52,7 +52,7 @@
 .work.is-first .work-cover { flex: 1; aspect-ratio: auto; border-radius: var(--r-hold); }
 .work.is-first .work-cover img { position: absolute; inset: 0; }
 .work.is-first .work-cover::after { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, var(--black)); }
-.work.is-first .work-name { position: absolute; z-index: 1; inset: auto var(--s4) var(--s4); font: 400 var(--t-head)/1.2 var(--display); }
+.work.is-first .work-name { color: var(--white); position: absolute; z-index: 1; inset: auto var(--s4) var(--s4); font: 400 var(--t-head)/1.2 var(--display); }
 
 /* ---- Row: a work in a line ---- */
 .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--s2); }

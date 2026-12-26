@@ -3,6 +3,7 @@ import { memo, useMemo } from 'react'
 import { widthOf } from '../home/day-page'
 import '../home/letters'
 import { cssVars } from '../components/common'
+import { layersOf } from '../home/pic-vars'
 import { LINE, lightOver } from './cut-number'
 import { usePicture } from './look-once'
 import { pictureBehind, type Box } from './strip-picture'
@@ -23,8 +24,8 @@ export const CutNumber = memo(function CutNumber({ text, size, src, box }: Props
   const vars = useMemo(() => {
     if (!facts || !src) return null
     const part = { left: 0, top: 0, wide: widthOf(text) * size, high: size * LINE }
-    const picture = wide ? { left, top, wide, high } : pictureBehind(facts, part.wide, part.high), { raise, dodge } = lightOver(facts, picture, part)
-    return { '--art': `url("${src}")`, '--px': `${picture.left}px`, '--py': `${picture.top}px`, '--bw': `${picture.wide}px`, '--bh': `${picture.high}px`, '--raise': raise, '--dodge': `${dodge}%` }
+    const picture = wide ? { left, top, wide, high } : pictureBehind(facts, part.wide, part.high)
+    return { '--art': `url("${src}")`, '--px': `${picture.left}px`, '--py': `${picture.top}px`, '--bw': `${picture.wide}px`, '--bh': `${picture.high}px`, ...layersOf(lightOver(facts, picture, part)) }
   }, [facts, src, text, size, left, top, wide, high])
   return <span className={`cut-number${vars ? ' is-open' : ''}`} style={cssVars({ '--f': `${size.toFixed(1)}px`, ...vars })}>{text}</span>
 })

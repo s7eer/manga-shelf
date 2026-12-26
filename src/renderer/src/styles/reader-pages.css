@@ -3,7 +3,7 @@
 
 /* ---------- The way back ---------- */
 /* Red is your place: the point stands for it. */
-.way-back > i, .place-left > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+.way-back > i, .place-left > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .reader-box.way-back { display: flex; align-items: center; gap: var(--s2); flex: 0 1 auto; min-width: 0; padding-inline: var(--s4); color: var(--soft); font: 600 var(--t-plate)/1 var(--font); white-space: nowrap; }
 .reader-box.way-back:hover { color: var(--text); }
 /* In a narrow window the names of what is open give way first. */
@@ -48,8 +48,8 @@
 .all-pages-cell:hover { color: var(--text); }
 .all-pages-cell:hover > :first-child { outline: 2px solid var(--muted); }
 /* Red is your place. */
-.all-pages-cell[aria-current] > :first-child { outline: 2px solid var(--red); }
-.all-pages-cell[aria-current] > .all-pages-label { background: var(--red); color: var(--on-red); }
+.all-pages-cell[aria-current] > :first-child { outline: 2px solid var(--accent); }
+.all-pages-cell[aria-current] > .all-pages-label { background: var(--accent-plate); color: var(--on-accent); }
 .all-pages-cell > .ribbon { top: -3px; right: 8px; }
 @media (max-width: 900px) {
   .counter-button { padding-inline: var(--s1); }

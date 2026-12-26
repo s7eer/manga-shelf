@@ -1,0 +1,104 @@
+/* What a light ground needs beyond other colours (shared/look/palette.ts), and at the end the part "Look" of the settings. */
+
+/* ---------- Pictures on white ---------- */
+/* Without this a white cover has no edge. */
+[data-ground="light"] :is(.tome-cover, .book-cover, .work-cover, .closed-book-cover, .lean-art, .row-cover, .pic-art, .came .pic, .following-cover, .volume-cover)::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 1px solid var(--wash-strong);
+  border-radius: inherit;
+  pointer-events: none;
+}
+[data-ground="light"] :is(.site-work-cover img, .work-whole .cover-art) { outline: 1px solid var(--wash-strong); outline-offset: -1px; }
+/* The leaning edge, where the page runs into the picture. */
+[data-ground="light"] :is(.pic-art, .lead-art)::after { content: ''; position: absolute; inset: 0; border-inline-start: 1px solid var(--wash-strong); transform: skewX(var(--lean)); transform-origin: 0 100%; pointer-events: none; }
+[data-ground="light"] .pic-art::after { inset-inline-start: var(--e); }
+[data-ground="light"] .lead-art::after { inset-inline-start: var(--edge-x, 50%); }
+[data-ground="light"] .is-flipped .pic-art::after { inset-inline: 0 var(--e); border-inline: 0 solid var(--wash-strong); border-inline-end-width: 1px; transform-origin: 0 0; }
+[data-ground="light"] .has-no-number .pic-art::after, [data-ground="light"] .tile:is(:hover, :focus-visible) .pic-art::after { content: none; }
+
+/* A white panel over a white page. */
+[data-ground="light"] :is(.reader-box, .reader-bottom, .reader-tools, .chapter-panel, .all-pages, .slider-card, .translate-note, .novel-find) { outline: 1px solid var(--edge); }
+
+/* What steps back goes towards the page, which is white here. */
+[data-ground="light"] .lean.is-rest .lean-art img { filter: grayscale(1) opacity(.4); }
+[data-ground="light"] .slice-art img { filter: grayscale(1) opacity(.45); }
+[data-ground="light"] .slice-on:hover img { filter: grayscale(.2) opacity(.85); }
+[data-ground="light"] .slice.is-silent img { filter: grayscale(1) opacity(.2); }
+[data-ground="light"] .slice.is-on:not(.is-silent) img, [data-ground="light"] .lean.is-rest:is(:hover, [aria-expanded="true"]) img { filter: none; }
+[data-ground="light"] .switch:not(:checked), [data-ground="light"] .reader-switch:not([aria-checked="true"]) > span { background: var(--dim); }
+/* The number of a day: here the picture in it gets shade, not light. */
+[data-ground="light"] .cal-no.is-open { background-blend-mode: multiply, normal, normal; background-image: linear-gradient(var(--number-veil) 0 0), linear-gradient(color-mix(in srgb, var(--black) 50%, transparent) 0 0), var(--art); }
+
+/* ---------- Two colours that flow into each other ---------- */
+/* What hides something behind it in the colour of the page takes the piece of the flow it lies on. */
+[data-flow] :is(.site-work-tools, .ruler-note, .lean:is(:hover, :focus-visible) .lean-words) { background: var(--flow) fixed; }
+[data-flow] .sites-bar::before { background: var(--flow) fixed; mask: linear-gradient(var(--black) 85%, var(--clear)); }
+/* On Home nothing does: what runs into a picture would be a patch of one colour while it moves. */
+[data-flow] .pic-dark::before { content: none; }
+[data-flow] .tile .pic-art { animation: none; }
+
+/* ---------- Large numbers in one colour ---------- */
+:root[data-numbers] :is(.is-there .pic-no, .cut-number.is-open, .cal-no.is-open) { background: none; color: var(--number); }
+/* What is still ahead steps back, or both would look the same. */
+:root[data-numbers="words"] :is(.pic-no, .cal-no) { color: var(--muted); }
+
+/* ---------- Settings, "Look" ---------- */
+.look-designs { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(170px, 22%), 1fr)); gap: var(--s5) var(--s4); padding-inline: 0 var(--s6); }
+.set-item > .look-designs:not(:first-child) { margin-top: var(--s4); }
+.look-design { position: relative; display: block; padding: 0; background: none; border: 0; }
+.look-design::before { content: ''; position: absolute; inset: calc(var(--s2) * -1); border: 3px solid var(--clear); border-radius: var(--r-hold); transform: skewX(var(--lean)); transform-origin: 0 100%; }
+.look-design:hover::before { border-color: var(--edge-strong); }
+.look-design[aria-pressed="true"]::before { border-color: var(--accent); }
+.look-design:focus-visible { outline: none; }
+.look-design:focus-visible::before { outline: 2px solid var(--text); outline-offset: 2px; }
+.look-shot { position: relative; display: block; overflow: hidden; aspect-ratio: 320 / 200; border-radius: var(--r-press); transform: skewX(var(--lean)); transform-origin: 0 100%; }
+.look-shot::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--edge); border-radius: inherit; }
+.look-shot > svg { display: block; width: calc(100% * 354 / 320); height: 100%; background: var(--bg) var(--flow); transform: skewX(calc(var(--lean) * -1)); transform-origin: 0 100%; }
+.look-raised { fill: var(--raised); }
+.look-text, .look-name { fill: var(--text); }
+.look-on { fill: var(--on-light); }
+.look-soft { fill: var(--soft); }
+.look-muted { fill: var(--muted); }
+.look-dim { fill: var(--dim); }
+.look-accent { fill: var(--accent); }
+.look-board { fill: var(--board); }
+.look-paper { fill: var(--paper-warm); }
+.look-ink { fill: none; stroke: var(--ink); }
+:is(.look-name, .look-number) { font-family: var(--display); }
+.look-number { fill: var(--number); }
+
+/* Corners in small: the edge of a shape is drawn once more in its own colour, and bent. */
+[data-corners="round"] :is(.look-plate, .look-raised, .look-cover) { stroke-width: 5px; stroke-linejoin: round; }
+[data-corners="round"] .look-plate { stroke: var(--text); }
+[data-corners="round"] .look-raised { stroke: var(--raised); }
+
+.look-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding-block-end: var(--s5); }
+.look-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-block-end: var(--s3); }
+.look-head .field { flex: 1 1 220px; max-width: 320px; min-height: 40px; padding-inline-start: var(--s3); }
+.look-head .field input { font-weight: 600; }
+.look-part { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: center; gap: var(--s1) var(--s4); min-height: 56px; border-top: 1px solid var(--line); }
+.look-part h4 { margin: 0; font: 600 var(--t-body)/1.35 var(--font); }
+.look-part-side { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding-block: var(--s2); }
+.look-part .look-own { margin: 0; }
+.look-moved { grid-column: 2; display: block; padding-block-end: var(--s2); color: var(--muted); font-size: var(--t-note); }
+.look-colours + .look-moved { padding-block-start: var(--s2); }
+@media (max-width: 1000px) { .look-part { grid-template-columns: minmax(0, 1fr); padding-block: var(--s3); } .look-moved { grid-column: 1; } }
+
+.look-found, .look-colours { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s4); }
+.look-swatch { width: 14px; height: 18px; background: var(--c); transform: skewX(var(--lean)); }
+/* On its plate a dark colour, or a light one, would be gone. */
+.look-found [aria-pressed="true"] .look-swatch { outline: 2px solid var(--on-light); }
+.look-pick { position: relative; width: 44px; height: 40px; padding: 0; background: var(--c); border: 0; border-radius: var(--r-press); transform: skewX(var(--lean)); }
+.look-pick:hover { outline: 2px solid var(--muted); outline-offset: 2px; }
+.look-pick[aria-pressed="true"] { outline: 3px solid var(--text); outline-offset: 2px; }
+.look-own { width: 156px; min-height: 40px; margin-inline-start: var(--s3); padding-inline-start: var(--s2); }
+.look-own.is-on { border-color: var(--text); }
+.look-own input[type="color"] { flex: none; width: 34px; height: 26px; align-self: center; padding: 0; border-radius: var(--r-press); cursor: pointer; }
+.look-own input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.look-own input[type="color"]::-webkit-color-swatch { border: 1px solid var(--edge-strong); border-radius: var(--r-press); }
+.look-own input[type="color"]:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.look-own input[type="text"] { font-family: var(--mono); }
+.look-own [aria-invalid="true"] { color: var(--red); }

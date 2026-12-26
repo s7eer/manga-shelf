@@ -1,9 +1,9 @@
 /**
  * A number that is cut out of the black, so that one looks through it into a picture: how large it stands, and how much
- * light it needs to be read. A number is only as good as its darkest corner. Pure, no React.
+ * light it needs to be read (or how much shade, on a light page). A number is only as good as its darkest corner. Pure, no React.
  */
 import { clamp, widthOf } from '../home/day-page'
-import { asBright, type Light } from '../home/number-light'
+import { lightOn, ON_LIGHT, type Light, type NumberLight, type Rule } from '../home/number-light'
 import type { Box } from './strip-picture'
 
 /** The height of its line, in its own size: digits have no tails. */
@@ -24,22 +24,21 @@ const BRIGHT = 0.6, READABLE = 0.42
 const LEAST = 0.33, MOST = 0.5
 /** Dark pictures get up to this many times their light. */
 const TIMES = 2.4
+const ON_BLACK: Rule = { readable: READABLE, least: LEAST, most: MOST, whole: BRIGHT, times: TIMES }
 
-/** The two layers of light for a number over its part of a picture: `raise` is laid over it (screen), `dodge` makes all of it brighter, in per cent. */
-export function lightOver(light: Light, picture: Box, part: Box): { raise: string; dodge: number } {
+/** The light for a number over its part of a picture. */
+export function lightOver(light: Light, picture: Box, part: Box): NumberLight {
   const rows = Math.round(light.squares.length / light.across)
   // Pieces as wide as the stroke of a digit, in three rows.
   const across = clamp(6, Math.round(part.wide / Math.max(8, part.high * 0.3)), 60), step = Math.max(2, part.high / 24)
-  let sum = 0, darkest = 1
+  const pieces: number[] = []
   for (let piece = 0; piece < across; piece++) for (let row = 0; row < 3; row++) {
     let own = 0, count = 0
     for (let x = part.left + piece * part.wide / across + 1; x < part.left + (piece + 1) * part.wide / across; x += step) for (let y = part.top + row * part.high / 3 + 1; y < part.top + (row + 1) * part.high / 3; y += step) {
       const column = clamp(0, Math.floor((x - picture.left) / picture.wide * light.across), light.across - 1), line = clamp(0, Math.floor((y - picture.top) / picture.high * rows), rows - 1)
       own += parseInt(light.squares[line * light.across + column], 36) / 35; count++
     }
-    own /= Math.max(1, count); sum += own; darkest = Math.min(darkest, own)
+    pieces.push(own / Math.max(1, count))
   }
-  const times = clamp(1, BRIGHT / Math.max(0.05, sum / across / 3), TIMES)
-  const raise = clamp(LEAST, 1 - (1 - READABLE / times) / Math.max(0.05, 1 - darkest), MOST)
-  return { raise: asBright(light.own, raise), dodge: Math.round((1 - 1 / times) * 100) }
+  return lightOn(pieces, light.own, ON_BLACK, ON_LIGHT)
 }

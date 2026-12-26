@@ -48,7 +48,7 @@ html:has(.cal) { scrollbar-gutter: stable; }
 .cal-date { display: flex; flex-direction: column; justify-content: end; margin: 0; }
 .cal-date b { font: 400 var(--t-head)/1.2 var(--display); }
 .cal-no { position: relative; bottom: .072em; margin-block-start: calc(var(--s3) + .072em); font: 400 var(--t-number)/.74 var(--display); letter-spacing: -.02em; text-indent: -.031em; }
-.cal-no.is-open { padding-block: .1em; margin-block: calc(var(--s3) - .028em) -.1em; background: linear-gradient(color-mix(in srgb, var(--white) 22%, transparent) 0 0), var(--art) 50% 30% / cover; background-clip: text; color: var(--clear); }
+.cal-no.is-open { padding-block: .1em; margin-block: calc(var(--s3) - .028em) -.1em; background: linear-gradient(var(--number-veil) 0 0), linear-gradient(color-mix(in srgb, var(--white) 22%, transparent) 0 0), var(--art) 50% 30% / cover; background-blend-mode: screen, normal, normal; background-clip: text; color: var(--clear); }
 .cal-date small { height: var(--under); padding-block-start: var(--s2); color: var(--muted); font: 500 var(--t-plate)/1.45 var(--font); }
 .cal-shelf { display: flex; flex-wrap: wrap; align-items: end; gap: 0 var(--s4); min-width: 0; }
 .cal-card { position: relative; width: var(--wide, auto); min-width: 0; }

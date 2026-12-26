@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { currentNews, waitingNews } from '../../../shared/new-chapters'
 import { useLibrary } from '../state/library'
-import { Icon } from './icons'
+import { AppMark } from './AppMark'
 import { newsBadge } from './rail-badges'
 import { RailItem } from './RailItem'
 import { SourceDownloadsItem } from './SourceDownloads'
@@ -26,7 +26,7 @@ export function Rail({ section, covered, onLogo, onLibrary, onBrowse, onCalendar
   return (
     <header className="rail" inert={covered}>
       <button type="button" className="rail-logo" id="home" aria-label="Manga Shelf, go to the library" onClick={onLogo}>
-        <Icon name="books" />
+        <AppMark />
       </button>
       <nav className="rail-nav" aria-label="Sections">
         <RailItem icon="home" label="Home" current={section === 'library'} onClick={onLibrary} />

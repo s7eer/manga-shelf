@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 import { openedApi } from './opened'
 import type {
   AppSettings,
@@ -29,6 +29,8 @@ import type { ComicVineStatus, CoverDownloadProgress, CoverDownloadResult, Looku
 import type { AniListMore, AniListProgressInput, AniListQuery, AniListSearchResult, AniListStatus, AniListSyncState } from '../shared/anilist'
 import type { FileState } from '../shared/found-again'
 import type { LightMode } from '../shared/light-mode'
+import type { LookState } from '../shared/look/choice'
+import type { OwnDesign } from '../shared/look/own-design'
 import type { TextMenu } from '../shared/text-menu'
 import type { OpenBookPages } from '../shared/open-book'
 import type { NovelArrival, NovelText, NovelTranslateReply, NovelTranslation } from '../shared/novel'
@@ -108,6 +110,14 @@ const api: MangaShelfApi = {
   startsLight: () => ipcRenderer.sendSync('light-mode:now') === true,
   getLightMode: () => ipcRenderer.invoke('light-mode:get') as Promise<LightMode>,
   setLightMode: (choice) => ipcRenderer.invoke('light-mode:set', choice) as Promise<LightMode>,
+  lookNow: () => ipcRenderer.sendSync('look:now') as LookState,
+  pasteLook: () => ipcRenderer.invoke('look:paste') as Promise<OwnDesign | null>,
+  setLook: (choice) => ipcRenderer.invoke('look:set', choice) as Promise<LookState>,
+  onLookChange: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, state: LookState) => listener(state)
+    ipcRenderer.on('look:changed', receive)
+    return () => { ipcRenderer.removeListener('look:changed', receive) }
+  },
   setAutoLookupOnline: (on) => ipcRenderer.invoke('settings:set-auto-lookup', on) as Promise<AppSettings>,
   setAnimeStops: (on) => ipcRenderer.invoke('settings:set-anime-stops', on) as Promise<AppSettings>,
   getUpdateStatus: () => ipcRenderer.invoke('updates:get') as Promise<UpdateSnapshot>,
@@ -402,5 +412,9 @@ const api: MangaShelfApi = {
     return () => ipcRenderer.removeListener('source:download-event', handler)
   }
 }
+
+// Two colours that flow into each other are there from the first picture on: until the page has its design (state/look.ts), it is told here.
+const flow: unknown = ipcRenderer.sendSync('look:flow')
+if (typeof flow === 'string' && flow !== 'none') webFrame.insertCSS(`:root:not([data-look]) { background: ${flow} fixed !important; }`)
 
 contextBridge.exposeInMainWorld('mangaShelf', api)

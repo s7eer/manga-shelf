@@ -28,6 +28,7 @@ import './styles/translation-files.css'
 import './styles/novel.css'
 import './styles/opened.css'
 import './styles/settings.css'
+import './styles/look.css'
 import './styles/hero.css'
 import './styles/home.css'
 import './styles/calendar.css'
@@ -47,6 +48,7 @@ import { OpenedFiles } from './opened/OpenedFiles'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { startLight } from './state/light'
+import { startLook } from './state/look'
 import { documentPool } from './pdf/documents'
 import { pageRenderer } from './pdf/renderer'
 import { mendPictures } from './pdf/thumbnails'
@@ -58,6 +60,7 @@ import { mendPictures } from './pdf/thumbnails'
 })
 
 startLight()
+startLook()
 mendPictures()
 
 createRoot(document.getElementById('root')!).render(

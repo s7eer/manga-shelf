@@ -17,6 +17,8 @@ import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
 import type { FileState } from './found-again'
 import type { LightChoice, LightMode } from './light-mode'
+import type { LookChoice, LookState } from './look/choice'
+import type { OwnDesign } from './look/own-design'
 import type { TextMenu } from './text-menu'
 import type { WorkView } from './work-view'
 import type { NovelArrival, NovelRef, NovelText, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from './novel'
@@ -343,6 +345,8 @@ export interface AppSettings {
   upscaleFor?: ScreenHeight
   /** Leave out shadows, blur and movement, and do less ahead of time. Absent = the app decides by the PC (light-mode.ts). */
   lightMode?: 'on' | 'off'
+  /** The design of the app and its colour (shared/look). Absent = the standard one. */
+  look?: LookChoice
   /** The chapter where the anime of a work stopped is marked. Absent = it is. */
   animeStops?: false
   /** Chapters of what is read on sites that are to be here before their reader; 0 = none. Absent = the usual number (keep-ahead.ts). */
@@ -606,6 +610,13 @@ export interface MangaShelfApi extends SourceApi, SiteApi, CalendarApi, AnimeApi
   startsLight(): boolean
   getLightMode(): Promise<LightMode>
   setLightMode(choice: LightChoice): Promise<LightMode>
+  /** The design that was chosen and what Windows says, answered at once: the window asks before it draws anything. */
+  lookNow(): LookState
+  setLook(choice: LookChoice): Promise<LookState>
+  /** The design somebody has copied as text; null when it is anything else. */
+  pasteLook(): Promise<OwnDesign | null>
+  /** Another design was chosen, or Windows changed. */
+  onLookChange(listener: (state: LookState) => void): () => void
   /** Turn the automatic online lookup for newly imported series on or off. */
   setAutoLookupOnline(on: boolean): Promise<AppSettings>
   /** Mark the chapter where the anime of a work stopped, or not. */

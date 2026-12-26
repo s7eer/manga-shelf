@@ -1,9 +1,13 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <rect x="0" y="0" width="1024" height="1024" rx="225" ry="225" fill="#f16b58" />
-  <g transform="translate(512 512) skewY(-11)">
-    <rect x="-240" y="-240" width="96" height="480" fill="#200f0c" />
-    <rect x="-48" y="-240" width="96" height="480" fill="#200f0c" />
-    <rect x="144" y="-240" width="96" height="480" fill="#200f0c" />
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <!-- Chapters as strips: read, the red line where the reader is, and what comes after it. The dark plate holds it on a light task bar. -->
+  <g transform="translate(15.9 0) skewX(-9.6)">
+    <rect y="8.5" width="84" height="83" rx="3" fill="#0b0c0f"/>
+    <g fill="#fff">
+      <rect x="3.5" y="13" width="16.3" height="74" rx="1.4"/>
+      <rect x="22.4" y="13" width="16.3" height="74" rx="1.4"/>
+      <rect x="41.3" y="13" width="16.3" height="74" rx="1.4"/>
+    </g>
+    <rect x="72.5" y="13" width="8.2" height="74" rx="1.4" fill="#5f6775"/>
+    <rect x="60.7" width="9" height="100" rx="1.4" fill="#ee4248"/>
   </g>
 </svg>

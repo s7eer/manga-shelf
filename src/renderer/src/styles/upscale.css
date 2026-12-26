@@ -36,9 +36,9 @@
 .upscale-job-title strong { font-size: var(--t-plate); }
 .upscale-job-status { color: var(--muted); font: 500 var(--t-small)/1.35 var(--font); text-align: end; }
 .upscale-bar { height: 5px; border-radius: var(--r-press); background: var(--line); overflow: hidden; }
-.upscale-bar > span { display: block; height: 100%; background: var(--red); transition: width var(--move) var(--ease); }
+.upscale-bar > span { display: block; height: 100%; background: var(--accent); transition: width var(--move) var(--ease); }
 .upscale-job.status-done .upscale-bar > span { background: var(--leaf); }
-.upscale-job.status-failed .upscale-bar > span { background: var(--rose); }
+.upscale-job.status-failed .upscale-bar > span { background: var(--red); }
 .upscale-job-error { margin: 0; font-size: var(--t-small); }
 .upscale-job-actions { display: flex; gap: var(--s2); }
 @media (prefers-reduced-motion: reduce) { .upscale-bar > span { transition: none; } }

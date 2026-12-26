@@ -2,6 +2,7 @@ import type { UpdateSnapshot } from '../../../shared/types'
 import { AboutPane } from '../settings/AboutPane'
 import { AccountsPane } from '../settings/AccountsPane'
 import { LibraryPane } from '../settings/LibraryPane'
+import { LookPane } from '../settings/LookPane'
 import { ReadingPane } from '../settings/ReadingPane'
 import { TranslationPane } from '../settings/TranslationPane'
 import { UpscalingPane } from '../settings/UpscalingPane'
@@ -10,7 +11,7 @@ import { hasBackend } from '../state/library'
 import type { SettingsSection } from '../state/nav'
 
 const SECTIONS: [SettingsSection, string][] = [
-  ['translation', 'Translation'], ['reading', 'Reading'], ['library', 'Library'], ['upscaling', 'Upscaling'], ['accounts', 'Accounts'], ['updates', 'Updates'], ['about', 'About']
+  ['translation', 'Translation'], ['look', 'Look'], ['reading', 'Reading'], ['library', 'Library'], ['upscaling', 'Upscaling'], ['accounts', 'Accounts'], ['updates', 'Updates'], ['about', 'About']
 ]
 
 /** The settings page: sections down the side, one open at a time. */
@@ -27,6 +28,7 @@ export function SettingsView({ section, updates, onSection }: { section: Setting
         <div className="set-pane" key={section}>
           {!hasBackend() && <p className="dialog-error" role="alert">Settings are available in the desktop app.</p>}
           {section === 'translation' && <TranslationPane />}
+          {section === 'look' && <LookPane />}
           {section === 'reading' && <ReadingPane />}
           {section === 'library' && <LibraryPane />}
           {section === 'upscaling' && <UpscalingPane />}

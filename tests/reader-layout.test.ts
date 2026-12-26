@@ -58,7 +58,7 @@ it('a turning leaf leaves out a page whose picture did not come, and the turn go
   const paint = { scale() {}, fillRect() {}, drawImage(source: HTMLImageElement) { if (!source.naturalWidth) throw new Error('The HTMLImageElement provided is in the broken state.'); drawn.push(source) } }
   vi.stubGlobal('HTMLImageElement', HTMLImageElement)
   vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }))
-  vi.stubGlobal('document', { createElement: () => ({ getContext: () => paint }) })
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => paint }), querySelector: () => null })
   const [here, broken, coming] = [new HTMLImageElement(1115), new HTMLImageElement(0), new HTMLImageElement(0, false)]
   const spread = { boxes: [{ kind: 'page', page: 1, ...page }, { kind: 'page', page: 2, ...page }], width: 2 * page.width, height: page.height }
   for (const other of [broken, coming]) for (const side of ['left', 'right'] as const) composeHalf(spread, side, page, { canvasFor: (number) => (number === 1 ? here : other) })

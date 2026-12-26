@@ -23,7 +23,7 @@
   background: none;
   border: 0;
 }
-.rail-logo::before, .rail-item::before {
+.rail-item::before {
   content: '';
   position: absolute;
   inset: 0 3px;
@@ -32,8 +32,11 @@
   transform: skewX(var(--lean));
   transition: background var(--quick);
 }
-.rail-logo { display: grid; place-items: center; width: 48px; height: 42px; color: var(--on-red); }
-.rail-logo::before { background: var(--red); }
+.rail-logo { width: 48px; height: 48px; }
+.app-mark { display: block; width: 100%; height: 100%; }
+.app-mark .is-read { fill: var(--text); }
+.app-mark .is-ahead { fill: var(--dim); }
+.app-mark .is-place { fill: var(--accent); }
 
 .rail-item {
   display: grid;

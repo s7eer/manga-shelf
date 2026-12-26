@@ -3,47 +3,77 @@
  * docs/design-system.md, and tests/design-system.test.ts keeps the other stylesheets to them. A screen
  * that needs something new gets it here first.
  */
-:root {
+:root, .reader-viewport {
   color-scheme: dark;
 
-  /* ---- Colour, by what it is for ---- */
+  /* ---- Colour, by what it is for. These follow the design that is on: shared/look/palette.ts puts its own in their place ---- */
   --bg: #08090b;               /* behind everything */
+  --flow: none;                /* over it, where two colours flow into each other: --bg is the middle of them */
   --surface: #14161b;          /* cards, fields, dialogs */
   --raised: #1e2128;           /* plates, and cards under the mouse */
   --edge: #2b2f38;             /* borders, and plates under the mouse */
+  --edge-strong: #3b3f47;      /* a plate on a plate */
   --line: #1f222a;             /* between rows */
   --text: #f4f5f7;             /* words; the plate of the next step */
   --text-press: #d6d9df;       /* that plate under the mouse */
   --soft: #c6cbd3;             /* second words */
   --muted: #a2a8b3;            /* help, dates */
   --dim: #6d7480;              /* what is off */
-  --on-light: #0a0b0d;         /* words on a white plate */
-  --red: #ee4248;              /* your place, what is on, what went wrong */
-  --red-soft: #ff8a8e;         /* red as words on a dark plate */
-  --on-red: #ffffff;
-  --white: #ffffff;            /* light laid into a dark picture */
-  --rose: #a32c33;
-  --maroon: #3a1317;
+  --on-light: #0a0b0d;         /* words on the plate of the next step */
+  --panel: #0f1013;            /* the ground large pictures fade into */
+  --blank: #30343d;            /* a cover without a picture, where it is lightest */
+  --accent: #ee4248;           /* your place, what is on, the logo: a mark or a line */
+  --accent-plate: #d63b41;     /* the same behind words */
+  --on-accent: #ffffff;
+  --accent-soft: #f48a8e;      /* the same as words */
+  --accent-edge: #9d2c30;      /* a line around something */
+  --accent-deep: #3b1618;      /* a ground */
+  --red: #ee4248;              /* what went wrong, in every design */
+  --red-soft: #f48a8e;         /* red as words on a dark plate */
+  --rose: #9d2c30;
+  --maroon: #3b1618;
   --leaf: #7fd1a0;             /* new, ready */
   --gold: #e0b777;             /* waiting for you */
-  --clear: transparent;
-
-  /* ---- Light and shade laid over things ---- */
   --wash: #ffffff0d;
   --wash-strong: #ffffff1a;
-  --glare: #ffffff4d;
   --shade: #00000080;
   --shadow: #000000b8;
-  --veil: #08090b79;
+  --backdrop: #000000b8;       /* over the page, behind a dialog */
   --sheet: #14161bfa;          /* a panel floating over a page */
-  --ink: #050608;
-  --black: #000000;            /* around a page while reading */
+}
+/* What is read has a ground of its own: black, unless somebody chose another one for it. state/look.ts puts its colours here, and those of the design on the root. */
+.reader-viewport { color: var(--text); }
+:root[data-ground="light"] { color-scheme: light; }
+/* Until the design is put on, the first picture is the ground of the window itself (main/look.ts), which has its colour already. */
+:root:not([data-look]) { --bg: transparent; --bg-end: transparent; color-scheme: normal; }
 
-  /* ---- Things that are drawn: paper, books, the shelf ---- */
-  --panel: #0f1013;            /* the ground large pictures fade into */
+/* The rest of what a design sets. */
+:root {
+  --bg-end: #08090b;           /* the right edge of the page, and the same behind a dialog */
+  --bg-behind: #020303;
+  --number: #f48a8e;           /* a large number that shows no picture (settings, "Look") */
+  --number-veil: #000000;      /* one more layer over the picture in a number, for a ground that is not nearly black or white */
+  --around: #000000;           /* round a page while reading */
+  --around-flow: none;
+}
+
+:root {
+  /* ---- The same in every design: what lies over a picture, and what is drawn ---- */
+  --white: #ffffff;            /* light laid into a dark picture, and words over one */
+  --black: #000000;            /* around a page while reading */
+  --clear: transparent;
+  --knob: #ffffff;             /* of a switch */
+  --over: #000000b8;           /* under words on a picture */
+  --veil: #08090b79;
+  --glare: #ffffff4d;
+  --fold: #00000080;           /* a page towards its fold */
+  --ink: #050608;
+  --slate: #14161b;            /* a novel's dark paper, and the words on it */
+  --slate-ink: #c6cbd3;
   --paper: #e4e5e8;            /* an unprinted page */
   --paper-light: #f6f6f7;
   --paper-warm: #f6f4ee;
+  --paper-ink: #3a3f4a;
   --page-edge: #eae4d9;
   --page-line: #cdc4b4;
   --sepia: #efe5d0;            /* a novel's warm paper, and the ink on it */
@@ -52,9 +82,6 @@
   --panel-ink: #22252b;
   --panel-mid: #8b909a;
   --panel-dark: #555b66;
-  --deep-ash: #30343d;
-  --shelf-edge: #3a3f4a;
-  --shelf-lip: #686e7a;
 
   /* ---- Type: two faces, and one for lettering on covers ---- */
   --font: 'Schibsted Grotesk', 'Readex Pro', system-ui, sans-serif;

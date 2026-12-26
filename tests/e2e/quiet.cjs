@@ -3,6 +3,8 @@
  * and do not stand in the task bar. The app notices nothing: to it the window is where it put it, and in front.
  * Loaded by harness.mjs before the app. MANGA_SHELF_TEST_VISIBLE=1 shows the windows again.
  */
+const { unlinkSync } = require('node:fs')
+const { basename, join } = require('node:path')
 const { app, BrowserWindow, clipboard, dialog, Menu, Notification, screen, shell } = require('electron')
 
 /** So far to the left no screen stands. */
@@ -92,6 +94,17 @@ for (const name of ['showOpenDialog', 'showSaveDialog']) dialog[name] = async (.
 for (const name of ['showOpenDialogSync', 'showSaveDialogSync']) dialog[name] = () => undefined
 // A notice of a test is no news for the person at the PC.
 Notification.prototype.show = function () { this.emit('show', { preventDefault() {} }) }
+/**
+ * For notices Electron puts a shortcut to itself into the Start menu, with the id the app gave it. With the id of the app that is
+ * installed Windows would show that one as "Electron" from then on, in the task bar and the Start menu. So a test has an id of its own,
+ * and takes its shortcut away when it ends.
+ */
+const setId = app.setAppUserModelId.bind(app)
+app.setAppUserModelId = (id) => setId(`${id}.test`)
+app.on('quit', () => {
+  const link = join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs', `${basename(process.execPath, '.exe')}.lnk`)
+  try { if (shell.readShortcutLink(link).target.toLowerCase() === process.execPath.toLowerCase()) unlinkSync(link) } catch { /* There is none. */ }
+})
 // A page in the browser, a folder in Explorer or a menu of Windows would stand in front of that person just the same.
 const outside = (name, answer) => { shell[name] = async (target) => { console.error(`[outside] ${name} | ${target}`); return answer } }
 outside('openExternal')

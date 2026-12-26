@@ -95,9 +95,9 @@
 .set-wish[aria-pressed="true"] { background: var(--text); color: var(--on-light); }
 
 .switch { appearance: none; flex: none; position: relative; width: 46px; height: 27px; margin: 0; background: var(--edge); border-radius: var(--r-round); cursor: pointer; transition: background var(--quick); }
-.switch::after { content: ''; position: absolute; inset: 4px auto 4px 4px; width: 19px; border-radius: 50%; background: var(--text); transition: translate var(--quick); }
-.switch:checked { background: var(--red); }
-.switch:checked::after { translate: 19px; }
+.switch::after { content: ''; position: absolute; inset: 4px auto 4px 4px; width: 19px; border-radius: 50%; background: var(--knob); transition: translate var(--quick); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { translate: 19px; background: var(--on-accent); }
 .switch:disabled { opacity: .5; cursor: default; }
 label.set-row { cursor: pointer; }
 

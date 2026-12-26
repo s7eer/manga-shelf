@@ -1,6 +1,8 @@
 /* Shared pieces on top of the base stylesheet (prototype.css): dialogs, rows, reader, notices. */
 
-html { background: var(--bg); }
+html { background: var(--bg-end); scrollbar-color: var(--dim) var(--clear); }
+/* The page paints itself (prototype.css). This is the place kept for the scroll bar, which the shade behind a dialog does not cover. */
+html:has(dialog:modal) { background: var(--bg-behind); }
 /* Coming back to a place on a page (state/whole-page.ts). */
 :root[data-returning] { overflow-anchor: none; }
 body { min-height: 100vh; }
@@ -18,7 +20,7 @@ img { display: block; }
   width: min(calc(100% - 32px), 440px);
   box-shadow: 0 15px 35px var(--shadow);
 }
-.app-dialog::backdrop { background: var(--shadow); }
+.app-dialog::backdrop { background: var(--backdrop); }
 .add-label textarea {
   min-width: 0;
   width: 100%;
@@ -75,7 +77,7 @@ img { display: block; }
 .app-dialog:has(.settings-foot) { scroll-padding-block-end: 100px; }
 .settings-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); margin-block-start: var(--s4); }
 .check { display: inline-flex; align-items: center; gap: var(--s2); color: var(--soft); font-size: var(--t-note); }
-.check input { accent-color: var(--red); width: 15px; height: 15px; }
+.check input { accent-color: var(--accent); width: 15px; height: 15px; }
 .check input:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 .reader-control.danger { color: var(--red-soft); }
 .reader-control.danger::before { background: var(--maroon); }
@@ -93,13 +95,13 @@ img { display: block; }
   align-self: center;
   margin-inline-start: var(--s2);
   padding: 2px var(--s2);
-  border: 1px solid var(--rose);
+  border: 1px solid var(--accent-edge);
   border-radius: var(--r-press);
   background: none;
-  color: var(--red);
+  color: var(--accent-soft);
   font: 600 var(--t-small)/1.35 var(--font);
 }
-.chapter-variant:hover { background: var(--maroon); }
+.chapter-variant:hover { background: var(--accent-deep); }
 
 /* Reader */
 .seg { display: inline-flex; }

@@ -113,9 +113,12 @@ export interface Printed {
 /** Most pixels of one snapshot: a whole page on a 4K screen. A page zoomed in further moves a little softer. */
 const SNAPSHOT_PIXELS = 6_000_000
 
+/** What is read has its own colours, whatever the design of the app is (styles/system.css). */
+const colourOnBlack = (name: string): string => getComputedStyle(document.querySelector('.reader-viewport') ?? document.documentElement).getPropertyValue(name)
+
 /** The end card, close enough to the real one that nothing jumps when the leaf lands. */
 function drawEndCard(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, [eyebrow = '', title = '', detail = '']: string[], note?: string): void {
-  const colour = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name)
+  const colour = colourOnBlack
   const middle = x + width / 2
   const lines: [text: string, font: string, ink: string, down: number][] = [
     [eyebrow, `500 13px ${colour('--font')}`, '--panel-dark', -36],
@@ -152,8 +155,7 @@ export function composeHalf(layout: Layout, side: Side, size: { width: number; h
   const ctx = canvas.getContext('2d')
   if (!ctx) return canvas
   ctx.scale(ratio, ratio)
-  const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper-light')
-  const waiting = getComputedStyle(document.documentElement).getPropertyValue('--surface')
+  const paper = colourOnBlack('--paper-light'), waiting = colourOnBlack('--surface')
   // The fold is the right edge of the left side, and the left edge of the right side.
   let x = (side === 'left' ? size.width : 0) - layout.width / 2
   const y = (size.height - layout.height) / 2

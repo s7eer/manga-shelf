@@ -76,7 +76,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, var(--veil), var(--clear) 26%, var(--clear) 72%, var(--shadow));
+  background: linear-gradient(180deg, var(--veil), var(--clear) 26%, var(--clear) 72%, var(--over));
   pointer-events: none;
 }
 .following-cover img {
@@ -93,8 +93,8 @@
 /* No cover (or it failed to load): the title set large on a dark panel, like library covers. */
 .following-cover.is-fallback {
   background:
-    radial-gradient(ellipse at 30% 0%, var(--rose), var(--clear) 70%),
-    linear-gradient(160deg, var(--maroon), var(--panel));
+    radial-gradient(ellipse at 30% 0%, var(--accent-edge), var(--clear) 70%),
+    linear-gradient(160deg, var(--accent-deep), var(--panel));
 }
 .following-fallback {
   position: absolute;
@@ -155,8 +155,8 @@
   padding: 0;
   border: 1px solid var(--dim);
   border-radius: var(--r-frame);
-  background: var(--shadow);
-  color: var(--soft);
+  background: var(--over);
+  color: var(--white);
   font: 600 var(--t-body)/1 var(--font);
   opacity: 0;
   transition: opacity var(--quick), background var(--quick), border-color var(--quick), color var(--quick);
@@ -168,9 +168,9 @@
 .following-unfollow:focus-visible { outline-offset: 2px; }
 .following-unfollow.is-armed {
   padding-inline: var(--s3);
-  border-color: var(--red);
-  background: var(--red);
-  color: var(--on-red);
+  border-color: var(--rose);
+  background: var(--maroon);
+  color: var(--red-soft);
   font: 700 var(--t-small)/1 var(--font);
 }
 @media (hover: none) { .following-unfollow { opacity: 1; } }
