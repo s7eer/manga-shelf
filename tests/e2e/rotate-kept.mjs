@@ -1,6 +1,6 @@
 // More about turned pages: a page still loading, and other views.
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { WORDS, scan, turned } from './corner-pages.mjs'
 import { drawPng } from './fixtures.mjs'
@@ -223,6 +223,25 @@ part('home', async () => {
   await goHome(page)
   const without = await pictures(beforeSrcs)
   ok(withTranslation.length > 0 && withTranslation.length === without.length && withTranslation.some((one, at) => one !== without[at]), 'the open book on Home letters a turned page as it is seen')
+  await app.close()
+  running = null
+})
+
+part('looked into', async () => {
+  const work = fileWork('looked', '0100'), folder = join(work.rootPath, 'Chapter 1'), userData = join(BASE, 'data-looked')
+  mkdirSync(userData, { recursive: true })
+  writeFileSync(join(userData, 'library.json'), JSON.stringify({ version: 1, series: [work], progress: {}, read: {}, bookmarks: {}, followed: [], readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 } }))
+  writeFileSync(join(userData, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false }))
+  const { app, page } = await launchApp({ userData, env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1' } })
+  running = app
+  await page.waitForSelector('.series-card')
+  await nap(1500)
+  // Windows notes the time of the last look, and another program leaves a file of its own.
+  utimesSync(folder, new Date(), statSync(folder).mtime)
+  writeFileSync(join(folder, 'Thumbs.db'), 'x')
+  await nap(5000)
+  const kept = JSON.parse(readFileSync(join(userData, 'library.json'), 'utf8')).series[0].chapters[0]
+  ok(kept.turned === '0100', `a folder that somebody looked into keeps its turned pages (${kept.turned})`)
   await app.close()
   running = null
 })

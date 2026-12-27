@@ -37,6 +37,9 @@ describe('what an event says', () => {
     expect(changedPart('change', 'Chapter 4\\005.png')).toBeNull()
     expect(changedPart('rename', 'Volume 2\\Chapter 4.cbz.part')).toBeNull()
     expect(changedPart('change', 'Thumbs.db')).toBeNull()
+    // Somebody looked into the folder, or another program put its own file there.
+    expect(changedPart('change', 'Volume 2\\Chapter 4')).toBeNull()
+    expect(changedPart('rename', 'Volume 2\\Chapter 4\\Thumbs.db')).toBeNull()
     expect(changedPart('rename', 'Volume 2\\cache.json')).toBeNull()
     expect(changedPart('rename', '.sync\\index')).toBeNull()
     expect(changedPart('rename', '$RECYCLE.BIN\\S-1-5\\$R1.cbz')).toBeNull()

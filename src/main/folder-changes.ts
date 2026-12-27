@@ -10,7 +10,8 @@ const OTHER_FILE = /\.[a-z][a-z0-9]{0,7}$/i
 /**
  * The file or chapter folder an event speaks of, as seen from the folder of the work: of a page the folder it lies in, and
  * '' when it can be any. Null for what changes no chapter: a page that is only read, a download that is not ready, and
- * what other programs keep there.
+ * what other programs keep there. A folder itself is called changed when somebody only looked into it or another program
+ * put a file of its own there; of pages that come or go Windows tells by their names.
  */
 export function changedPart(event: FolderEvent, name: string | null): string | null {
   if (name === null) return ''
@@ -18,7 +19,8 @@ export function changedPart(event: FolderEvent, name: string | null): string | n
   const leaf = parts.pop()!
   if (isNeverChapter(leaf) || parts.some((folder) => SKIPPED_FOLDER.test(folder)) || SKIPPED_FOLDER.test(leaf)) return null
   if (isPageName(leaf)) return event === 'change' ? null : parts.join('\\')
-  return chapterKindOfFile(leaf) || BOOK_FILE.test(leaf) || !OTHER_FILE.test(leaf) ? name : null
+  if (chapterKindOfFile(leaf) || BOOK_FILE.test(leaf)) return name
+  return event === 'change' || OTHER_FILE.test(leaf) ? null : name
 }
 
 export interface ChangesOptions {
