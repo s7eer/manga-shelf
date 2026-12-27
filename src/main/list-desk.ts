@@ -124,10 +124,15 @@ export class ListDesk {
   }
 
   kept(): KeptSiteList[] {
-    const own = this.sites.own()
+    const own = this.sites.own(), shown = new Set<string>()
     return this.sites.lists().map(({ address, name }) => {
-      const list = this.lists.of(address)?.list
-      const head = { address, name: list?.name || name || hostOf(address), place: placeOf(address), ...(this.lists.isSilent(address) ? { silent: true as const } : {}) }
+      const list = this.lists.of(address)?.list, place = placeOf(address)
+      // One that calls itself like another list goes by its place.
+      let called = list?.name || name || hostOf(address)
+      if (shown.has(called)) called = place
+      for (let count = 2; shown.has(called); count++) called = `${place} (${count})`
+      shown.add(called)
+      const head = { address, name: called, place, ...(this.lists.isSilent(address) ? { silent: true as const } : {}) }
       if (!list) return { ...head, fresh: 0, others: 0, offers: [] }
       const rows = rowsOf(list, own)
       // Kept on another computer, and never looked at on this one: only what it says of the sites that are here is news.

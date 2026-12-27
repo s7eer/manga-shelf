@@ -1,4 +1,5 @@
 import { isAcross, turnSize, type Turn } from '../../../shared/turned-pages'
+import { MOST_PICTURE_DOTS } from '../../../shared/image-size'
 import type { ChapterKind, ImagePage, PageList } from '../../../shared/types'
 import { documentPool } from './documents'
 import { isHalved, rowsOf, type Dots, type PagePiece } from './dots'
@@ -23,7 +24,7 @@ export interface PageSize {
 }
 
 /** Refuse to decode images above this many pixels (a 12000 × 12500 scan); they would exhaust memory. */
-export const MAX_PIXELS = 150_000_000
+export const MAX_PIXELS = MOST_PICTURE_DOTS
 /** Image sources whose page list stays cached (current + next chapter, plus thumbnails). */
 const IMAGE_SOURCES = 4
 /** Used for a page whose size cannot be read at all: it is shown as a "could not show" sheet. */

@@ -26,7 +26,7 @@ describe('addresses at home', () => {
     for (const open of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '198.18.0.7', 'fc00::7', '2606:4700::1', '64:ff9b::8.8.8.8', '::ffff:8.8.8.8', '2002:808:808::1']) expect(isPrivateAddress(open), open).toBe(false)
   })
   it('can be seen in a name', () => {
-    expect(['192.168.1.5', '[::1]', 'nas', 'nas.local', 'router.lan'].every(isHomeName)).toBe(true)
+    expect(['192.168.1.5', '[::1]', 'nas', 'nas.local', 'router.lan', 'localhost.', 'nas.local.', 'printer.internal.'].every(isHomeName)).toBe(true)
     expect(['inkwell.example', '8.8.8.8', '127.0.0.1.nip.io'].some(isHomeName)).toBe(false)
   })
 })
@@ -40,6 +40,18 @@ describe('where a request may go', () => {
     for (const fine of ['https://vpn-says.com/', 'https://vpn-says-both.com/a.jpg', 'https://vpn-says-new.com/']) expect(await guard().allows(fine), fine).toBe(true)
     // Written down in a page, these are the program on this computer: a site is always called by its name.
     for (const not of ['http://198.18.0.1:9090/restart', 'http://[fc00::1]:9090/', 'http://[::ffff:198.18.0.1]/', 'https://program-on-this-pc.com/']) expect(await guard().allows(not), not).toBe(false)
+  })
+  it('refuses a name at home even when the resolver cannot tell', async () => {
+    const lost = new AddressGuard({ resolve: async () => { throw new Error('ENOTFOUND') } })
+    for (const not of ['http://nas/x.jpg', 'http://printer.local/x.jpg', 'http://router.internal/x.jpg', 'https://localhost./x.jpg', 'http://127.0.0.1./x.jpg']) expect(await lost.allows(not), not).toBe(false)
+    expect(await lost.allows('https://no-such-name.example/')).toBe(true)
+  })
+  it('asks a name again and refuses it when it now answers at home', async () => {
+    let turn = 0
+    const moved = new AddressGuard({ resolve: async () => (++turn === 1 ? ['93.184.216.34'] : ['127.0.0.1']) })
+    expect(await moved.allows('https://rebind.example/a.jpg')).toBe(true)
+    expect(await moved.allows('https://rebind.example/b.jpg')).toBe(false)
+    expect(await moved.allows('https://rebind.example/c.jpg')).toBe(false)
   })
   it('lets a site that lies at home on purpose through, and only that one', async () => {
     const home = guard(['http://192.168.1.5:4567'])

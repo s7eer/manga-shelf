@@ -29,6 +29,9 @@ const SHORTEST_NAME = 8
 const MOST_COVERS = 2000
 /** The signs that some novels have in place of every space: "The^Silver^Road". */
 const SIGNS = /\p{L}[%^&(_]\p{L}/u
+/** What nobody sees, or what turns a line around: a name from a page is one plain line. */
+// eslint-disable-next-line no-control-regex
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff\ufff0-\uffff]+/g
 
 /** Do both lie at the same host? */
 function isBeside(url: string, other: string): boolean {
@@ -207,7 +210,8 @@ export class SiteWorks {
 
   /** The name without the words a site writes behind it, and with its spaces, where signs stand in their place. */
   plainName(name: string): string {
-    const plain = !/\s/.test(name) && SIGNS.test(name) ? name.replace(/[%^&(_-]+/g, ' ').trim() : name
+    const clean = name.replace(UNSEEN, ' ').replace(/\s+/g, ' ').trim()
+    const plain = !/\s/.test(clean) && SIGNS.test(clean) ? clean.replace(/[%^&(_-]+/g, ' ').trim() : clean
     return (this.ownWord && plain.replace(this.ownWord, '').trim()) || plain
   }
 

@@ -80,6 +80,14 @@ describe('the text of a chapter', () => {
     expect(lines(read('<p>The Kite</p><p>It rose.</p>', '', 'Chapter 1: The Kite'))).toEqual(['p: It rose.'])
     expect(read('<p> </p><script>1</script>')).toBeNull()
   })
+  it('leaves out a picture written in the text that is far too large', () => {
+    const header = new Uint8Array(24)
+    header.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+    new DataView(header.buffer).setUint32(16, 60_000)
+    new DataView(header.buffer).setUint32(20, 60_000)
+    const src = `data:image/png;base64,${Buffer.from(header).toString('base64')}`
+    expect(read(`<p>One.</p><p><img src="${src}"></p>`)?.blocks.some((block) => block.k === 'img')).toBe(false)
+  })
 })
 
 describe('sentences that only a program sees', () => {

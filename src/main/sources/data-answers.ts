@@ -107,9 +107,17 @@ export function goesOn(data: unknown, { page, count, step }: { page: number; cou
 export const namesAt = (entry: unknown, path: string): string[] =>
   take(entry, path).flatMap((value) => (Array.isArray(value) ? value : [value])).map((value) => wordsOf(value) || (isObject(value) ? wordsAt(value, 'name|title|label')[0] ?? '' : '')).filter(Boolean)
 
+/** An address as the app may ask for it: secure like the site itself, also where old data still says http, at the same port and without a password. */
+const own = (url: URL | null, home: string): URL | null => {
+  if (!url || url.username || url.password) return null
+  const { protocol, port } = new URL(home)
+  if (url.protocol === 'http:' && !url.port) url.protocol = protocol
+  return url.protocol === protocol && url.port === port ? url : null
+}
+
 /** An address in the data: one of this site. */
 export function ownAddress(entry: unknown, { home, names }: DataReader): URL | null {
-  const url = resolveUrl(wordsAt(entry, names.url)[0], `${home}/`)
+  const url = own(resolveUrl(wordsAt(entry, names.url)[0], `${home}/`), home)
   return url && `.${url.hostname}`.endsWith(`.${hostOf(home)}`) ? url : null
 }
 
@@ -125,8 +133,8 @@ export function workAddress(entry: unknown, reader: DataReader): string | null {
 
 /** A page of this site, or null where a path leads to another one: "//elsewhere.example/a", "/\\elsewhere.example". */
 export function ownPage(path: string, home: string): string | null {
-  const url = resolveUrl(path, `${home}/`)
-  return url && url.host === new URL(home).host && !url.username ? url.href : null
+  const url = own(resolveUrl(path, `${home}/`), home)
+  return url && url.host === new URL(home).host ? url.href : null
 }
 
 /** The address of a picture, however the data writes it. */

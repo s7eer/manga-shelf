@@ -6,7 +6,7 @@
  * sentences that only a program sees, hidden with a class whose rule moves them
  * off the page. What a reader of the site would not see is left out here too.
  */
-import { imageSize } from '../../shared/image-size'
+import { imageSize, MOST_PICTURE_DOTS } from '../../shared/image-size'
 import { directionOf, isPictureInText, NOVEL_LIMITS, type NovelBlock, type NovelMark, type NovelText } from '../../shared/novel'
 import { LONGEST_NAME, withoutFalseHeadings } from '../novel/headings'
 import { withoutWalls } from '../novel/walls'
@@ -220,7 +220,7 @@ function pictureInPage(address: string, alt: string | undefined): NovelBlock | n
   const bytes = Buffer.from(address.slice(at + 1), 'base64')
   const kind = pictureKind(bytes)
   const size = kind && imageSize(bytes)
-  if (!kind || !size || size.width < SMALL || size.height < SMALL) return null
+  if (!kind || !size || size.width < SMALL || size.height < SMALL || size.width * size.height > MOST_PICTURE_DOTS) return null
   const src = `data:${PICTURE_TYPES[kind]};base64,${bytes.toString('base64')}`
   return isPictureInText(src) ? { k: 'img', src, ...(alt ? { alt: clean(alt).trim().slice(0, 300) } : {}), w: size.width, h: size.height } : null
 }

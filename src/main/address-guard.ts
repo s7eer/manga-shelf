@@ -50,7 +50,7 @@ export const isPrivateAddress = (address: string): boolean => isIn(OWN, address)
 
 /** The name itself says "at home": 192.168.1.5, nas, nas.local. */
 export const isHomeName = (host: string): boolean => {
-  const bare = host.replace(/^\[|\]$/g, '')
+  const bare = host.replace(/^\[|\]$/g, '').replace(/\.+$/, '')
   return isIP(bare) ? isPrivateAddress(bare) : !bare.includes('.') || /\.(?:localhost|local|lan|home|internal)$/i.test(bare)
 }
 
@@ -80,16 +80,26 @@ export class AddressGuard {
     if (!/^https?:$/.test(url.protocol)) return false
     if (this.options.allowed?.().includes(url.origin)) return true
     const host = url.hostname.replace(/^\[|\]$/g, '')
+    if (isHomeName(host)) return false
     if (isIP(host)) return !isPrivateAddress(host) && !isIn(MADE_UP, host)
     const known = this.known.get(host)
     if (known && known.until > Date.now() && known.until <= Date.now() + KEEP_MS) return known.open
+    const entry = { until: Date.now() + KEEP_MS, open: Promise.resolve(false) }
     const open = this.options.resolve(host).then(
-      (found) => !found.some(isPrivateAddress),
-      // No such name, or only a proxy knows it: the request itself will tell.
-      () => true
+      (found) => {
+        const fine = !found.some(isPrivateAddress)
+        if (fine && this.known.get(host) === entry) this.known.delete(host)
+        return fine
+      },
+      // No such name, or only a proxy knows it: the request itself will tell. It is asked again next time.
+      () => {
+        if (this.known.get(host) === entry) this.known.delete(host)
+        return true
+      }
     )
+    entry.open = open
     if (this.known.size >= MAX_KNOWN) this.known.clear()
-    this.known.set(host, { until: Date.now() + KEEP_MS, open })
+    this.known.set(host, entry)
     return open
   }
 }

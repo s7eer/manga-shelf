@@ -182,6 +182,9 @@ describe('a name', () => {
     expect(['Paper\n Moon', ' Paper\u0000Moon ', '\u202enooM repaP\u202c', 'قمر\u200f الورق', '<b>Moon</b>'].map((name) => plainName(name))).toEqual(['Paper Moon', 'Paper Moon', 'nooM repaP', 'قمر الورق', '<b>Moon</b>'])
     expect(['', ' ', '…', '\u200b\u202e', 7, null, undefined, {}].map((name) => plainName(name))).toEqual(Array(8).fill(null))
   })
+  it('leaves out no-width signs that join two letters or words', () => {
+    expect(plainName('Pa\u200cper\u200d Moon\u2060')).toBe('Pa per Moon')
+  })
   it('is no longer than the app keeps, and ends with a whole letter', () => {
     expect(plainName('a'.repeat(300))).toHaveLength(SITE_LIST_LIMITS.name)
     const cut = plainName(`${'a'.repeat(59)}😀😀`)!

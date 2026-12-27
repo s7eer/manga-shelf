@@ -485,6 +485,14 @@ describe('a list that is kept', () => {
       expect([anew.world.asked, anew.desk.kept().length, anew.desk.kept()[0].offers], damaged).toEqual([[LIST], 1, []])
     }
   })
+  it('a kept list cannot take the name of another one that is kept', async () => {
+    const app = start(), other = 'https://more.example/sites.json'
+    await keep(app, [entry('paper-moon.example')])
+    app.world.texts[other] = text([entry('lantern.example')], { name: 'Quiet corner' })
+    await app.open(other)
+    app.desk.keep(other, true)
+    expect(app.desk.kept().map(({ name, place }) => [name, place])).toEqual([['Quiet corner', 'lists.example/sites.json'], ['more.example/sites.json', 'more.example/sites.json']])
+  })
   it('several are asked each for itself', async () => {
     const app = start(), other = 'https://more.example/sites.json'
     app.world.texts[LIST] = text([entry('paper-moon.example')])

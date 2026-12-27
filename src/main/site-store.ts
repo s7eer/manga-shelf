@@ -3,7 +3,7 @@
  * A damaged file never blocks the app: entries that do not check out are left out,
  * and a copy of the list takes the place of one that cannot be read (kept-file.ts).
  */
-import { plainName } from '../shared/site-list'
+import { ownRecipe, plainName } from '../shared/site-list'
 import { isSourceId } from '../shared/sources'
 import type { SiteDefinition } from '../shared/sites'
 import { KeptFile } from './kept-file'
@@ -57,11 +57,13 @@ const isHost = (value: unknown): value is string => typeof value === 'string' &&
 export function normalizeSite(raw: unknown): StoredSite | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Record<string, unknown>
-  const recipe = normalizeRecipe(item.recipe)
-  const name = text(item.name, 60)
+  const name = plainName(item.name) ?? plainName(typeof item.id === 'string' ? item.id.replace(/^custom:/, '') : '')
   const baseUrl = text(item.baseUrl, 300)
-  if (!recipe || !name || !isOrigin(baseUrl) || !isSourceId(item.id)) return null
+  if (!name || !isOrigin(baseUrl) || !isSourceId(item.id)) return null
   const pictures = (Array.isArray(item.pictures) ? item.pictures : []).filter(isHost).slice(0, MOST_PICTURES)
+  const known = normalizeRecipe(item.recipe)
+  const recipe = known && (baseUrl.startsWith('https://') ? ownRecipe(known, baseUrl, pictures) : known)
+  if (!recipe) return null
   return {
     id: item.id, name, baseUrl,
     language: item.language === 'ar' || item.language === 'multi' ? item.language : 'en', recipe,

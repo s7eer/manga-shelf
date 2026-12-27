@@ -8,6 +8,7 @@ import type { PagePurpose, SampleWork, SiteCheck, SiteDefinition, SiteProblem, S
 import type { NovelText } from '../../shared/novel'
 import type { SourceInfo, SourceMangaDetails, SourceMangaSummary } from '../../shared/sources'
 import { isExplicitGenre, isExplicitSite, isExplicitTitle } from '../content-filter'
+import { plainName } from '../../shared/site-list'
 import { LookupError } from '../lookup'
 import { metaOf } from './about-work'
 import { AddedSiteConnector, type AddedSiteOptions } from './added-site'
@@ -52,10 +53,9 @@ export function siteOrigin(input: string): string | null {
 }
 
 const siteName = (html: string, host: string): string => {
-  const name = metaOf(parseHtml(html), 'og:site_name')
-  const meta = name && name.length >= 2 && name.length <= 40 ? name : undefined
+  const said = metaOf(parseHtml(html), 'og:site_name'), named = said && said.length <= 40 ? plainName(said) : null
   const label = host.replace(/^www\./, '').split('.').slice(0, -1).pop() ?? host
-  return (meta ?? label.charAt(0).toUpperCase() + label.slice(1)).trim()
+  return named && named.length >= 2 ? named : label.charAt(0).toUpperCase() + label.slice(1)
 }
 
 const siteLanguage = (html: string): SourceInfo['language'] => {

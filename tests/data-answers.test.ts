@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dataOf, goesOn, htmlInData, type DataReader } from '../src/main/sources/data-answers'
+import { dataOf, goesOn, htmlInData, ownAddress, ownPage, type DataReader } from '../src/main/sources/data-answers'
 import { chaptersInData, pagesInData, textInData } from '../src/main/sources/data-chapters'
 import { workInData, worksInData } from '../src/main/sources/data-works'
 import { namesOf } from '../src/main/sources/data-names'
@@ -73,6 +73,15 @@ describe('a list in data', () => {
       const found = worksInData({ data: [{ slug: 'road', title: 'Road' }] }, reader({ works }))
       expect(found.map(({ url }) => new URL(url).hostname).filter((host) => host !== 'paper-moon.example'), works).toEqual([])
     }
+  })
+  it('keeps an address secure and on this site, with no password or another port', () => {
+    const at = (url: string) => ownAddress({ url }, reader())?.href ?? null
+    expect(at('https://m.paper-moon.example/works/road')).toBe('https://m.paper-moon.example/works/road')
+    // Old data of a secure site still says http.
+    expect([at('http://paper-moon.example/works/road'), ownPage('http://paper-moon.example/works/road', HOME)]).toEqual(['https://paper-moon.example/works/road', 'https://paper-moon.example/works/road'])
+    for (const not of ['http://paper-moon.example:8080/works/road', 'https://paper-moon.example:8443/works/road', 'https://user:secret@paper-moon.example/works/road', 'https://:secret@paper-moon.example/works/road', 'ftp://paper-moon.example/works/road', 'https://elsewhere.example/works/road']) expect(at(not), not).toBeNull()
+    for (const not of ['//:secret@paper-moon.example/works/road', '//user@paper-moon.example/works/road', '//elsewhere.example/works/road']) expect(ownPage(not, HOME), not).toBeNull()
+    expect(ownPage('/works/road', HOME)).toBe('https://paper-moon.example/works/road')
   })
 })
 

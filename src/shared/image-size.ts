@@ -9,6 +9,9 @@ export interface ImageSize {
   type: 'png' | 'jpeg' | 'gif' | 'webp' | 'avif' | 'bmp'
 }
 
+/** More dots than a page, a cover of a site or a picture in a text may have: four bytes each would fill the memory. */
+export const MOST_PICTURE_DOTS = 150_000_000
+
 const ascii = (b: Uint8Array, at: number, length: number): string => {
   let text = ''
   for (let i = 0; i < length && at + i < b.length; i++) text += String.fromCharCode(b[at + i])

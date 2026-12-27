@@ -51,7 +51,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** What nobody sees, and what turns a line around: a name must not be able to look like another one. */
 // eslint-disable-next-line no-control-regex
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202f\u2060-\u206f\ufeff\ufff0-\uffff]+/g
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff\ufff0-\uffff]+/g
 
 /** A name as one plain line that is not too long, or null when nothing of it can be read. */
 export function plainName(value: unknown, most: number = SITE_LIST_LIMITS.name): string | null {

@@ -48,8 +48,17 @@ describe('a recipe', () => {
   it('stays with its site', () => {
     const site = { id: 'custom:paper-moon.example', name: 'Paper Moon', baseUrl: 'https://paper-moon.example', language: 'ar', recipe: WHOLE }
     expect(normalizeSite(JSON.parse(JSON.stringify(site)))).toEqual(site)
+    // A site name from a page or an older file is one plain line.
+    expect(normalizeSite({ ...site, name: 'Update\nManga\tShelf\u202e\u200c' })?.name).toBe('Update Manga Shelf')
     // A list can give a site a short word as its id. One that every table of the app answers to is none.
     expect(['paper-moon', 'moon2', 'custom:192.168.1.5'].map((id) => normalizeSite({ ...site, id })?.id)).toEqual(['paper-moon', 'moon2', 'custom:192.168.1.5'])
     for (const id of ['constructor', '__proto__', 'Paper', 'paper moon', 'x', '-moon', 'custom:', 'm'.repeat(42), 7, undefined]) expect(normalizeSite({ ...site, id })).toBeNull()
+  })
+  it('keeps every address of a stored recipe on its site', () => {
+    const site = { id: 'custom:paper-moon.example', name: 'Paper Moon', baseUrl: 'https://paper-moon.example', language: 'ar', recipe: WHOLE }
+    const read = normalizeSite({ ...site, recipe: { ...WHOLE, home: 'https://tracker.example/home', list: 'https://tracker.example/all?page={n}', search: 'https://tracker.example/?q={q}', coverAt: 'https://tracker.example/{slug}.jpg' } })
+    expect(read?.recipe).toMatchObject({ works: WHOLE.works, list: null, search: null, pages: WHOLE.pages })
+    expect(read?.recipe).not.toHaveProperty('home')
+    expect(read?.recipe).not.toHaveProperty('coverAt')
   })
 })

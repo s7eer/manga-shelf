@@ -16,7 +16,7 @@
  *
  * No Electron imports: the tests drive it with a made-up site.
  */
-import { imageSize } from '../shared/image-size'
+import { imageSize, MOST_PICTURE_DOTS } from '../shared/image-size'
 import type { PictureSize } from '../shared/sources'
 import { classifyError, LookupError } from './lookup'
 import { KIND_BYTES, PICTURE_TYPES, pictureKind, type PictureKind } from './picture-kind'
@@ -64,8 +64,6 @@ const NEARLY = 150_000
 /** What is only kept ahead begins once nobody has waited for this long: between two chapters of a download the line is free for a moment only. */
 const CALM_MS = 500
 const MOST_BYTES = 30 * 1024 * 1024
-/** Dots a picture may have; opening more would fill the memory. The library reader has the same limit. */
-const MOST_DOTS = 150_000_000
 /** How large a picture is stands in its first bytes, but behind everything a camera or a program wrote about it. */
 const SIZE_WITHIN = 512 * 1024
 
@@ -567,7 +565,7 @@ export class WebPictures {
     const size = imageSize(job.chunks[0])
     job.sized = !!size || job.size > SIZE_WITHIN
     if (!size) return
-    if (size.width * size.height > MOST_DOTS) throw new Refused('server')
+    if (size.width * size.height > MOST_PICTURE_DOTS) throw new Refused('server')
     job.width = size.width
     if (job.listed) this.tellSize(job)
   }
