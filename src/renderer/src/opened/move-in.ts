@@ -2,7 +2,8 @@
 import { bookmarkAt } from '../../../shared/bookmarks'
 import type { KnownKind } from '../../../shared/kinds'
 import { fileOfChapter, openedKey, type OpenedWork } from '../../../shared/opened'
-import type { Bookmark, Library, Progress, Series, Spot } from '../../../shared/types'
+import { withKnownFacts } from '../../../shared/page-facts'
+import type { Bookmark, Chapter, Library, Progress, Series, Spot, Variant } from '../../../shared/types'
 import { spotOf } from '../../../shared/whereabouts'
 
 export interface ChapterThere {
@@ -36,6 +37,20 @@ interface Doing {
   learnKind(id: string, fresh: KnownKind): void
 }
 
+/** The chapters there, with what was learned of the pages of the opened files. The same list when nothing is new. */
+function withOpenedFacts(chapters: Chapter[], opened: Series, names: ReadonlyMap<string, ChapterThere>): Chapter[] {
+  let now = chapters
+  for (const [key, there] of names) {
+    const from = opened.chapters.find((chapter) => chapter.key === key), at = now.findIndex((chapter) => chapter.key === there.key)
+    if (!from || at < 0) continue
+    const to = now[at], edition = there.variant && to.variants.find(({ name }) => name === there.variant)
+    const facts = edition ? withKnownFacts(edition, from.variants.find(({ name }) => name === there.variant)) : withKnownFacts(to, there.variant ? undefined : from)
+    if (facts === (edition || to)) continue
+    now = now.with(at, edition ? { ...to, variants: to.variants.map((variant) => (variant === edition ? facts as Variant : variant)) } : facts as Chapter)
+  }
+  return now
+}
+
 /** `names`: what its chapters are called there (sameChapters). */
 export function moveIn({ series, progress, read, bookmarks }: OpenedWork, to: Series, names: ReadonlyMap<string, ChapterThere>, library: Library, actions: Doing): void {
   const known = library.progress[to.id]
@@ -55,6 +70,8 @@ export function moveIn({ series, progress, read, bookmarks }: OpenedWork, to: Se
     if (!chapter || bookmarkAt(marks, { chapterKey: chapter.key, page, share }, 0)) continue
     actions.toggleBookmark(to.id, chapter.key, page, chapter.variant, share ? { share, reach: 0 } : undefined)
   }
+  const chapters = withOpenedFacts(to.chapters, series, names)
+  if (chapters !== to.chapters) actions.updateSeries(to.id, { chapters })
   // A work that was read before is shown as it was.
   if (known || library.read[to.id]?.length) return
   const { view, readingDirection, spreadOffset, workKind } = series

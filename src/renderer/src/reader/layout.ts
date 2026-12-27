@@ -2,7 +2,7 @@ import type { FitMode, ReadingDirection } from '../../../shared/types'
 import { SIGN } from '../anime/anime-marks'
 import type { Step } from '../../../shared/spreads'
 import { STRIP_WIDTH, type PageView } from '../../../shared/work-view'
-import type { Turn } from '../../../shared/turned-pages'
+import { asTurn, type Turn } from '../../../shared/turned-pages'
 import { drawWhole } from '../pdf/draw-turned'
 import type { PageSize } from '../pdf/renderer'
 import { drawPatches, type Patch } from '../translate/overlay'
@@ -173,7 +173,10 @@ export function composeHalf(layout: Layout, side: Side, size: { width: number; h
       ctx.fillStyle = box.kind === 'page' && !here ? waiting : paper
       ctx.fillRect(x, y, box.width, box.height)
       if (box.kind === 'page' && box.page) {
-        if (here && source.width) drawWhole(ctx, source, isDrawn(source) ? 0 : turnOf?.(box.page) ?? 0, [x, y, box.width, box.height])
+        if (here && source.width) {
+          const turn = turnOf?.(box.page) ?? 0
+          drawWhole(ctx, source, isDrawn(source) ? asTurn(turn - Number(source.dataset.drawnTurned ?? 0)) : turn, [x, y, box.width, box.height])
+        }
         const patches = overlayFor?.(box.page)
         if (patches) drawPatches(ctx, patches, x, y, box.width, box.height)
       } else {

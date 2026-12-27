@@ -83,4 +83,9 @@ export function pieceRound([l, t, r, b]: Box, width: number, height: number): Bo
 }
 /** A place on the page as one in the piece, and the other way round. */
 export const inPiece = ([l, t, r, b]: Box, [x, y, right, bottom]: Box): Box => [(l - x) / (right - x), (t - y) / (bottom - y), (r - x) / (right - x), (b - y) / (bottom - y)]
+/** The lines whose middle lies in a piece of the page, with their places in it. What reaches over its edge ends there. */
+export const linesInPiece = (lines: readonly TranslatedLine[], piece: Box): TranslatedLine[] => lines.flatMap((line) => {
+  const [l, t, r, b] = inPiece(line.box, piece), x = (l + r) / 2, y = (t + b) / 2
+  return x < 0 || x > 1 || y < 0 || y > 1 ? [] : [{ ...line, box: [Math.max(0, l), Math.max(0, t), Math.min(1, r), Math.min(1, b)] }]
+})
 export const outOfPiece = ([l, t, r, b]: Box, [x, y, right, bottom]: Box): Box => [x + l * (right - x), y + t * (bottom - y), x + r * (right - x), y + b * (bottom - y)]

@@ -29,6 +29,19 @@ export function stillHolds({ pageCount, widePages }: PageFacts, count: number, s
 export const pairFacts = ({ sides, pairedFrom, turned }: PageFacts): PageFacts =>
   ({ ...(sides ? { sides } : {}), ...(pairedFrom?.length ? { pairedFrom } : {}), ...(turned ? { turned } : {}) })
 
+/**
+ * With what is known of the same pages in another place, and not here: in a backup, in a file that was opened, in the series it leaves. What was shifted
+ * or turned counts only for as many pages as these are. The same object when nothing is new.
+ */
+export function withKnownFacts<T extends PageFacts>(file: T, known: PageFacts | undefined): T {
+  if (known?.pageCount === undefined) return file
+  if (file.pageCount === undefined) return { ...file, pageCount: known.pageCount, ...(known.widePages ? { widePages: known.widePages } : {}), ...pairFacts(known) }
+  if (file.pageCount !== known.pageCount) return file
+  const { pairedFrom, turned } = pairFacts(known)
+  const news: PageFacts = { ...(!file.pairedFrom && pairedFrom ? { pairedFrom } : {}), ...(!file.turned && turned ? { turned } : {}) }
+  return Object.keys(news).length ? { ...file, ...news } : file
+}
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /**

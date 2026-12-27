@@ -207,15 +207,20 @@ export function planMove(library: Library, move: WorkMove, now = Date.now()): Mo
       taken.add(key)
     }
     if (twin) twinKeys.set(chapter.key, key)
+    const { turned: twinTurned, ...rest } = chapter
     // Saved from the other site already; else saved from ours: the same files under another address.
-    if (chapter.absolutePath) return { ...chapter, key }
+    if (chapter.absolutePath) {
+      const count = chapter.pageCount ?? pages[chapter.file]
+      const turned = readTurned(twinTurned, count) ?? readTurned(ours?.turned, count)
+      return { ...rest, key, ...(turned ? { turned } : {}) }
+    }
     if (ours?.absolutePath) return { ...withoutKept(ours), number: chapter.number, label: chapter.label, file: chapter.file }
     // The text of a novel leaves no file here that would say that it is saved.
     const isText = novel && !!ours && saved.has(ours.file)
     const count = pages[chapter.file] ?? chapter.pageCount
     // As many pages as here, as far as anybody knows: turned pages say for how many they are (turned-pages.ts).
-    const turned = chapter.turned ?? readTurned(ours?.turned, count)
-    return { ...chapter, key, ...(isText ? { kept: true as const } : {}), ...(count ? { pageCount: count } : {}), ...(turned ? { turned } : {}) }
+    const turned = readTurned(twinTurned, count) ?? readTurned(ours?.turned, count)
+    return { ...rest, key, ...(isText ? { kept: true as const } : {}), ...(count ? { pageCount: count } : {}), ...(turned ? { turned } : {}) }
   })
   const here = new Set(listed.map((chapter) => chapter.key))
   const stepped = inStep(all, match)

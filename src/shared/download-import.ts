@@ -6,7 +6,7 @@
 import { FILE_ENDING } from './chapter-name'
 import { pathKey } from './chapter-list'
 import { matchDownloadSeries, samePath, takesDownloads, workKey, type DownloadChapter, type DownloadSeriesEvent } from './download-folders'
-import { pairFacts } from './page-facts'
+import { pairFacts, withKnownFacts } from './page-facts'
 import { chapterOfName, inReadingOrder, parseDownloadChapterName, seriesTitleFromDownloadFile } from './scan-rules'
 import type { Bookmark, Chapter, Library, Series, Variant } from './types'
 import { folderNameOf, mergeVariantLists, variantSourcePath } from './variants'
@@ -142,9 +142,10 @@ export function filesOf(download: Pick<DownloadSeriesEvent, 'folder' | 'layout' 
 export const chaptersFrom = (series: Pick<Series, 'chapters' | 'web'>, belongs: FromDownload): Chapter[] =>
   series.web ? [] : series.chapters.filter((chapter) => chapter.absolutePath && belongs(chapter.absolutePath))
 
+/** What is known of a chapter that leaves, and of its editions, goes along with it. */
 const withKnown = (chapter: Chapter, was: Chapter): Chapter => ({
   ...chapter,
-  variants: mergeVariantLists(chapter.variants, was.variants),
+  variants: mergeVariantLists(chapter.variants.map((variant) => withKnownFacts(variant, was.variants.find(({ name, file }) => name === variant.name && file === variant.file))), was.variants),
   ...(was.pageCount ? { pageCount: was.pageCount } : {}),
   ...(was.widePages ? { widePages: was.widePages } : {}),
   ...pairFacts(was)

@@ -188,7 +188,7 @@ export class Minis {
     const { sourceUrl, webImages } = this.reader
     if (webImages) return encoded(await this.fromSite(webImages[page - 1], turn))
     const drawn = this.strip ? undefined : pageRenderer.peekAny(sourceUrl, page)
-    if (drawn?.width) {
+    if (drawn?.width && Number(drawn.dataset.drawnTurned ?? 0) === turn) {
       this.note(page, drawn)
       return encoded(smaller(drawn, this.widthOf(drawn)))
     }

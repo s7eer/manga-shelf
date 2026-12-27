@@ -16,9 +16,9 @@ import { MOST_FOLDERS } from '../../shared/more-folders'
 import { liesIn } from '../../shared/moved-work'
 import { addNews } from '../../shared/new-chapters'
 import { isOfText } from '../../shared/novel'
-import { pairFacts } from '../../shared/page-facts'
+import { withKnownFacts } from '../../shared/page-facts'
 import { inReadingOrder } from '../../shared/scan-rules'
-import { emptyLibrary, type Bookmark, type Chapter, type Library, type Progress, type Series } from '../../shared/types'
+import { emptyLibrary, type Bookmark, type Chapter, type Library, type Progress, type Series, type Variant } from '../../shared/types'
 import { mergeVariantLists, variantSourcePath } from '../../shared/variants'
 import { putBack } from '../../shared/web-series'
 import type { CameAs } from '../library-carry'
@@ -135,20 +135,21 @@ function waiting(theirs: Series, chapter: Chapter): Chapter | null {
   return own
 }
 
+/** Is it the same edition, out of the same file? */
+const isSameFile = (own: Variant, known: Variant): boolean => own.file === known.file || (!!own.absolutePath && !!known.absolutePath && clean(own.absolutePath) === clean(known.absolutePath))
+
 /** What the backup knows of a chapter and this library does not. */
 function withKnown(mine: Series, own: Chapter, known: Chapter | undefined, gone: ReadonlySet<string>): Chapter {
   if (!known) return own
   const isHere = ({ absolutePath }: { absolutePath?: string }): boolean => !!absolutePath && !gone.has(absolutePath)
-  const variants = mergeVariantLists(own.variants, known.variants.filter(isHere))
+  const editions = own.variants.map((variant) => withKnownFacts(variant, known.variants.find((one) => one.name === variant.name && isSameFile(variant, one))))
+  const variants = mergeVariantLists(editions, known.variants.filter(isHere))
+  const isNew = variants.length !== own.variants.length || variants.some((variant, at) => variant !== own.variants[at])
   return {
-    ...own,
-    ...(own.pageCount === undefined && known.pageCount !== undefined ? { pageCount: known.pageCount, ...(known.widePages ? { widePages: known.widePages } : {}), ...pairFacts(known) } : {}),
-    // Pairs that somebody shifted in the same pages, and pages that somebody turned.
-    ...(own.pageCount !== undefined && own.pageCount === known.pageCount && !own.pairedFrom && known.pairedFrom ? { pairedFrom: known.pairedFrom } : {}),
-    ...(own.pageCount !== undefined && own.pageCount === known.pageCount && !own.turned && known.turned ? { turned: known.turned } : {}),
+    ...withKnownFacts(own, known),
     // Saved on the disk, so it can be read without its site.
     ...(mine.web && !own.absolutePath && isHere(known) ? { absolutePath: known.absolutePath, kind: known.kind } : {}),
-    ...(variants.length > own.variants.length ? { variants } : {})
+    ...(isNew ? { variants } : {})
   }
 }
 

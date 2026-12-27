@@ -137,7 +137,13 @@ export function recall(series: Series, places: readonly OpenedPlace[]): OpenedWo
     }
     if (place.chapter !== at.chapter) return chapter
     if (!last || place.at > last.place.at) last = { key: chapter.key, place }
-    return place.pages && !chapter.pageCount ? { ...chapter, pageCount: place.pages, ...pairFacts(place) } : chapter
+    if (!place.pages) return chapter
+    const edition = place.variant ? chapter.variants.find(({ name }) => name === place.variant) : undefined
+    if (place.variant && !edition) return chapter
+    if (edition) {
+      return edition.pageCount ? chapter : { ...chapter, variants: chapter.variants.map((variant) => (variant === edition ? { ...variant, pageCount: place.pages, ...pairFacts(place) } : variant)) }
+    }
+    return chapter.pageCount ? chapter : { ...chapter, pageCount: place.pages, ...pairFacts(place) }
   })
   const place = last?.place
   return {
@@ -156,14 +162,22 @@ export function noteOf(work: OpenedWork, chapterKey: string, now: number): Opene
   const inside = new Map(series.chapters.flatMap((entry) => { const at = fileOfChapter(series, entry); return openedKey(at.path) === key ? [[entry.key, at.chapter]] : [] }))
   const old = files.get(key)
   const here = progress && inside.has(progress.chapterKey) ? progress : undefined
-  const { pageCount: pages, pairedFrom, turned } = (here && series.chapters.find((entry) => entry.key === here.chapterKey)) ?? {}
+  const open = here ? series.chapters.find((entry) => entry.key === here.chapterKey) : undefined
+  const edition = open && here?.variant ? open.variants.find(({ name }) => name === here.variant) : undefined
+  /** What the file's place tells of its pages comes from the chapter whose place it is: the one read, the one it remembers, or the one changed. */
+  const pastKey = old ? [...inside].find(([, id]) => id === old.chapter)?.[0] : undefined
+  const past = pastKey ? series.chapters.find(({ key: entryKey }) => entryKey === pastKey) : undefined
+  const pastEdition = past && old?.variant ? past.variants.find(({ name }) => name === old.variant) : undefined
+  const facts = here ? (edition ?? open) : past ? (pastEdition ?? past) : old ? undefined : chapter
+  const { pageCount: pages, pairedFrom, turned } = facts ?? {}
+  const keptFacts = facts ? (pages ? { pages, ...pairFacts({ pairedFrom, turned }) } : {}) : old?.pages ? { pages: old.pages, ...pairFacts(old) } : {}
   const { view, readingDirection, spreadOffset, workKind } = series
   return {
     path, ...(old?.size === undefined ? {} : { size: old.size }), at: now,
     ...(here
-      ? { chapter: inside.get(here.chapterKey)!, page: here.page, ...(here.share ? { share: here.share } : {}), ...(here.variant ? { variant: here.variant } : {}), ...(pages ? { pages, ...pairFacts({ pairedFrom, turned }) } : {}) }
-      : old ? { chapter: old.chapter, page: old.page, ...(old.share ? { share: old.share } : {}), ...(old.variant ? { variant: old.variant } : {}), ...(old.pages ? { pages: old.pages, ...pairFacts(old) } : {}) }
-      : { chapter: inside.get(chapterKey)!, page: 1 }),
+      ? { chapter: inside.get(here.chapterKey)!, page: here.page, ...(here.share ? { share: here.share } : {}), ...(here.variant ? { variant: here.variant } : {}), ...keptFacts }
+      : old ? { chapter: old.chapter, page: old.page, ...(old.share ? { share: old.share } : {}), ...(old.variant ? { variant: old.variant } : {}), ...keptFacts }
+      : { chapter: inside.get(chapterKey)!, page: 1, ...keptFacts }),
     // A book can lack chapters today that it had before: what was read of them stays known.
     read: [...new Set([...(old?.read ?? []).filter((id) => ![...inside.values()].includes(id)), ...work.read.flatMap((entry) => inside.get(entry) ?? [])])],
     bookmarks: work.bookmarks.flatMap(({ chapterKey: entry, page, share }) => (inside.has(entry) ? [{ chapter: inside.get(entry)!, page, ...(share ? { share } : {}) }] : [])),

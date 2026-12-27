@@ -53,7 +53,10 @@ export function usePairs({ chapter, pageCount, wide, turned, page, goTo, shown, 
   const steps = useMemo(() => (together ? keepTogether(book, together.split(',').map(Number), wide) : book), [book, together, wide])
   useLayoutEffect(() => { last.current = shown && steps.length ? { look, steps } : null })
 
-  const goBy = useCallback((from: readonly Step[]) => { if (last.current) last.current = { ...last.current, steps: from } }, [])
+  /** The look being drawn now: a turn that began before somebody turned a page or chose other pairs goes by its old steps no more. */
+  const nowLook = useRef(look)
+  nowLook.current = look
+  const goBy = useCallback((from: readonly Step[]) => { if (last.current && last.current.look === look && nowLook.current === look) last.current = { ...last.current, steps: from } }, [look])
 
   const latest = useRef({ steps, page, goTo, pageCount, wide, options, kept, keep, chapter })
   latest.current = { steps, page, goTo, pageCount, wide, options, kept, keep, chapter }

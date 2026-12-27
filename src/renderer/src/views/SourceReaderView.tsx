@@ -15,7 +15,7 @@ import { useNav } from '../state/nav'
 import { backLabelOf } from '../state/back-label'
 import { libraryChapter } from '../state/web-library'
 import { prefersReducedMotion } from '../state/motion'
-import { boxStyle, computeLayout, stageStyle, type Layout } from '../reader/layout'
+import { boxStyle, computeLayout, DEFAULT_SIZE, stageStyle, type Layout } from '../reader/layout'
 import { FlipLeaf, makeFlip, type FlipSpec } from '../reader/FlipLeaf'
 import { ChapterStrip, type StripApi, type StripStart } from '../reader/ChapterStrip'
 import { ChapterPanel, type PanelChapter } from '../reader/ChapterPanel'
@@ -134,7 +134,10 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   const sizes = useWebPageSizes(downwards ? null : images, true, isOnSide)
   const turned = useTurned(chapterUrl, pageCount)
   /** The size of a page as it is seen. */
-  const sizeOf = useCallback((p: number) => { const size = sizes.sizeOf(p); return size && turnSize(size, turnAt(turned, p)) }, [sizes.sizeOf, turned]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sizeOf = useCallback((p: number) => {
+    const size = sizes.sizeOf(p), turn = turnAt(turned, p)
+    return size ? turnSize(size, turn) : turn ? turnSize(DEFAULT_SIZE, turn) : undefined
+  }, [sizes.sizeOf, turned]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Anchor page. -1 = last page (resolved once the page count is known); pageCount + 1 = end card. */
   const [pos, setPos] = useState(page === -1 ? -1 : Math.max(1, page))

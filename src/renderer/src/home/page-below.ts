@@ -1,4 +1,5 @@
 /** Which page lies under the one that lifts in the book on Home. Pure, no React and no pictures. */
+import type { Box } from '../../../shared/translate'
 import { TALL } from '../translate/pages'
 
 export interface Shape { width: number; height: number }
@@ -15,6 +16,17 @@ export const isDouble = ({ width, height }: Shape): boolean => width > height
 export const lastHalf = (rtl: boolean): Part => (rtl ? 'left' : 'right')
 /** What shows of a page that has just come up, on the side of the book that is read last. */
 export const opening = (shape: Shape, rtl: boolean): Part => (isStrip(shape) ? 'first' : isDouble(shape) ? lastHalf(rtl) : 'whole')
+
+/** Parts of a strip, counted from its top. */
+const STRETCH: Partial<Record<Part, number>> = { first: 0, second: 1, third: 2 }
+
+/** Where a part lies on its page: left, top, right and bottom, each as a share of the page. */
+export function placeOf(part: Part, { width, height }: Shape): Box {
+  const stretch = STRETCH[part]
+  if (stretch === undefined) return [part === 'right' ? 0.5 : 0, 0, part === 'left' ? 0.5 : 1, 1]
+  const high = Math.min(1, (width * PAGE_SHAPE) / height), top = Math.min(high * stretch, 1 - high)
+  return [0, top, 1, top + high]
+}
 
 export interface OpenAt {
   /** The page read last: the one that lifts. */

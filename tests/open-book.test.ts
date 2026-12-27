@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { OpenBookStore } from '../src/main/open-book'
 import { OPEN_BOOK_MAX_BYTES, isBookAt, openBookKeyFor, readOpenBook } from '../src/shared/open-book'
-import { pageBelow, type Shape } from '../src/renderer/src/home/page-below'
+import { pageBelow, placeOf, type Shape } from '../src/renderer/src/home/page-below'
 
 const pages = { key: 'chapter 3, page 10', latest: new Uint8Array([1, 2, 3]), earlier: new Uint8Array([4, 5]), next: new Uint8Array([6]) }
 
@@ -77,4 +77,18 @@ describe('the page under the one that lifts', () => {
     expect(await below(2, { others: { 2: strip(2), 3: strip(5) } })).toEqual({ page: 3, part: 'first' })
   })
   it('is left to the next chapter at the end', async () => expect(await below(20)).toBeNull())
+})
+
+describe('a part of a page', () => {
+  it('is half of a double page, or a stretch of a strip as high as a book page', () => {
+    expect(placeOf('whole', { width: 800, height: 1200 })).toEqual([0, 0, 1, 1])
+    expect(placeOf('left', { width: 1600, height: 1200 })).toEqual([0, 0, 0.5, 1])
+    expect(placeOf('right', { width: 1600, height: 1200 })).toEqual([0.5, 0, 1, 1])
+    expect(placeOf('first', { width: 800, height: 12000 })).toEqual([0, 0, 1, 0.1])
+    expect(placeOf('second', { width: 800, height: 12000 })).toEqual([0, 0.1, 1, 0.2])
+  })
+  it('never ends below the page', () => {
+    expect(placeOf('third', { width: 800, height: 3000 })).toEqual([0, 0.6, 1, 1])
+    expect(placeOf('third', { width: 800, height: 1000 })).toEqual([0, 0, 1, 1])
+  })
 })

@@ -38,12 +38,35 @@ describe('how the pages of a chapter lie', () => {
     expect([join(chapter(1, { pageCount: 6 })), join(chapter(1, { pageCount: 7 })), join(seen(1, { turned: '100000' }))].map(({ turned }) => turned)).toEqual(['000200', undefined, '100000'])
   })
 
+  it('also brings back a turned edition, where it lies at the same file and has the same pages', () => {
+    const edition = { name: 'Color', file: 'Chapter 1 color.cbz', kind: 'zip' as const }
+    const join = (own: Chapter['variants'][number], saved = { pageCount: 6, widePages: [2], sides: '-RLRL-', pairedFrom: [1], turned: '000200' }, ownFile = edition.file) => joinLibraries(
+      library([work('road', [chapter(1, { pageCount: 6, widePages: [], variants: [{ ...edition, ...own, file: ownFile }] })])]),
+      library([work('road', [chapter(1, { pageCount: 6, widePages: [], variants: [{ ...edition, ...saved }] })])]),
+      { lost: new Set<string>(), now: 1 }
+    ).library.series[0].chapters[0].variants[0]
+    expect(join(edition)).toMatchObject({ pageCount: 6, widePages: [2], sides: '-RLRL-', pairedFrom: [1], turned: '000200' })
+    expect(join({ ...edition, pageCount: 6 })).toMatchObject({ pairedFrom: [1], turned: '000200' })
+    expect(join({ ...edition, pageCount: 7 })).not.toHaveProperty('turned')
+    expect(join(edition, { pageCount: 6, widePages: [2], sides: '-RLRL-', pairedFrom: [1], turned: '100000' })).toMatchObject({ turned: '100000' })
+    // The same name at another file is another edition.
+    expect(join(edition, undefined, 'other.cbz')).not.toHaveProperty('turned')
+  })
+
   it('stays when a site lists its chapters anew, unless the chapter has another address', () => {
     const listed = (url: string): SourceChapter => ({ url, title: 'Chapter 1', number: 1, dateText: null })
     const known = seen(1, { kind: undefined, file: 'https://site.test/1/' })
     expect(mergeWebChapters([known], [listed('https://site.test/1/')]).chapters[0]).toMatchObject(PAIRS)
     const other = mergeWebChapters([known], [listed('https://site.test/one/')]).chapters[0]
     expect('sides' in other || 'pairedFrom' in other).toBe(false)
+  })
+
+  it('keeps what was turned of a chapter that comes back from away', () => {
+    const listed = (url: string): SourceChapter => ({ url, title: 'Chapter 1', number: 1, dateText: null })
+    const away = seen(1, { kind: undefined, file: 'https://site.test/1/' })
+    const back = mergeWebChapters([], [listed('https://site.test/1/')], { waiting: [away] }).chapters[0]
+    expect(back.key).toBe('1')
+    expect(back).toMatchObject({ pageCount: 6, widePages: [], ...PAIRS })
   })
 
   it('goes along when a download becomes a work of its own, and not to another file', () => {
@@ -56,12 +79,27 @@ describe('how the pages of a chapter lie', () => {
     expect('sides' in chapters[0] || 'pairedFrom' in chapters[0]).toBe(false)
   })
 
+  it('sometimes moves an edition to the work it becomes, and not to another file', () => {
+    const path = 'F:\\Downloads\\Road\\Chapter 1'
+    const leaving = chapter(1, { pageCount: 6, widePages: [], variants: [{ name: 'Color', file: 'Color.cbz', kind: 'zip', pageCount: 6, turned: '000200', pairedFrom: [1] }] })
+    const receiving = chapter(1, { pageCount: 6, widePages: [], variants: [{ name: 'Color', file: 'Color.cbz', kind: 'zip' }] })
+    leaving.absolutePath = path
+    receiving.absolutePath = path
+    const from = library([work('from', [leaving]), work('to', [receiving])])
+    const moved = moveOut(from, 'from', 'to', () => true).series[1].chapters[0]
+    expect(moved.variants[0]).toMatchObject({ pageCount: 6, turned: '000200', pairedFrom: [1] })
+    const other = chapter(1, { pageCount: 6, widePages: [], variants: [{ name: 'Color', file: 'Other.cbz', kind: 'zip' }] })
+    other.absolutePath = path
+    const unchanged = moveOut(library([work('from', [leaving]), work('to', [other])]), 'from', 'to', () => true).series[1].chapters[0]
+    expect(unchanged.variants[0]).not.toHaveProperty('turned')
+  })
+
   it('is the same in a larger copy of the same pages', () => {
     expect(withUpscaledVariant(seen(1), 'D:\\Up\\1').variants[0]).toMatchObject({ pageCount: 6, ...PAIRS })
     expect('sides' in withUpscaledVariant(seen(1), 'D:\\Up\\1', 7).variants[0]).toBe(false)
   })
 
-  it('is remembered of a file that is only opened', () => {
+  it('remembers an opened file that is only opened', () => {
     const opened = { ...recall(work('road', [seen(1)]), []), progress: { chapterKey: '1', page: 3, variant: null, updatedAt: 1 } }
     const place = readOpenedPlace(JSON.parse(JSON.stringify(noteOf(opened, '1', 5))))!
     expect(place).toMatchObject({ pages: 6, pairedFrom: [1], turned: '000200' })
@@ -72,5 +110,40 @@ describe('how the pages of a chapter lie', () => {
     const given: GivenWork = { scan: { rootPath: 'D:\\Manga\\road', folderName: 'Silver Road', suggestedVolumeMap: null, chapters: [chapter(1), chapter(2)] }, given: [], around: 'own', places: [] }
     const work1 = toOpened({ ...given, scan: { ...given.scan, chapters: [seen(1)] } })
     expect(grown({ ...work1, series: { ...work1.series, chapters: [seen(1)] } }, given).series.chapters[0]).toMatchObject(PAIRS)
+  })
+
+  it('keeps the facts of an edition when more files of an opened work arrive', () => {
+    const edition = { name: 'Color', file: 'Chapter 1 color.cbz', kind: 'zip' as const, pageCount: 4, turned: '2200', pairedFrom: [1] }
+    const opened = {
+      series: work('opened:x', [chapter(1, { variants: [edition] })]),
+      read: [], bookmarks: [], files: new Map()
+    }
+    const given: GivenWork = {
+      scan: {
+        rootPath: 'D:\\Manga\\road', folderName: 'Road', suggestedVolumeMap: null,
+        chapters: [
+          { key: '1', number: 1, label: 'Chapter 1', file: 'Chapter 1.cbz', variants: [{ name: 'Color', file: 'Chapter 1 color.cbz', kind: 'zip' }] },
+          { key: '2', number: 2, label: 'Chapter 2', file: 'Chapter 2.cbz', variants: [] }
+        ]
+      },
+      given: [], around: 'own', places: []
+    }
+    const next = grown(opened, given)
+    expect(next.series.chapters[0].variants[0]).toMatchObject({ pageCount: 4, turned: '2200', pairedFrom: [1] })
+  })
+
+  it('remembers an edition that is only opened on the edition, not on the main file', () => {
+    const edition = { name: 'Color', file: 'Chapter 1 color.cbz', kind: 'zip' as const, pageCount: 4, turned: '2200' }
+    const series = work('road', [chapter(1, { variants: [edition] })])
+    const opened = {
+      series, read: [], bookmarks: [], files: new Map(),
+      progress: { chapterKey: '1', page: 2, variant: 'Color', updatedAt: 1 }
+    }
+    const place = noteOf(opened, '1', 5)!
+    expect(place).toMatchObject({ variant: 'Color', pages: 4, turned: '2200' })
+    const plain = { ...edition, pageCount: undefined, turned: undefined }
+    const back = recall(work('road', [chapter(1, { variants: [plain] })]), [place]).series.chapters[0]
+    expect(back.turned).toBeUndefined()
+    expect(back.variants[0]).toMatchObject({ pageCount: 4, turned: '2200' })
   })
 })

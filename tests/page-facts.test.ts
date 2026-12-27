@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pairFacts, stillHolds, withFacts } from '../src/shared/page-facts'
+import { pairFacts, stillHolds, withFacts, withKnownFacts } from '../src/shared/page-facts'
 import type { Chapter } from '../src/shared/types'
 
 const chapter = (more: Partial<Chapter>): Chapter => ({ key: '4', number: 4, label: 'Chapter 4', file: 'Chapter 4', kind: 'images', variants: [], ...more })
@@ -57,5 +57,24 @@ describe('keeping what was counted', () => {
     const other = withFacts(known, { pageCount: 5 })
     expect(['widePages', 'sides', 'pairedFrom'].filter((name) => name in other)).toEqual([])
     expect(pairFacts({ pageCount: 4, sides: '', pairedFrom: [] })).toEqual({})
+  })
+})
+
+describe('what is known of the same pages in another place', () => {
+  const known = { pageCount: 3, widePages: [2], sides: 'rlr', pairedFrom: [2], turned: '010' }
+  it('comes along whole where nothing was counted yet', () => {
+    expect(withKnownFacts(chapter({}), known)).toEqual(chapter(known))
+  })
+  it('adds only what somebody shifted or turned, and only for as many pages', () => {
+    expect(withKnownFacts(chapter({ pageCount: 3 }), known)).toEqual(chapter({ pageCount: 3, pairedFrom: [2], turned: '010' }))
+    const other = chapter({ pageCount: 4 }), own = chapter({ pageCount: 3, pairedFrom: [3], turned: '200' })
+    expect(withKnownFacts(other, known)).toBe(other)
+    expect(withKnownFacts(own, known)).toBe(own)
+  })
+  it('is the same chapter when there is nothing to add', () => {
+    const file = chapter({ pageCount: 3 })
+    expect(withKnownFacts(file, undefined)).toBe(file)
+    expect(withKnownFacts(file, { turned: '010' })).toBe(file)
+    expect(withKnownFacts(file, { pageCount: 3 })).toBe(file)
   })
 })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TranslatedLine } from '../src/shared/translate'
 import { bubbleAt, type OnPage } from '../src/renderer/src/reader/bubble-at'
-import { inPiece, outOfPiece, pieceRound } from '../src/renderer/src/translate/pages'
+import { inPiece, linesInPiece, outOfPiece, pieceRound } from '../src/renderer/src/translate/pages'
 import { brokenLike, placesFor, type Place } from '../src/renderer/src/translate/write-place'
 
 const right = ({ left, width }: Place): number => left + width, foot = ({ top, height }: Place): number => top + height
@@ -72,5 +72,18 @@ describe('the piece of a page for one bubble', () => {
     const piece = [0.2, 0.3, 0.6, 0.5] as const, box = [0.3, 0.35, 0.4, 0.4] as const
     outOfPiece(inPiece([...box], [...piece]), [...piece]).forEach((part, at) => expect(part).toBeCloseTo(box[at], 10))
     expect(inPiece([0.2, 0.3, 0.6, 0.5], [...piece]).map((part) => Math.round(part * 1000) / 1000)).toEqual([0, 0, 1, 1])
+  })
+})
+
+describe('the lines of a part of a page', () => {
+  const line = (box: [number, number, number, number]) => ({ text: 'أين القبطان؟', box })
+  it('are those whose middle lies in it, at their places in that part', () => {
+    const lines = [line([0.1, 0.2, 0.3, 0.4]), line([0.6, 0.2, 0.8, 0.4])]
+    expect(linesInPiece(lines, [0, 0, 0.5, 1]).map(({ box }) => box)).toEqual([[0.2, 0.2, 0.6, 0.4]])
+    expect(linesInPiece(lines, [0.5, 0, 1, 1]).map(({ box }) => box.map((side) => Math.round(side * 1000) / 1000))).toEqual([[0.2, 0.2, 0.6, 0.4]])
+  })
+  it('end at its edge when they reach over it', () => {
+    expect(linesInPiece([line([0.3, 0.2, 0.6, 0.4])], [0, 0, 0.5, 1]).map(({ box }) => box)).toEqual([[0.6, 0.2, 1, 0.4]])
+    expect(linesInPiece([line([0.3, 0.2, 0.6, 0.4])], [0.5, 0, 1, 1])).toEqual([])
   })
 })

@@ -16,6 +16,7 @@ interface Renderer {
   dropPrefetch(): void
   clear(): void
   stats(): { queued: number; running: number }
+  peekAny(url: string, page: number): Canvas | undefined
 }
 // By a name the type checker does not follow: the window's code is checked with the window's own settings.
 const module = '../src/renderer/src/pdf/renderer'
@@ -53,4 +54,13 @@ it('what is on the screen is never dropped, also when it was begun for later', a
   await finishAll()
   expect(await shown).toBe(await ahead)
   expect(renderer.stats()).toMatchObject({ queued: 0, running: 0 })
+})
+
+it('offers a cached picture of a page drawn before it was turned while it is drawn anew', async () => {
+  void renderer.render('turn-cache', 1, size)
+  await finishAll()
+  const TURNS = '../src/renderer/src/state/page-turns'
+  const { pageTurns } = await import(TURNS) as { pageTurns: { choose(url: string, turned: string, work: string | null): void } }
+  pageTurns.choose('turn-cache', '10', null)
+  expect(renderer.peekAny('turn-cache', 1)).toBeInstanceOf(Canvas)
 })

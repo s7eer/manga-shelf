@@ -22,8 +22,15 @@ export const toOpened = (given: GivenWork): OpenedWork => ({ ...recall(seriesOf(
 export function grown(work: OpenedWork, given: GivenWork): OpenedWork {
   const old = new Map(work.series.chapters.map((chapter) => [chapter.key, chapter]))
   const chapters = keepChapterKeys(work.series.chapters, given.scan.chapters, given.scan.rootPath).map((chapter: ScannedChapter): Chapter => {
-    const { pageCount, widePages, ...known } = old.get(chapter.key) ?? {}
-    return { ...chapter, ...(pageCount ? { pageCount } : {}), ...(widePages ? { widePages } : {}), ...pairFacts(known) }
+    const oldChapter = old.get(chapter.key)
+    const { pageCount, widePages, ...known } = oldChapter ?? {}
+    const variants = chapter.variants.map((variant) => {
+      const saved = oldChapter?.variants.find((entry) => entry.name === variant.name && entry.file === variant.file)
+      return saved
+        ? { ...variant, ...(saved.pageCount ? { pageCount: saved.pageCount } : {}), ...(saved.widePages ? { widePages: saved.widePages } : {}), ...pairFacts(saved) }
+        : variant
+    })
+    return { ...chapter, ...(pageCount ? { pageCount } : {}), ...(widePages ? { widePages } : {}), ...pairFacts(known), variants }
   })
   const { view, readingDirection, spreadOffset, workKind } = work.series
   const next = recall(seriesOf(given, chapters), given.places)

@@ -163,7 +163,9 @@ export function mergeWebChapters(old: Chapter[], fresh: SourceChapter[], options
   const listed = next.length + fresh.filter((chapter) => chapter.locked).length
   if (!next.length || (listed < old.length / 2 && !oneLanguage)) return { chapters: old, added: [] }
   const before = new Map(old.map((chapter) => [chapter.key, chapter]))
-  const found = next.map((chapter) => keepKnown(chapter, before.get(chapter.key)))
+  // A chapter that waited in `away` and is listed again keeps what was known of it.
+  const earlier = new Map([...(options.waiting ?? []), ...old].map((chapter) => [chapter.key, chapter]))
+  const found = next.map((chapter) => keepKnown(chapter, earlier.get(chapter.key)))
   const chapters = putBack(found, old, chaptersThatStay(old, new Set(found.map((chapter) => chapter.key)), oneLanguage, options))
   // An extra can stand behind the newest chapter for good, and so can a notice called chapter 3000: the last known chapter with a number of its own counts, if there is one.
   const strays = new Set([...[...strayNumbers(fresh)].map((chapter) => chapter.url), ...[...strayNumbers(chapters)].map((chapter) => chapter.file)])

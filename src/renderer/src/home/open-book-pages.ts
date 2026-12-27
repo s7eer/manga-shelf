@@ -11,10 +11,11 @@ import { imagePages, isImageSource, pageBitmap } from '../pdf/sources'
 import { chapterSource, preferredVariant } from '../reader/useChapter'
 import { webImageSrc } from '../state/sources'
 import { letterPage } from '../translate/letter-page'
+import { linesInPiece } from '../translate/pages'
 import { canHaveTitle } from '../translate/titles'
 import { translationStore } from '../translate/store'
 import { linesAsSeen } from '../translate/turned-lines'
-import { PAGE_SHAPE, isDouble, isStrip, lastHalf, opening, pageBelow, type Part, type Shape } from './page-below'
+import { isDouble, isStrip, lastHalf, opening, pageBelow, placeOf, type Part, type Shape } from './page-below'
 
 /**
  * Makes the pictures for the open book on Home: the page read last, the one before it, and the one that
@@ -25,8 +26,6 @@ import { PAGE_SHAPE, isDouble, isStrip, lastHalf, opening, pageBelow, type Part,
 const PICTURE_WIDTH = 860
 /** Pages are worked on no taller than this. */
 const WORK_HEIGHT = 1400
-/** Parts of a strip, counted from its top. */
-const STRETCH: Partial<Record<Part, number>> = { first: 0, second: 1, third: 2 }
 
 const canvasOf = (width: number, height: number): HTMLCanvasElement => {
   const canvas = document.createElement('canvas')
@@ -37,12 +36,8 @@ const canvasOf = (width: number, height: number): HTMLCanvasElement => {
 
 /** A part of a picture on a sheet of its own, no taller than the working height. `width` and `height` are those of the page as it is seen. */
 function cut(image: HTMLCanvasElement | ImageBitmap, turn: Turn, width: number, height: number, part: Part): HTMLCanvasElement {
-  const half = part === 'left' || part === 'right'
-  const stretch = STRETCH[part]
-  const w = half ? width / 2 : width
-  const h = stretch === undefined ? height : Math.min(height, width * PAGE_SHAPE)
-  const x = part === 'right' ? width / 2 : 0
-  const y = stretch === undefined ? 0 : Math.min(h * stretch, height - h)
+  const [left, top, right, bottom] = placeOf(part, { width, height })
+  const x = left * width, y = top * height, w = (right - left) * width, h = (bottom - top) * height
   const scale = Math.min(1, WORK_HEIGHT / h)
   const canvas = canvasOf(w * scale, h * scale)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
@@ -116,11 +111,11 @@ class Pages {
     return { width, height }
   }
 
-  /** A part of a page as a finished picture, with its translation when the whole page shows. */
+  /** A part of a page as a finished picture, with the translation of what lies in it. */
   async picture(page: number, part: Part): Promise<Uint8Array> {
     const opened = await this.open(page), canvas = await opened.part(part)
-    const lines = part === 'whole' ? linesAsSeen(this.translation?.pages[page] ?? [], opened.turn) : undefined
-    return finish(lines?.length ? await letterPage(canvas, lines, this.prefs, 2, canHaveTitle(page, canvas)) : canvas)
+    const seen = linesAsSeen(this.translation?.pages[page] ?? [], opened.turn), lines = part === 'whole' ? seen : linesInPiece(seen, placeOf(part, opened))
+    return finish(lines.length ? await letterPage(canvas, lines, this.prefs, 2, part === 'whole' && canHaveTitle(page, canvas)) : canvas)
   }
 
   release(): void {
@@ -173,7 +168,7 @@ export interface OpenBookSource {
 }
 
 /** How the pages of this edition are turned (shared/turned-pages.ts). */
-const turnedOf = (chapter: Chapter, variant: string | null): string | undefined => (chapter.variants.find(({ name }) => name === variant) ?? chapter).turned
+export const turnedOf = (chapter: Chapter, variant: string | null): string | undefined => (chapter.variants.find(({ name }) => name === variant) ?? chapter).turned
 
 export const translationKeyOf = (series: Series, chapter: Chapter, variant: string | null): string =>
   series.web ? chapter.file : chapterSource(series, chapter, variant).url

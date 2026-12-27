@@ -133,9 +133,12 @@ class PageRenderer {
 
   /** Any cached rendering of this page (used as a placeholder while re-rendering). */
   peekAny(url: string, page: number, piece?: PagePiece): HTMLCanvasElement | undefined {
-    const prefix = this.key(url, page, null, piece)
     let found: HTMLCanvasElement | undefined
-    for (const [key, canvas] of this.cache) if (key.startsWith(prefix)) found = canvas
+    const tail = `${piece ? `/${piece.index}of${piece.of}` : ''}@`
+    for (const turn of [0, 1, 2, 3]) {
+      const prefix = `${url}#${page}${turn ? `~${turn}` : ''}${tail}`
+      for (const [key, canvas] of this.cache) if (key.startsWith(prefix)) found = canvas
+    }
     return found
   }
 

@@ -131,6 +131,14 @@ describe('a work that is open without being in the library', () => {
     expect(read.work.files.size).toBe(1)
   })
 
+  it('remembers the turned pages of a chapter beside the place', () => {
+    const work: OpenedWork = { ...toOpened(given([1099, 1100], [1100])), progress: progress('1100', 2) }
+    const next = changed(work, '1099', (now) => ({ ...now, series: { ...now.series, chapters: now.series.chapters.map((chapter) => (chapter.key === '1099' ? { ...chapter, pageCount: 4, turned: '2200' } : chapter)) } }))
+    expect(next.note).toMatchObject({ path: 'D:\\Downloads\\One Piece 1099.cbz', pages: 4, turned: '2200' })
+    const back = recall(next.work.series, [next.note!])
+    expect(back.series.chapters.find(({ key }) => key === '1099')).toMatchObject({ pageCount: 4, turned: '2200' })
+  })
+
   it('is found again in the library by its files, also as an edition or in a book', () => {
     const work = toOpened(given([1100], [1100])).series
     const there = (to: Series, from = work) => [...sameChapters(from, to)]
@@ -166,6 +174,19 @@ describe('a work that is open without being in the library', () => {
     work.progress.other = { chapterKey: 'gone', page: 3, variant: null }
     expect(placed({})).not.toHaveProperty('other')
     expect(into({ progress: { there: progress('a1', 2, { updatedAt: 99 }) }, bookmarks: { there: [{ id: 'y', chapterKey: 'a2', page: 3, variant: null, createdAt: 1 }] } })).toEqual([['read', 'there', 'a1']])
+  })
+
+  it('brings the turned pages and pairs of the opened file into the chapters of the library', () => {
+    const known = [place('D:\\Manga\\Berserk\\Chapter 1.cbz', { pages: 4, turned: '2200', pairedFrom: [2] })]
+    const work: OpenedWork = { ...recall(series([comic(1)]), known), progress: progress('1', 2) }
+    const to = series([comic(1, { key: 'a1' })], { id: 'there' })
+    const patches: Partial<Series>[] = []
+    moveIn(work, to, sameChapters(work.series, to), { ...emptyLibrary(), progress: { there: progress('a1', 2, { updatedAt: 99 }) } }, {
+      setProgress: () => {}, markRead: () => {}, toggleBookmark: () => {}, learnKind: () => {},
+      updateSeries: (_id, patch) => { patches.push(patch) }
+    })
+    const chapters = patches.find((patch) => 'chapters' in patch)?.chapters
+    expect(chapters?.[0]).toMatchObject({ key: 'a1', pageCount: 4, turned: '2200', pairedFrom: [2] })
   })
 
   it('is called by its title, and by its chapter where that says more', () => {

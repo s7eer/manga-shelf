@@ -4,7 +4,7 @@ import { wasSeen } from '../../../shared/page-sides'
 import type { ReaderMode, Spot } from '../../../shared/types'
 import { besideChapter } from '../../../shared/next-up'
 import { pairFacts } from '../../../shared/page-facts'
-import { seenFacts, seenSides, seenWide } from '../../../shared/turned-pages'
+import { seenFacts, seenSides, seenWide, turnAt, turnSize } from '../../../shared/turned-pages'
 import { stripFromShapes } from '../../../shared/work-view'
 import { variantLabel } from '../../../shared/scan-rules'
 import { bookmarkAt } from '../../../shared/bookmarks'
@@ -27,7 +27,7 @@ import { onDocumentFailure } from '../pdf/documents'
 import { RenderingCancelledException } from 'pdfjs-dist'
 import { getPageSize, pageRenderer, peekFileSize, peekPageSize } from '../pdf/renderer'
 import { queueMetadataScan } from '../pdf/metadataScanner'
-import { boxStyle, computeLayout, inDots, stageStyle, type Layout } from '../reader/layout'
+import { boxStyle, computeLayout, DEFAULT_SIZE, inDots, stageStyle, type Layout } from '../reader/layout'
 import { PageCanvas } from '../reader/PageCanvas'
 import { FlipLeaf, makeFlip, type FlipSpec } from '../reader/FlipLeaf'
 import { chapterSource, forgetOpened, preferredVariant, useChapterInfo, whenWhole, type ChapterInfo } from '../reader/useChapter'
@@ -284,7 +284,11 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   }, [series, info, chapterKey, markPage, variant, downwards, toggleBookmark]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------- pages on screen ---------- */
-  const sizeOf = useCallback((page: number) => (info ? peekPageSize(info.url, page) : undefined), [info, turned, sizeTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sizeOf = useCallback((page: number) => {
+    if (!info) return undefined
+    const size = peekPageSize(info.url, page), turn = turnAt(info.url, page)
+    return size ?? (turn ? turnSize(DEFAULT_SIZE, turn) : undefined)
+  }, [info, turned, sizeTick]) // eslint-disable-line react-hooks/exhaustive-deps
   const layoutFor = useCallback(
     (s: Step): Layout => computeLayout({ step: s, sizeOf, available, fit, zoom, direction }),
     [sizeOf, available, fit, zoom, direction]
