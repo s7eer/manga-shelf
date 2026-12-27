@@ -129,7 +129,7 @@ describe('one bubble anew', () => {
     expect(claudePrompt(asked[0])).toContain('found the line of this bubble bad')
     expect(chatgptPrompt(asked[0])).toContain('0-1000 scale')
     expect(claudePrompt({ ...asked[0], notes: 'قل وش' })).toContain('own wishes')
-    expect(claudePrompt({ ...asked[0], mend: undefined })).toContain('One item per bubble')
+    expect(claudePrompt({ ...asked[0], mend: undefined })).toContain('everything in a bubble')
   })
   it('takes no second one at a time, and Stop for a chapter does not end it', async () => {
     let end = (): void => {}

@@ -27,8 +27,12 @@ const MARK_BELOW = 0.5
 /** Which words may go on in the next row: none, one with marks behind it, or a cry as well. */
 export type Parted = 'none' | 'marks' | 'cry'
 
-/** A cry in pieces of two letters or more, which can stand in rows of their own; any other word stays whole. */
+/** Shorter cries stay whole: a word of five letters in two rows looks torn, and is not read as one. */
+const LONG_CRY = 7
+
+/** A long cry in pieces of two letters or more, which can stand in rows of their own; any other word stays whole. */
 function piecesOf(word: string): string[] {
+  if (word.replace(/\P{L}/gu, '').length < LONG_CRY) return [word]
   const ends = new Set(DRAWN_OUT.flatMap((run) => [...word.matchAll(run)].flatMap(({ 0: all, 1: one, index }) => Array.from({ length: all.length / one.length - 1 }, (_, at) => index + (at + 1) * one.length))))
   const out: string[] = []
   let from = 0

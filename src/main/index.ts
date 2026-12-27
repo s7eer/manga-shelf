@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, systemPreferences } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { promises as fsp } from 'node:fs'
+import { promises as fsp, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
@@ -2060,7 +2060,7 @@ if (!hasInstanceLock) {
         pagesHere: async (sourceId, chapterUrl) => await savedChapters.pages(chapterUrl) ?? sourceService.pagesHere(sourceId, chapterUrl),
         fakes: !app.isPackaged && (fakeAi.claude || fakeAi.chatgpt) ? fakeAi : undefined,
         early: !app.isPackaged && process.env.MANGA_SHELF_EARLY_PAGES === '1',
-        isTrial: !app.isPackaged && process.env.MANGA_SHELF_TRY_WORDS === '1'
+        rules: !app.isPackaged && process.env.MANGA_SHELF_TRY_RULES ? readFileSync(process.env.MANGA_SHELF_TRY_RULES, 'utf8').trim() : undefined
       })
       stopTranslation = translation.stop
       registerMovedSaved(ipcMain, () => ({ saved: savedChapters, texts: siteTexts, pages: translation.pages, novels: translation.novels }))

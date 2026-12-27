@@ -36,8 +36,8 @@ export interface TranslatorOptions {
   earlier?: (sourceUrl: string) => string[]
   /** Knows chapters again whose file lies elsewhere now. */
   places?: KnownPlaces<TranslationKey>
-  /** Ask with the rules that are being tried (see translate-prompt.ts). */
-  isTrial?: boolean
+  /** Ask with these rules, which are being tried (see translate-prompt.ts). */
+  rules?: string
   /** Pass pages on while the rest is still being written (PAGES_ARRIVE_EARLY). */
   early?: boolean
 }
@@ -214,7 +214,7 @@ export class Translator {
       const names = await this.names.forPages(request.work, context)
       const { style, notes } = this.prefs()
       const arrivals = this.options.early && WRITES_ALONG[request.translator] && onArrival ? this.arrivals(request, onArrival) : null
-      const reply = await this.options.engines[request.translator].ask({ ...request, context, names, style, notes, isTrial: this.options.isTrial }, RUN_TIMEOUT_MS, control.signal, arrivals?.take)
+      const reply = await this.options.engines[request.translator].ask({ ...request, context, names, style, notes, rules: this.options.rules }, RUN_TIMEOUT_MS, control.signal, arrivals?.take)
       await arrivals?.done()
       if (!reply.ok) return reply
       const text = reply.tiles.flat().map((line) => line.text).join('\n')

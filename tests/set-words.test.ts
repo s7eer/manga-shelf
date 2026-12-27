@@ -131,6 +131,9 @@ describe('words that may go on in the next row', () => {
   /** A place as high as a panel, and the old cry from its top to its bottom. */
   const high = room(80, 400, false, [15, 20, 65, 380])
 
+  it('leaves a short cry whole, also in a tall place: in two rows it looks torn', () => {
+    for (const cry of ['هاااه!', 'بوووم', 'آآآآه!']) expect(rows(cry, high, 'cry', { largest: 40, smallest: 10 }), cry).toEqual([cry])
+  })
   it('lets a cry go down a tall place in pieces, and loses no letter', () => {
     const cry = `و${'آ'.repeat(9)}ه!!`, whole = setWords(cry, high, LETTERS, { ...SIZES, largest: 40 }), down = setWords(cry, high, LETTERS, { ...SIZES, largest: 40, parted: 'cry' })
     expect(whole.rows).toHaveLength(1)

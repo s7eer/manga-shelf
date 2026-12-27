@@ -1,13 +1,13 @@
 /**
- * Has chapters that are translated already translated once more, with the question that is being tried (`triedRules` in src/main/translate-prompt.ts), and
- * lays the new lines beside the old ones. The app itself goes on with the usual question. It uses the plan of whoever runs it, so without --go it only
- * says what it would do. The app has to be built (npm run build:app); its window stays out of sight.
+ * Has chapters that are translated already translated once more and lays the new lines beside the old ones: with other rules for the translator, or with
+ * those of the app (`rules` in src/main/translate-prompt.ts), which shows how much changes by itself, for no two answers are the same. It uses the plan of
+ * whoever runs it, so without --go it only says what it would do. The app has to be built (npm run build:app); its window stays out of sight.
  *
  *   node scripts/try-words.mjs D:/Data/example              says how many pages and requests that are, and asks nothing
  *   node scripts/try-words.mjs D:/Data/example --stand-in   goes through all of it with a stand-in for the translator, which costs nothing
  *   node scripts/try-words.mjs D:/Data/example --go         asks Claude; with --chatgpt ChatGPT
  *   --only=one,two     only these chapters
- *   --usual            asks with the question of the app instead: no two answers are the same, and this shows how much changes by itself
+ *   --rules=D:/Data/rules.txt     the rules to try, in place of those of the app; {box} stands where they say how a box is given
  *
  * The folder holds one folder for each chapter, as for tests/lettering/measure.mjs: its pages, named by their numbers, and its translation as
  * translation.json. about.json beside it can say { "work": "...", "chapter": "..." }. A folder names/ beside the chapters is the book of names to begin
@@ -24,6 +24,8 @@ const words = process.argv.slice(2), given = words.find((word) => !word.startsWi
 const only = words.find((word) => word.startsWith('--only='))?.slice(7).split(','), translator = words.includes('--chatgpt') ? 'chatgpt' : 'claude'
 /** Pages that go in one request (TILES_PER_REQUEST). */
 const AT_ONCE = 24
+const tried = words.find((word) => word.startsWith('--rules='))?.slice(8), rules = tried && resolve(tried)
+if (rules && !readFileSync(rules, 'utf8').includes('{box}')) { console.log('The rules have to say how a box is given: {box}'); process.exit(1) }
 if (!given || !existsSync(given)) { console.log('Which chapters? For example: node scripts/try-words.mjs D:/Data/example'); process.exit(1) }
 
 const folder = resolve(given), numbered = (at) => readdirSync(at).filter((name) => /^\d+\.(jpe?g|png|webp|avif)$/i.test(name)).sort((a, b) => parseInt(a) - parseInt(b))
@@ -54,7 +56,7 @@ writeFileSync(join(DATA, 'settings.json'), JSON.stringify({ autoLookupOnline: fa
 // Names that are written in one way already: the folder names/ out of the translations of an app.
 if (existsSync(join(folder, 'names'))) cpSync(join(folder, 'names'), join(DATA, 'translations/names'), { recursive: true })
 
-const env = { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', MANGA_SHELF_TRY_WORDS: words.includes('--usual') ? '0' : '1', ...(isStandIn ? { MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), MANGA_SHELF_FAKE_CODEX: resolve(ROOT, 'tests/fixtures/fake-codex.mjs') } : {}) }
+const env = { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', ...(rules ? { MANGA_SHELF_TRY_RULES: rules } : {}), ...(isStandIn ? { MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), MANGA_SHELF_FAKE_CODEX: resolve(ROOT, 'tests/fixtures/fake-codex.mjs') } : {}) }
 const { app, page } = await launchApp({ userData: DATA, env })
 const rows = []
 try {
