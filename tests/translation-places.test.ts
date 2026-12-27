@@ -40,7 +40,7 @@ function manga(root: string): { cbz: string; pictures: string; book: string } {
   writeFileSync(join(root, 'Berserk', 'Novel v01.epub'), 'a book')
   return { cbz: join(root, 'Berserk', 'Chapter 1.cbz'), pictures: join(root, 'Berserk', 'Chapter 2'), book: join(root, 'Berserk', 'Novel v01.epub') }
 }
-const comic = (path: string, kind: 'zip' | 'images') => ({ sourceUrl: chapterSourceUrl('', '', kind, path), pageCount: 3 })
+const comic = (path: string, kind: 'zip' | 'images') => ({ language: 'ar' as const, sourceUrl: chapterSourceUrl('', '', kind, path), pageCount: 3 })
 const chapterOf = (path: string) => novelRefKey({ from: 'file', path, id: 'c4' })
 
 describe('a translated chapter', () => {
@@ -191,7 +191,7 @@ describe('a translated chapter', () => {
 
   it('of a site is known by its address alone', async () => {
     const { comics, directory } = pc()
-    await comics.save({ sourceUrl: 'https://hazelwood.example/manga/x/1/', pageCount: 3 }, lines('x'))
+    await comics.save({ language: 'ar', sourceUrl: 'https://hazelwood.example/manga/x/1/', pageCount: 3 }, lines('x'))
     expect(readdirSync(directory).filter((name) => name === 'places.json')).toEqual([])
   })
 })

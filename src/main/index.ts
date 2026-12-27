@@ -1,12 +1,13 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, systemPreferences } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { promises as fsp, readFileSync } from 'node:fs'
+import { existsSync, promises as fsp, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { installProtocol, registerScheme } from './protocol'
 import { LibraryStore, parseStoredLibrary, prepareLibraryForSave } from './library-store'
 import { dataFolderProblem, ownDataFolder } from './data-folder'
 import { cleanupStorage } from './fs-safe'
+import { firstLanguage } from './first-language'
 import { isValidSettingsText, SettingsStore } from './settings-store'
 import { leastSize, placeAgain } from './window-place'
 import { scanEditionFolder, scanFolder } from './scanner'
@@ -89,7 +90,6 @@ import { ChapterNumbers } from './feed/chapter-numbers'
 import { NumberRules } from './feed/number-rules'
 import { NumberStore } from './feed/number-store'
 import { FeedStore } from './feed/store'
-import { DEFAULT_TRANSLATE_PREFS } from '../shared/translate-prefs'
 import { TRANSLATION_ENDING } from '../shared/translation-ending'
 import { isScreen, screenClass, type ScreenHeight } from '../shared/upscale-size'
 import { EnhanceManager } from './enhance'
@@ -118,6 +118,8 @@ if (ownFolder) app.setPath('userData', ownFolder)
 if (ownFolder && !process.env.MANGA_SHELF_USER_DATA) console.log(`Manga Shelf from the source keeps its library in ${ownFolder}. The installed app has its own.`)
 
 const userDataPath = app.getPath('userData')
+/** Neither settings nor a library: nobody has used the app here yet. */
+const isFirstStart = !['settings.json', 'library.json'].some((name) => existsSync(join(userDataPath, name)))
 const settings = new SettingsStore(userDataPath)
 const startupSettings = settings.load()
 
@@ -1755,6 +1757,7 @@ if (!hasInstanceLock) {
     try {
       Menu.setApplicationMenu(null)
       app.setAppUserModelId('app.mangashelf.reader')
+      if (isFirstStart) settings.startWith(firstLanguage(app.getPreferredSystemLanguages()))
       const userData = app.getPath('userData')
       // Bounded retention: keep the newest five quarantine copies and delete
       // temp files older than a day. Only after the single-instance lock, and
@@ -2038,12 +2041,12 @@ if (!hasInstanceLock) {
         readSite: (sourceId, url) => sourceService.novelChapter(sourceId, url),
         translate: (request, onArrival) => translation.novels.translate(request, onArrival),
         cancel: () => translation.novels.cancel(),
-        loadTranslation: (key) => translation.novels.load(key),
-        saveTranslation: (key, value) => translation.novels.save(key, value),
-        forgetTranslation: (key, work) => translation.novels.forget(key, work),
+        loadTranslation: (key, language) => translation.novels.load(key, language),
+        saveTranslation: (key, value, language) => translation.novels.save(key, value, language),
+        forgetTranslation: (key, work, language) => translation.novels.forget(key, work, language),
         carryTranslations: (moved) => translation.novels.carry(moved),
-        names: (work) => translation.novels.namesOf(work),
-        setName: (work, name, arabic) => translation.novels.setName(work, name, arabic),
+        names: (work, language) => translation.novels.namesOf(work, language),
+        setName: (work, name, written, language) => translation.novels.setName(work, name, written, language),
         carryNames: (from, to) => translation.novels.carryNames(from, to),
         openSpeechSettings: () => { if (externalLinksEnabled) void shell.openExternal('ms-settings:speech').catch((error) => console.error('The speech settings could not be opened', error)) }
       }))
@@ -2052,7 +2055,7 @@ if (!hasInstanceLock) {
         isAllowedFile,
         titlesOf: (work) => stories.titlesOf(work),
         prefs: {
-          get: () => settings.get().translate ?? DEFAULT_TRANSLATE_PREFS,
+          get: (language) => settings.translatePrefs(language),
           set: (prefs) => { settings.setTranslatePrefs(prefs) }
         },
         choice: { get: () => settings.get().translator ?? null, set: (id) => { settings.setTranslator(id) } },

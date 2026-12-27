@@ -1,5 +1,6 @@
 /* Mending a bubble: the red stroke beside it, and writing into it by hand (translate/MendMarks.tsx, translate/WriteBubble.tsx). */
 .mend-mark { position: absolute; display: block; width: clamp(3px, .5%, 5px); min-height: 14px; margin-inline-start: clamp(3px, 1%, 9px); border-radius: var(--r-press); background: var(--accent); pointer-events: none; transform: skewX(var(--lean)); }
+.mend-mark[data-side="left"] { margin-inline: 0 clamp(3px, 1%, 9px); }
 .mend-mark[data-state="waits"] { opacity: .55; }
 .mend-mark[data-state="works"] { animation: mend-works 1.3s ease-in-out infinite alternate; }
 @keyframes mend-works { from { transform: skewX(var(--lean)) scaleY(.3); } to { transform: skewX(var(--lean)) scaleY(1); } }

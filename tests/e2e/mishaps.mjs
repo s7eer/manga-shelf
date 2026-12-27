@@ -168,7 +168,7 @@ if (!only || only === 2) {
   await until(() => readdirSync(join(userData, 'covers')).length)
   const opened = [await open(1), !has7z || await open(2)]
   await page.evaluate(async () => {
-    for (const [name, arabic] of [['Touka', 'توكا'], ['Kaneki', 'كانيكي']]) await window.mangaShelf.setWorkName('Silver Road', name, arabic)
+    for (const [name, arabic] of [['Touka', 'توكا'], ['Kaneki', 'كانيكي']]) await window.mangaShelf.setWorkName('Silver Road', name, arabic, 'ar')
     await window.mangaShelf.renameSite((await window.mangaShelf.listSources()).find(({ name }) => name === 'My Site').id, 'My Best Site')
   })
   await sleep(300)
@@ -178,8 +178,8 @@ if (!only || only === 2) {
     await page.waitForSelector('.series-card')
     const again = [await open(1), !has7z || await open(2)]
     ok(opened.every(Boolean) && again.every(Boolean), `${time} after a power cut: a CBR${has7z ? ' and a CB7' : ''} that were opened before it open again`)
-    const names = await page.evaluate(() => window.mangaShelf.getWorkNames('Silver Road'))
-    ok(names.some(({ arabic }) => arabic === 'توكا') && names.some(({ arabic }) => arabic === 'كانيكي'), `the names of the work are kept: ${names.map(({ arabic }) => arabic).join(', ')}`)
+    const names = await page.evaluate(() => window.mangaShelf.getWorkNames('Silver Road', 'ar'))
+    ok(names.some(({ written }) => written === 'توكا') && names.some(({ written }) => written === 'كانيكي'), `the names of the work are kept: ${names.map(({ written }) => written).join(', ')}`)
     await goHome(page)
     await page.click('[data-testid=topbar-browse]')
     await openSheet(page)

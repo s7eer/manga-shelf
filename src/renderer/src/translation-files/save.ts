@@ -30,8 +30,9 @@ export async function saveTranslations(work: Work, translated: readonly Translat
   }
   if (onStep?.(wanted.length) === false) return null
   const { title, web, anilist } = work
+  const language = translated[0]?.key.language ?? 'ar'
   const also = [...new Set([anilist?.title, anilist?.english, anilist?.romaji, anilist?.native, web && nameFromUrl(web.url)])].filter((name): name is string => !!name && name !== title)
   return window.mangaShelf.saveTranslationFile({
-    work: title, title, also, ...(anilist ? { anilist: anilist.id } : {}), ...(web ? { site: { id: web.sourceId, url: web.url } } : {}), chapters: wanted
+    language, work: title, title, also, ...(anilist ? { anilist: anilist.id } : {}), ...(web ? { site: { id: web.sourceId, url: web.url } } : {}), chapters: wanted
   })
 }

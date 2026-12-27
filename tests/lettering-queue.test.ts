@@ -3,6 +3,7 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TILES_PER_REQUEST, type ChapterTranslation, type TranslateReply, type TranslateRequest } from '../src/shared/translate'
+import { DEFAULT_TRANSLATE_PREFS, type TranslatePrefs } from '../src/shared/translate-prefs'
 
 /** Modules of the page: their types belong to the other half of the project. */
 const PAGE = '../src/renderer/src/translate/'
@@ -61,6 +62,25 @@ describe('the pages of a chapter', () => {
     }
     expect(await look(true)).toBe(0)
     expect(await look(false)).toBe(1)
+  })
+  it('are lettered again when another font or size is chosen in another window', async () => {
+    let prefs: TranslatePrefs = { ...DEFAULT_TRANSLATE_PREFS }
+    let tell: (prefs: TranslatePrefs) => void = () => {}
+    vi.stubGlobal('window', { mangaShelf: {
+      loadMends: async () => ({ kept: [], shown: [] }),
+      getTranslatePrefs: async () => prefs,
+      onTranslatePrefsChanged: (listener: (prefs: TranslatePrefs) => void) => { tell = listener; return () => {} }
+    } })
+    const store = await load()
+    store.put(reader.sourceUrl, { version: 1, pageCount: reader.pageCount, pages: { 1: [{ box: [0.1, 0.1, 0.4, 0.2], text: 'Hello' }] } })
+    store.prepare(reader, 1)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(made.overlays).toBe(1)
+    prefs = { ...prefs, font: 'plex' }
+    tell(prefs)
+    store.prepare(reader, 1)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(made.overlays).toBe(2)
   })
   it('do not stay in memory as they were sent, while others are still being translated', async () => {
     setFlagsFromString('--expose_gc')

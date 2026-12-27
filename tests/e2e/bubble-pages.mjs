@@ -73,10 +73,10 @@ export async function drawPages(folder, strip) {
         // The box of a line of text is taller than its letters.
         places[id] = { page: at + 1, box: [Math.max(0, x / W), (y + height * 0.12) / H, (x + width) / W, (y + height * 0.9) / H] }
       }
-      items.push(said.filter(({ ar }) => ar).map(({ id, ar, by, with: other }) => {
+      items.push(said.filter(({ ar }) => ar).map(({ id, ar, en, by, with: other }) => {
         const [l, t, r, b] = places[id].box, two = other && places[other].box
         const box = two ? [Math.min(l, two[0]), Math.min(t, two[1]), Math.max(r, two[2]), Math.max(b, two[3])] : by ? [l + by[0] * (r - l), t + by[1] * (b - t), r + by[2] * (r - l), b + by[3] * (b - t)] : [l, t, r, b]
-        return { box, arabic: ar }
+        return { box, arabic: ar, english: en.join(' ') }
       }))
       writeFileSync(join(folder, `${String(at + 1).padStart(2, '0')}.png`), await page.screenshot({ type: 'png' }))
     }

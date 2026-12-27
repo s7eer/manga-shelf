@@ -1,15 +1,15 @@
 /* Translations as files (translation-files/): the mark in the lists of chapters, and the dialog. */
-.chapter-arabic { flex: none; color: var(--muted); font: 500 var(--t-small)/1 var(--font); }
+.chapter-translated { flex: none; color: var(--muted); font: 500 var(--t-small)/1 var(--font); }
 /* On a plate it stands beside the number, or under it when that is a long one; in a row after the name, and on the page of a site before the date. */
-.is-plates .chapter-label:has(.chapter-arabic) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); }
-.is-plates .chapter-label:has(.chapter-arabic) > .chapter-name { order: 2; flex-basis: 100%; }
-.is-plates .chapter-arabic { order: 1; white-space: nowrap; }
-.is-plates .chapter-label:not(:has(.chapter-no)) > .chapter-arabic { order: 3; }
-.is-rows .chapter-arabic { order: 1; }
-.series-page .chapter-row.is-active .chapter-arabic { color: var(--soft); }
-.source-chapter-lists:has(.chapter-arabic) .source-chapter { --end: 132px; }
+.is-plates .chapter-label:has(.chapter-translated) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); }
+.is-plates .chapter-label:has(.chapter-translated) > .chapter-name { order: 2; flex-basis: 100%; }
+.is-plates .chapter-translated { order: 1; white-space: nowrap; }
+.is-plates .chapter-label:not(:has(.chapter-no)) > .chapter-translated { order: 3; }
+.is-rows .chapter-translated { order: 1; }
+.series-page .chapter-row.is-active .chapter-translated { color: var(--soft); }
+.source-chapter-lists:has(.chapter-translated) .source-chapter { --end: 132px; }
 /* The button that saves a chapter lies over the other end. */
-.source-chapter-end > .chapter-arabic { margin-inline-end: auto; }
+.source-chapter-end > .chapter-translated { margin-inline-end: auto; }
 
 .app-dialog#translation-file-dialog { width: min(calc(100% - 32px), 460px); }
 #translation-file-dialog .field { margin-block-start: var(--s4); }

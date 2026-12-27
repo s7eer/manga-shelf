@@ -5,7 +5,7 @@
  */
 import { chosenIn } from '../../shared/chosen'
 import { normalizeDownloadFolders, REMOVED_WORK, workKey } from '../../shared/download-folders'
-import { DEFAULT_TRANSLATE_PREFS } from '../../shared/translate-prefs'
+import { DEFAULT_TRANSLATE_PREFS, defaultTranslatePrefs } from '../../shared/translate-prefs'
 import { joinLooks } from '../../shared/look/choice'
 import type { AppSettings } from '../../shared/types'
 
@@ -43,7 +43,10 @@ export function joinSettings(chosen: AppSettings, theirs: AppSettings, { ids, he
   next.autoLookupOnline = own.autoLookupOnline && theirs.autoLookupOnline
   next.autoUpdate = own.autoUpdate && theirs.autoUpdate
   if (own.look && theirs.look) next.look = joinLooks(own.look, theirs.look)
+  // In a new app nobody has chosen the language of translations. A backup that names none is of somebody who reads in Arabic.
+  if (isFresh) { if (theirs.translateInto) next.translateInto = theirs.translateInto; else delete next.translateInto }
   if (own.translate && theirs.translate) next.translate = { ...theirs.translate, ...chosenIn(own.translate, DEFAULT_TRANSLATE_PREFS) }
+  if (own.translateEn && theirs.translateEn) next.translateEn = { ...theirs.translateEn, ...chosenIn(own.translateEn, defaultTranslatePrefs('en')) }
 
   // Without its folder each of these would only fail. The app asks for one when it is needed, or has one of its own.
   for (const name of ['webDownloadFolder', 'upscaleOutputFolder', 'weeklyBackupFolder'] as const) {

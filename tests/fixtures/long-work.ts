@@ -102,9 +102,9 @@ const linesOn = ({ jpeg }: TranslateTile): StoryLine[] => JSON.parse(new TextDec
 /** The names a request tells, and how somebody writes who was told these. */
 function pen(told: readonly KnownName[], habit: number, met: ReadonlySet<string>, untold: Set<string>): (name: string) => string {
   const ways = new Map<string, string>()
-  for (const { name, arabic } of told) ways.set(name, arabic)
-  for (const { name, arabic } of told) {
-    const [words, parts] = [name.split(' '), arabic.split(' ')]
+  for (const { name, written } of told) ways.set(name, written)
+  for (const { name, written } of told) {
+    const [words, parts] = [name.split(' '), written.split(' ')]
     // Told how the whole name is written, nobody writes the first name alone in another way.
     if (words.length === parts.length && !name.includes(' of ')) words.forEach((word, index) => { if (!ways.has(word)) ways.set(word, parts[index]) })
   }
@@ -121,7 +121,7 @@ function pen(told: readonly KnownName[], habit: number, met: ReadonlySet<string>
 }
 const GENDERS = new Map(LONG_NAMES.map(({ name, gender }) => [name, gender]))
 const namesOf = (lines: readonly StoryLine[], told: readonly KnownName[], write: (name: string) => string): KnownName[] =>
-  [...new Set(lines.map(({ name }) => name))].filter((name) => !told.some((entry) => entry.name === name)).map((name) => ({ name, arabic: write(name), ...(GENDERS.get(name) ? { gender: GENDERS.get(name) } : {}) }))
+  [...new Set(lines.map(({ name }) => name))].filter((name) => !told.some((entry) => entry.name === name)).map((name) => ({ name, written: write(name), ...(GENDERS.get(name) ? { gender: GENDERS.get(name) } : {}) }))
 
 export interface StandIn extends Engine, TextEngine {
   /** What it was asked for pages, with the names it was told. */
@@ -155,13 +155,13 @@ export function standIn(wait: (request: number) => number = () => 0): StandIn {
     },
     askText: async ({ message }, read) => {
       const request = ++requests
-      const told = Object.entries(JSON.parse(/already used in it:\n(\{.*\})/.exec(message)?.[1] ?? '{}') as Record<string, string>).map(([name, arabic]) => ({ name, arabic }))
+      const told = Object.entries(JSON.parse(/already used in it:\n(\{.*\})/.exec(message)?.[1] ?? '{}') as Record<string, string>).map(([name, written]) => ({ name, written }))
       const write = pen(told, 1 + request * 7, met, untold)
       const lines = (JSON.parse(/paragraphs into Arabic:\n(\[.*\])/.exec(message)![1]) as { text: string }[]).map(({ text }) => lineOf(text))
       const paragraphs = lines.map(({ name, before, after }, index) => ({ n: index + 1, arabic: `${before}${write(name)}${after}` }))
       const names = namesOf(lines, told, write)
       await answered(request, lines)
-      return read({ paragraphs, names, teller: { name: '', gender: '-' } })!
+      return read({ paragraphs, names: names.map(({ name, written, gender }) => ({ name, arabic: written, ...(gender ? { gender } : {}) })), teller: { name: '', gender: '-' } })!
     }
   }
 }

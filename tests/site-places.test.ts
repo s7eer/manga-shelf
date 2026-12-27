@@ -182,7 +182,7 @@ describe('what was kept of chapters while their site had another address', () =>
       novels: new NovelTranslator({ ...shared, directory: join(directory, 'novels'), names, notes: () => '', earlier })
     }
   }
-  const at = (base: string) => ({ page: { sourceUrl: `${base}/manga/a/1/`, pageCount: 1 }, novel: novelRefKey({ from: 'site', sourceId: 'hazelwood', url: `${base}/novel/a/1/` }), text: `${base}/novel/a/1/` })
+  const at = (base: string) => ({ page: { language: 'ar' as const, sourceUrl: `${base}/manga/a/1/`, pageCount: 1 }, novel: novelRefKey({ from: 'site', sourceId: 'hazelwood', url: `${base}/novel/a/1/` }), text: `${base}/novel/a/1/` })
   const text = { title: 'A chapter', blocks: [{ k: 'p' as const, t: 'It was a long road.' }], lang: null, dir: 'ltr' as const }
   const translation = { version: 1 as const, pageCount: 1, pages: { 1: [{ box: [0.1, 0.1, 0.3, 0.2] as [number, number, number, number], text: 'مرحبا' }] } }
   const arabic = { version: 1 as const, count: 1, paragraphs: { 1: 'كان طريقا طويلا.' }, marks: {}, names: {} }

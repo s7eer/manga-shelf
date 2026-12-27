@@ -1,6 +1,7 @@
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { readLanguage, type LanguageId } from '../shared/languages/index'
 import { PAGES_ARRIVE_EARLY, type TranslatorId } from '../shared/translate'
 import type { TranslatePrefs } from '../shared/translate-prefs'
 import type { AiCommand } from './ai-program'
@@ -20,7 +21,7 @@ export interface TranslateIpcOptions {
   /** Every title of the story a work belongs to: they share their names. */
   titlesOf(work: string): readonly string[]
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
-  prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
+  prefs: { get(language?: LanguageId): TranslatePrefs; set(prefs: TranslatePrefs): void }
   /** What a chapter's address, or a name with it inside, was before its site moved. */
   earlier?: (name: string) => string[]
   /** The pages of a site's chapter that are known on this PC, for a translation that leaves as a file. */
@@ -68,8 +69,12 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
   })
   ipcMain.handle('translate:state', () => translator.status())
   ipcMain.handle('translate:choose', (_event, id: unknown) => translator.choose(id))
-  ipcMain.handle('translate:prefs', () => translator.prefs())
-  ipcMain.handle('translate:set-prefs', (_event, change: unknown) => translator.setPrefs(change))
+  ipcMain.handle('translate:prefs', (_event, language: unknown) => translator.prefs(language === undefined ? undefined : readLanguage(language)))
+  ipcMain.handle('translate:set-prefs', (_event, change: unknown) => {
+    const prefs = translator.setPrefs(change)
+    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('translate:prefs-changed', prefs)
+    return prefs
+  })
   ipcMain.handle('translate:load', (_event, key: unknown, work: unknown) => translator.load(key, work))
   ipcMain.handle('translate:save', (_event, key: unknown, value: unknown) => translator.save(key, value))
   ipcMain.handle('translate:forget', (_event, key: unknown, work: unknown) => translator.forget(key, work))
@@ -80,10 +85,10 @@ export function registerTranslation(options: TranslateIpcOptions): { stop(): voi
   ipcMain.handle('translate:mends', (_event, key: unknown, work: unknown) => translator.mends(key, work))
   ipcMain.handle('translate:save-mends', (_event, key: unknown, mends: unknown, work: unknown) => translator.saveMends(key, mends, work))
   ipcMain.handle('translate:load-mended', (_event, key: unknown, work: unknown) => translator.loadMended(key, work))
-  ipcMain.handle('translate:load-sample', () => translator.loadSample())
-  ipcMain.handle('translate:save-sample', (_event, sample: unknown) => translator.saveSample(sample))
+  ipcMain.handle('translate:load-sample', (_event, language: unknown) => translator.loadSample(readLanguage(language)))
+  ipcMain.handle('translate:save-sample', (_event, sample: unknown, language: unknown) => translator.saveSample(sample, readLanguage(language)))
   ipcMain.on('translate:cancel', () => translator.cancel())
-  const novels = new NovelTranslator({ directory: join(directory, 'novels'), engines, names, choice: options.choice, notes: () => options.prefs.get().notes, earlier: options.earlier, places: places.forNovels() })
+  const novels = new NovelTranslator({ directory: join(directory, 'novels'), engines, names, choice: options.choice, notes: (language) => options.prefs.get(language).notes, earlier: options.earlier, places: places.forNovels() })
   registerTranslationFiles(ipcMain, {
     pages: translator, novels, names, places, pagesHere: options.pagesHere,
     isThere: async (sourceUrl) => { const source = parseEnhanceSource(sourceUrl, options.isAllowedFile); return !!source && drives.isThere(source.path) }

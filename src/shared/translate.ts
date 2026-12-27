@@ -4,6 +4,7 @@
  * the person reading translates them, and every line comes back with its place.
  */
 import { inArabicLetters } from './arabic-letters'
+import { languageOf, type LanguageId } from './languages/index'
 
 /** Longest side of a tile sent for translation: sharp enough for small lettering, no larger. */
 export const TILE_MAX = 1600
@@ -43,8 +44,9 @@ export interface TranslationSample {
   lines: TranslatedLine[]
 }
 
-/** Which chapter: its source URL (the reader's own key) and page count. */
+/** Which chapter: its source URL (the reader's own key), page count and language. */
 export interface TranslationKey {
+  language: LanguageId
   sourceUrl: string
   pageCount: number
 }
@@ -69,10 +71,10 @@ export const isTranslator = (value: unknown): value is TranslatorId => TRANSLATO
 export type Gender = 'm' | 'f'
 export const isGender = (value: unknown): value is Gender => value === 'm' || value === 'f'
 
-/** A name of the work and how it is written in Arabic. */
+/** A name of the work and how it is written in the reader's language. */
 export interface KnownName {
   name: string
-  arabic: string
+  written: string
   /** Of a person, once the story has said it (novels). */
   gender?: Gender
 }
@@ -87,6 +89,8 @@ export interface TranslateRequest {
   /** Its number, for the pages that arrive before the answer is whole. */
   id?: number
   translator: TranslatorId
+  /** The language the answer is in. */
+  language: LanguageId
   /** The chapter's own address, and its work: names are kept for the whole work. */
   sourceUrl: string
   work: string
@@ -148,41 +152,43 @@ export function toFractions(value: unknown, width: number, height: number): Box 
 }
 
 /** One page of a model's answer: which tile it is, its lines, and the names that came with it. Null when it is none; single bad lines are dropped. */
-export function readPage(value: unknown, tiles: readonly { width: number; height: number }[]): { tile: number; lines: TranslatedLine[]; names: KnownName[] } | null {
+export function readPage(value: unknown, tiles: readonly { width: number; height: number }[], language: LanguageId = 'ar'): { tile: number; lines: TranslatedLine[]; names: KnownName[] } | null {
   const page = record(value)
   const tile = typeof page?.page === 'number' ? page.page - 1 : -1
+  const key = languageOf(language).key
   if (!tiles[tile] || !Array.isArray(page?.items)) return null
   const lines = page.items.flatMap((raw): TranslatedLine[] => {
     const item = record(raw)
-    const text = cleanLine(item?.arabic)
+    const text = cleanLine(item?.[key])
     const box = toFractions(item?.box, tiles[tile].width, tiles[tile].height)
-    return text && box ? [{ box, text: inArabicLetters(text) }] : []
+    return text && box ? [{ box, text: language === 'ar' ? inArabicLetters(text) : text }] : []
   })
-  return { tile, lines, names: readNames(page.names) }
+  return { tile, lines, names: readNames(page.names, NAMES_SENT, language) }
 }
 
 /** Read the model's answer. Null when it is not an answer at all. */
-export function readAnswer(value: unknown, tiles: readonly { width: number; height: number }[]): TranslatedLine[][] | null {
+export function readAnswer(value: unknown, tiles: readonly { width: number; height: number }[], language: LanguageId = 'ar'): TranslatedLine[][] | null {
   const pages = record(value)?.pages
   if (!Array.isArray(pages)) return null
   const out: TranslatedLine[][] = tiles.map(() => [])
-  for (const page of pages.flatMap((entry) => readPage(entry, tiles) ?? [])) out[page.tile].push(...page.lines)
+  for (const page of pages.flatMap((entry) => readPage(entry, tiles, language) ?? [])) out[page.tile].push(...page.lines)
   return out
 }
 
 /** Names out of a model's answer or a saved list; whatever is not a name is dropped. */
-export function readNames(value: unknown, most = NAMES_SENT): KnownName[] {
+export function readNames(value: unknown, most = NAMES_SENT, language: LanguageId = 'ar'): KnownName[] {
   if (!Array.isArray(value)) return []
+  const key = languageOf(language).key
   return value.flatMap((raw) => {
     const name = cleanLine(record(raw)?.name)
-    const arabic = cleanLine(record(raw)?.arabic)
+    const written = cleanLine(record(raw)?.[key])
     const gender = record(raw)?.gender
-    return name && arabic && name.length <= NAME_MAX && arabic.length <= NAME_MAX ? [{ name, arabic: inArabicLetters(arabic), ...(isGender(gender) ? { gender } : {}) }] : []
+    return name && written && name.length <= NAME_MAX && written.length <= NAME_MAX ? [{ name, written: language === 'ar' ? inArabicLetters(written) : written, ...(isGender(gender) ? { gender } : {}) }] : []
   }).slice(0, most)
 }
 
 /** A saved translation, checked. Null when the file is not one. */
-export function readTranslation(value: unknown, pageCount: number): ChapterTranslation | null {
+export function readTranslation(value: unknown, pageCount: number, language: LanguageId = 'ar'): ChapterTranslation | null {
   const saved = record(value)
   const pages = record(saved?.pages)
   if (saved?.version !== 1 || saved.pageCount !== pageCount || !pages) return null
@@ -195,7 +201,7 @@ export function readTranslation(value: unknown, pageCount: number): ChapterTrans
       const text = cleanLine(line?.text)
       const box = line?.box as Box
       const placed = Array.isArray(box) && box.length === 4 && box.every((part) => typeof part === 'number' && part >= 0 && part <= 1) && box[2] > box[0] && box[3] > box[1]
-      return text && placed ? [{ box, text: inArabicLetters(text) }] : []
+      return text && placed ? [{ box, text: language === 'ar' ? inArabicLetters(text) : text }] : []
     })
   }
   return out

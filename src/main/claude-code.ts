@@ -58,7 +58,7 @@ export class ClaudeCode implements Engine, TextEngine {
     let answer = new AnswerStream()
     const listen = claudePieces((piece) => {
       if (piece === null) { answer = new AnswerStream(); return }
-      for (const page of answer.read(piece).flatMap((entry) => readPage(entry, question.tiles) ?? [])) onPage(page)
+      for (const page of answer.read(piece).flatMap((entry) => readPage(entry, question.tiles, question.language) ?? [])) onPage(page)
     })
     return readClaudeRun(await this.program.run([...claudeArgs(question, true), '--include-partial-messages'], claudeMessage(question), timeoutMs, signal, listen), question)
   }
@@ -90,8 +90,8 @@ export function claudePieces(listen: AnswerListener): (output: string) => void {
 }
 
 /** The pages of a finished run, or why there are none. */
-export const readClaudeRun = (run: AiRun, question: Pick<Question, 'tiles'>): TranslateReply =>
-  readClaude(run, (answer) => replyFrom(answer, question.tiles))
+export const readClaudeRun = (run: AiRun, question: Pick<Question, 'tiles' | 'language'>): TranslateReply =>
+  readClaude(run, (answer) => replyFrom(answer, question.tiles, question.language))
 
 /** What a finished run says: the answer, or why there is none. */
 export function readClaude<T>(run: AiRun, read: (answer: unknown) => T | null): T | Refusal {

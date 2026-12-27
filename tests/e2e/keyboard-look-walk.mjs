@@ -87,7 +87,7 @@ export async function runLook(variants) {
       await look(page, 'home', variant.name, opts)
 
       /* ---------- A series out of files, its names book and the Find online dialog ---------- */
-      await page.evaluate(() => window.mangaShelf.setWorkName('Copper Gate', 'Silver', 'فضي'))
+      await page.evaluate(() => window.mangaShelf.setWorkName('Copper Gate', 'Silver', 'فضي', 'ar'))
       await clearMarks(page); await focusStart(page)
       await enter(page, '[data-focus-key="series-gate"]')
       await page.waitForSelector('#shelf-title'); await page.waitForTimeout(500)

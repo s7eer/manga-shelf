@@ -1,7 +1,7 @@
 /** How the chapters that are here are looked at when a file is compared with them (compare.ts). */
 import { novelRefOf } from '../../../shared/novel'
 import { friendlyMessage } from '../pdf/sources'
-import { numbered } from '../novel/arabic-text'
+import { numbered } from '../novel/translated-text'
 import { layOut } from '../novel/laid'
 import { keyOf, type Look } from './compare'
 import { shapesOnDisk, shapesOnSite } from './shapes'

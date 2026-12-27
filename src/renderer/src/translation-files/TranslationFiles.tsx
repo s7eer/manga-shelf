@@ -1,6 +1,7 @@
 /** Opens translation files, and asks which chapters go into one. It is there once (TranslationWindow.tsx); wishes.ts brings it what is asked for. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apart } from '../../../shared/apart'
+import { languageOf } from '../../../shared/languages/index'
 import type { SourceInfo } from '../../../shared/sources'
 import type { TranslationFile } from '../../../shared/translation-file'
 import { asWrittenHere, isPageOf, siteAddress } from '../../../shared/translation-fit'
@@ -73,9 +74,10 @@ export function TranslationFiles({ adding }: { adding: boolean }) {
     if (leftAlone.length) { setStep({ at: 'result', file, added, leftAlone, undo }); return }
     setStep(null)
     const title = apart(added[0]?.targets[0].work?.title ?? file.title) || 'Translation'
-    if (!added.length) { showNotice(`${title}: you have this translation already.`); return }
+    const language = file.language === 'ar' ? '' : `This is a translation into ${languageOf(file.language).name}. `
+    if (!added.length) { showNotice(`${language}${title}: you have this translation already.`); return }
     const way = wayTo(file, added, latest.current.sources, latest.current.actions.library.progress)
-    showNotice(`${title}: ${chaptersAdded(added)}`, [undoAction(undo), ...(way ? [{ label: 'Read', run: () => latest.current.navigate(way) }] : [])])
+    showNotice(`${language}${title}: ${chaptersAdded(added, file.language)}`, [undoAction(undo), ...(way ? [{ label: 'Read', run: () => latest.current.navigate(way) }] : [])])
   }, [setStep])
 
   /** `at`: the work somebody said it is for. */
@@ -139,6 +141,9 @@ export function TranslationFiles({ adding }: { adding: boolean }) {
   return (
     <Modal open={step !== null} onClose={close} labelledBy="translation-file-title" id="translation-file-dialog">
       <DialogHead id="translation-file-title" title={title} onClose={close} />
+      {step && step.at !== 'choose' && step.at !== 'problem' && step.file.language !== 'ar' && (
+        <p className="micro" data-testid="translation-file-language">This is a translation into {languageOf(step.file.language).name}.</p>
+      )}
       {step?.at === 'looking' && <Looking {...step} />}
       {step?.at === 'problem' && <Problem {...step} onUpdate={() => goTo({ name: 'settings', section: 'updates' })} onClose={close} />}
       {step?.at === 'work' && <WhichWork {...step} works={actions.library.series} onChoose={(work) => act(take(step.file, work))} onSites={() => goTo({ name: 'sources' })} onClose={close} />}

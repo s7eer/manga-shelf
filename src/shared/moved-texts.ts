@@ -2,7 +2,7 @@ import { novelRefKey, novelRefOf } from './novel'
 import type { Chapter, Series } from './types'
 
 /**
- * The Arabic of a novel goes where its chapters go. It is kept under the place of the book, and a book can be moved, get
+ * The translation of a novel goes where its chapters go. It is kept under the place of the book, and a book can be moved, get
  * another name or give way to a longer edition: then the library knows the same chapter in another file. Without this
  * the translation would have to be made, and paid for, once more.
  */

@@ -1,3 +1,4 @@
+import { languageOf, type LanguageId } from '../../../shared/languages/index'
 import type { TranslatedLine } from '../../../shared/translate'
 import { hasBackend } from '../state/library'
 
@@ -16,7 +17,7 @@ const canvasOf = (width: number, height: number): { canvas: HTMLCanvasElement; c
   return { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true })! }
 }
 
-function drawnPage(): SamplePage {
+function drawnPage(language: LanguageId): SamplePage {
   const { canvas, ctx } = canvasOf(740, 1060)
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, 740, 1060)
@@ -44,18 +45,16 @@ function drawnPage(): SamplePage {
   bubble(550, 500, 125, 85)
   bubble(520, 870, 155, 110)
   const line = (text: string, x: number, y: number): TranslatedLine => ({ text, box: [(x - 60) / 740, (y - 30) / 1060, (x + 60) / 740, (y + 30) / 1060] })
+  const spots: [number, number][] = [[540, 170], [150, 230], [195, 520], [550, 500], [520, 870]]
   return {
     picture: canvas,
     own: false,
-    lines: [
-      line('مرحبًا، تشرفت بلقائكما. أنا مدير المتجر.', 540, 170), line('عن إذنكم', 150, 230), line('سمعت أنكما واجهتما إزعاجًا ما؟', 195, 520),
-      line('أريد الخروج من هنا فحسب!', 550, 500), line('في الحقيقة، الأمر أكبر قليلًا من مجرد إزعاج…', 520, 870)
-    ]
+    lines: languageOf(language).samplePage.slice(0, spots.length).map((text, at) => line(text, ...spots[at]))
   }
 }
 
-async function ownPage(): Promise<SamplePage | null> {
-  const saved = hasBackend() ? await window.mangaShelf.loadTranslationSample() : null
+async function ownPage(language: LanguageId): Promise<SamplePage | null> {
+  const saved = hasBackend() ? await window.mangaShelf.loadTranslationSample(language) : null
   if (!saved) return null
   const bitmap = await createImageBitmap(new Blob([saved.jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }))
   const { canvas, ctx } = canvasOf(bitmap.width, bitmap.height)
@@ -64,4 +63,4 @@ async function ownPage(): Promise<SamplePage | null> {
   return { picture: canvas, lines: saved.lines, own: true }
 }
 
-export const samplePage = async (): Promise<SamplePage> => (await ownPage().catch(() => null)) ?? drawnPage()
+export const samplePage = async (language: LanguageId = 'ar'): Promise<SamplePage> => (await ownPage(language).catch(() => null)) ?? drawnPage(language)

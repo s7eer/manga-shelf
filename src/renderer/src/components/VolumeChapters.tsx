@@ -12,8 +12,8 @@ import { useMarking } from '../library/chapter-marks'
 import { markEntries } from '../library/mark-entries'
 import { hasBackend, readSet, useLibrary } from '../state/library'
 import { useUpscaling } from '../state/upscaling'
-import { markId } from '../translation-files/arabic-marks'
-import { ArabicMark, chapterEntries } from '../translation-files/menu'
+import { markId } from '../translation-files/translated-marks'
+import { TranslatedMark, chapterEntries } from '../translation-files/menu'
 import { plural } from './common'
 import { PlaceLeft } from '../reader/WayBackButton'
 import { Icon } from './icons'
@@ -95,7 +95,7 @@ export function VolumeChapters({ series, volume, next, left, reached, anime, ups
               >
                 <span className="chapter-label">
                   {plate.number && <><span className="sr-only">{plate.before} </span><b className="chapter-no">{plate.number}</b></>}
-                  <ArabicMark id={markId(series, chapter)} />
+                  <TranslatedMark id={markId(series, chapter)} />
                   {plate.name && <span className="chapter-name"><bdi>{plate.name}</bdi></span>}
                 </span>
                 <span className="chapter-end" aria-hidden="true">

@@ -300,7 +300,7 @@ test('translation choices and the screen to upscale for survive a restart, and n
   try {
     const store = new SettingsStore(directory)
     store.load()
-    store.setTranslatePrefs({ style: 'saudi', notes: 'أ', font: 'plex', size: 'large' })
+    store.setTranslatePrefs({ language: 'ar', style: 'saudi', notes: 'أ', font: 'plex', size: 'large' })
     store.setUpscaleFor(2160)
     const reloaded = new SettingsStore(directory).load()
     expect(reloaded.translate).toEqual({ style: 'saudi', notes: 'أ', font: 'plex', size: 'large' })

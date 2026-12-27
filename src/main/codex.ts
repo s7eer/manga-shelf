@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path'
 import type { TranslateReply, TranslatorState } from '../shared/translate'
 import { AiProgram, jsonLines, type AiCommand, type AiRun } from './ai-program'
 import { replyFrom, type Engine, type Refusal, type TextEngine } from './translate-engine'
-import { ANSWER_SCHEMA, chatgptMessage, chatgptPrompt, codexArgs, type Question, type TextQuestion } from './translate-prompt'
+import { answerSchema, chatgptMessage, chatgptPrompt, codexArgs, type Question, type TextQuestion } from './translate-prompt'
 
 /** Translating with the person's own ChatGPT plan, through the Codex program they installed. */
 
@@ -66,7 +66,7 @@ export class Codex implements Engine, TextEngine {
   }
 
   ask(question: Question, timeoutMs: number, signal: AbortSignal): Promise<TranslateReply> {
-    return this.run({ system: chatgptPrompt(question), schema: ANSWER_SCHEMA, message: chatgptMessage(question) }, question.tiles.map((tile) => tile.jpeg),
+    return this.run({ system: chatgptPrompt(question), schema: answerSchema(question.language), message: chatgptMessage(question) }, question.tiles.map((tile) => tile.jpeg),
       (answer) => readTiles(answer, question), timeoutMs, signal)
   }
 
@@ -101,11 +101,11 @@ const messageOf = (event: Record<string, unknown>): string => {
 }
 
 /** Boxes come on a 0-1000 scale of each page. */
-const readTiles = (answer: unknown, question: Pick<Question, 'tiles'>): TranslateReply | null =>
-  replyFrom(answer, question.tiles.map(() => ({ width: 1000, height: 1000 })))
+const readTiles = (answer: unknown, question: Pick<Question, 'tiles' | 'language'>): TranslateReply | null =>
+  replyFrom(answer, question.tiles.map(() => ({ width: 1000, height: 1000 })), question.language)
 
 /** The pages of a finished run, or why there are none. */
-export const readCodexRun = (run: AiRun, question: Pick<Question, 'tiles'>): TranslateReply => readCodex(run, (answer) => readTiles(answer, question))
+export const readCodexRun = (run: AiRun, question: Pick<Question, 'tiles' | 'language'>): TranslateReply => readCodex(run, (answer) => readTiles(answer, question))
 
 /** What a finished run says: the answer, or why there is none. */
 export function readCodex<T>(run: AiRun, read: (answer: unknown) => T | null): T | Refusal {

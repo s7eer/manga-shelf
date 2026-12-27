@@ -1,3 +1,4 @@
+import { languageOf, type LanguageId } from '../../../shared/languages/index'
 import type { Lettering, LetteringFont, LetteringSize } from '../../../shared/translate-prefs'
 import { TALL } from './pages'
 import { leastIn, spotsIn, type Axis, type Room, type Spot } from './room'
@@ -24,6 +25,18 @@ export const FACES: Record<LetteringFont, Face> = {
   plex: { family: 'IBM Plex Sans Arabic', weight: 500, scale: 1, line: 1.4 }
 }
 
+/** The faces of a language: Arabic's are `FACES`, English has its own scale and line in the table. */
+export const facesOf = (language: LanguageId = 'ar'): Record<LetteringFont, Face> => languageOf(language).faces
+export const faceOf = (font: LetteringFont, language: LanguageId = 'ar'): Face =>
+  facesOf(language)[font] ?? facesOf(language)[languageOf(language).usualFont]
+
+export const fontFamilyOf = (font: LetteringFont, language: LanguageId = 'ar'): string => {
+  const face = faceOf(font, language)
+  if (language === 'ar') return `"${face.family}", "Readex Pro", "Segoe UI", sans-serif`
+  const other = languageOf(language).fonts.find((one) => one !== font)
+  return `"${face.family}",${other ? ` "${faceOf(other, language).family}",` : ''} "Segoe UI", sans-serif`
+}
+
 const SIZES: Record<LetteringSize, number> = { small: 0.88, medium: 1, large: 1.16 }
 /** The usual lettering on a page 1600 pixels tall. */
 const USUAL = 27
@@ -38,20 +51,20 @@ const EVEN = 1.1
 export const LOUD = 1.5
 
 /** The size in which our letters are as tall as the old ones, 0 when it is not known how tall those were. */
-export const sizeOfOld = ({ font, size }: Lettering, tall: number): number => FACES[font].scale * SIZES[size] * tall / CAPITAL
+export const sizeOfOld = ({ font, size, language = 'ar' }: Lettering, tall: number): number => faceOf(font, language).scale * SIZES[size] * tall / CAPITAL
 
 /**
  * The size a line is to have. Usually it is the same everywhere: old letters are measured in whole pixels, so those of one size seem to differ a
  * little. Where they were larger, `tall` pixels, the new ones are too, and where they were far smaller, somewhat smaller.
  */
-export function sizeFor({ font, size }: Lettering, unit: number, tall = 0): number {
-  const chosen = FACES[font].scale * SIZES[size], usual = USUAL * unit, old = tall / CAPITAL / usual
+export function sizeFor({ font, size, language = 'ar' }: Lettering, unit: number, tall = 0): number {
+  const chosen = faceOf(font, language).scale * SIZES[size], usual = USUAL * unit, old = tall / CAPITAL / usual
   const share = old > EVEN ? Math.min(old, 1 + (old - EVEN) * (LOUD - 1) / (LOUD - EVEN)) : old && old * 1.35 < 1 ? Math.max(old * 1.35, 0.72) : 1
   return chosen * usual * share
 }
 
-export const fontOf = (font: LetteringFont, size: number): string =>
-  `${FACES[font].weight} ${size}px "${FACES[font].family}", "Readex Pro", "Segoe UI", sans-serif`
+export const fontOf = (font: LetteringFont, size: number, language: LanguageId = 'ar'): string =>
+  `${faceOf(font, language).weight} ${size}px ${fontFamilyOf(font, language)}`
 
 /** The letters of a font, in shares of their size. */
 export interface Letters {
@@ -110,14 +123,34 @@ function airOf(axis: Axis, size: number, height: number, rows: Placed[]): { asid
   return { aside, missing: 0.35 * beside ** 2 + 0.4 * above ** 2 }
 }
 
+interface SetOptions {
+  largest: number
+  smallest: number
+  small?: number
+  keep?: boolean
+  parted?: Parted
+  language?: LanguageId
+  names?: readonly string[]
+  usual?: number
+}
+
 /**
  * Sets the words into their room: around the middle of the old lettering, every row as wide as the room is there. Of all ways that fit, the one
  * that is large, evenly filled, away from the edges, shaped like the old lettering and near its place. `largest` is the size wanted, `smallest` the
  * one below which nobody can read it: then the words reach over the edge of the room. Below `small` they are hard to read: a little over the edge is
- * better than that. `keep` holds them to the size of the old lettering, `parted` says which words may go on in the next row.
+ * better than that. `keep` holds them to the size of the old lettering, `parted` says which words may go on in the next row. In English a long
+ * word may take a hyphen when the bubble would otherwise be small.
  */
-export function setWords(text: string, room: Room, letters: Letters, { largest, smallest, small = smallest, keep, parted }: { largest: number; smallest: number; small?: number; keep?: boolean; parted?: Parted }): Words {
-  const said = new Measured(text, letters.width, parted), { height, block: [bl, bt, br, bb] } = room, count = said.words.length
+export function setWords(text: string, room: Room, letters: Letters, options: SetOptions): Words {
+  const plain = layOut(text, room, letters, options, false)
+  const { language = 'ar', usual = options.largest } = options
+  if (language === 'ar' || plain.size >= usual * 0.8) return plain
+  const cut = layOut(text, room, letters, options, true)
+  return cut.size >= plain.size * 1.2 ? cut : plain
+}
+
+function layOut(text: string, room: Room, letters: Letters, { largest, smallest, small = smallest, keep, parted, language = 'ar', names }: SetOptions, hyphenate: boolean): Words {
+  const said = new Measured(text, letters.width, parted, { language, names, hyphenate }), { height, block: [bl, bt, br, bb] } = room, count = said.words.length
   const shape = Math.max(said.isCry ? 0.15 : 0.5, Math.min(8, (br - bl) / (bb - bt))), old = Math.max(br - bl, bb - bt, 1) / 2
   // Without any width there would be no end to making room.
   const span = Math.max(br - bl, 1)

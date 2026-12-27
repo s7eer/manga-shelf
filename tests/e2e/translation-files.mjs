@@ -90,7 +90,7 @@ class Person {
     if (signedIn) rmSync(out)
     this.env = {
       MANGA_SHELF_FAKE_SITE: `http://127.0.0.1:${server.address().port}`, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_LOOKUP_FAIL: '1',
-      MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_SIGNED_OUT: out, FAKE_CLAUDE_LOG: this.log, FAKE_NOVEL_LOG: this.log, FAKE_NOVEL_DELAY: '100', MANGA_SHELF_TRANSLATIONS_TO: SENT
+      MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), FAKE_CLAUDE_SIGNED_OUT: out, FAKE_CLAUDE_LOG: this.log, FAKE_CLAUDE_LINE_EN: 'Where is Tokio? Tell Tokio', FAKE_NOVEL_LOG: this.log, FAKE_NOVEL_DELAY: '100', MANGA_SHELF_TRANSLATIONS_TO: SENT
     }
   }
   file(path, bytes) { return put(join(this.home, path), bytes) }
@@ -166,7 +166,7 @@ class Person {
     const cdp = await this.page.context().newCDPSession(this.page)
     for (const type of ['dragEnter', 'dragOver', 'drop']) { await cdp.send('Input.dispatchDragEvent', { type, x, y, data: { items: [], files: paths, dragOperationsMask: 1 } }); await nap(100) }
   }
-  marks() { return this.page.locator('.chapter-row:has([data-testid=chapter-arabic]) .chapter-button, .source-chapter:has([data-testid=chapter-arabic]) .source-chapter-open').evaluateAll((rows) => rows.map((row) => /\d+/.exec(row.textContent)[0]).join()) }
+  marks() { return this.page.locator('.chapter-row:has([data-testid=chapter-translated]) .chapter-button, .source-chapter:has([data-testid=chapter-translated]) .source-chapter-open').evaluateAll((rows) => rows.map((row) => /\d+/.exec(row.textContent)[0]).join()) }
   close() { return this.app.close() }
 }
 const sent = () => readdirSync(SENT).sort()
@@ -471,7 +471,7 @@ part('novel', async () => {
   await page.click('[data-focus-key=work-more]')
   await page.click('[data-testid=translation-open]')
   await omar.told(/^My harbour: a part of chapter 2: Night 2 is in Arabic now\. Undo Read$/)
-  ok(await until(async () => /^Arabic \d\d%$/.test(await page.textContent('[data-testid=chapter-arabic]'))), `the list says how much of it is there (${await page.textContent('[data-testid=chapter-arabic]')})`)
+  ok(await until(async () => /^Arabic \d\d%$/.test(await page.textContent('[data-testid=chapter-translated]'))), `the list says how much of it is there (${await page.textContent('[data-testid=chapter-translated]')})`)
   await omar.pick(FILE('The Quiet Harbour 2'))
   await page.click('[data-focus-key=work-more]')
   await page.click('[data-testid=translation-open]')
@@ -610,7 +610,7 @@ part('own', async () => {
   await omar.drop([own])
   await omar.told(/^Paper Moon!: a part of chapter 1 is in Arabic now\. Undo Read$/)
   await omar.open('Paper Moon!')
-  ok(await until(async () => await page.locator('[data-testid=chapter-arabic]').allTextContents().then((marks) => marks.join() === 'Arabic 1/8')), 'a chapter with one page of eight is marked as that')
+  ok(await until(async () => await page.locator('[data-testid=chapter-translated]').allTextContents().then((marks) => marks.join() === 'Arabic 1/8')), 'a chapter with one page of eight is marked as that')
   await nap(300)
   await shot(page, 'share-part')
   await goHome(page)
@@ -669,6 +669,91 @@ part('broken', async () => {
   await omar.close()
 })
 
+const nina = new Person('nina', { signedIn: false })
+/** Remembers what is drawn on canvases as words, with the direction they are drawn in. */
+const watchLettering = (page) => page.evaluate(() => {
+  window.__drawn = []
+  if (window.__watching) return
+  window.__watching = true
+  const fill = CanvasRenderingContext2D.prototype.fillText
+  CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) { window.__drawn.push({ text: String(text), direction: this.direction }); return fill.call(this, text, x, y, ...rest) }
+})
+
+part('english', async () => {
+  const stored = (person) => readdirSync(join(person.data, 'translations')).filter((name) => /^[a-f0-9]{40}\.json$/.test(name)).map((name) => [name, readFileSync(join(person.data, 'translations', name), 'utf8')])
+  const monaArabic = stored(mona)
+  const arabicFile = inside('Paper Moon 1 Arabic.mangatranslation')
+  await mona.start()
+  let { page } = mona
+  await page.evaluate(() => window.mangaShelf.setTranslatePrefs({ language: 'en' }))
+  await mona.read('Paper Moon', 1)
+  await page.waitForSelector('#spread .page-host canvas')
+  await watchLettering(page)
+  const askedBefore = mona.asked()
+  await mona.translate()
+  ok(await mona.lettered(), 'mona translates the chapter into English too')
+  const enDrawn = await page.evaluate(() => window.__drawn)
+  ok(enDrawn.some((entry) => entry.direction === 'ltr' && /TOKIO/.test(entry.text) && entry.text === entry.text.toUpperCase()) && enDrawn.filter((entry) => /[A-Za-z]/.test(entry.text)).every((entry) => entry.direction === 'ltr'), `and its English is lettered left to right, in capitals (${enDrawn.map((entry) => entry.text).join('|')})`)
+  ok(await page.evaluate(() => window.mangaShelf.getWorkNames('Paper Moon', 'en')).then((list) => list.some((entry) => entry.name === 'Tokio' && entry.written === 'Tokio')), 'the English names book has the name of the chapter')
+  await mona.view('#save-translation')
+  await mona.told(/^Saved: Paper Moon 1 English\.mangatranslation Show in folder$/)
+  const english = JSON.parse(inside('Paper Moon 1 English.mangatranslation'))
+  ok(english.language === 'en' && english.chapters.length === 1 && english.chapters[0].lines['1'].every((line) => line.text === 'Where is Tokio? Tell Tokio'), 'the English file says its language, and keeps its lines in English')
+  ok(english.names.length === 1 && english.names[0].name === 'Tokio' && english.names[0].english === 'Tokio' && !('arabic' in english.names[0]), 'with its names under the English key')
+  ok(inside('Paper Moon 1 Arabic.mangatranslation') === arabicFile, 'the Arabic file is as it was')
+  ok(monaArabic.every(([name, text]) => readFileSync(join(mona.data, 'translations', name), 'utf8') === text), 'the Arabic translation in her data is untouched')
+  await page.evaluate(() => { window.__drawn = []; return window.mangaShelf.setTranslatePrefs({ language: 'ar' }) })
+  await page.waitForFunction(() => window.__drawn.some((entry) => entry.direction === 'rtl' && /[\u0600-\u06FF]/.test(entry.text)), null, { timeout: 15_000 })
+  ok(await mona.lettered(), 'back in Arabic the same chapter shows its Arabic translation')
+  ok(mona.asked() === askedBefore + 1, 'and nothing more was asked for')
+  ok(monaArabic.every(([name, text]) => readFileSync(join(mona.data, 'translations', name), 'utf8') === text), 'which is untouched')
+  await mona.close()
+
+  setUpOmar()
+  rmSync(join(omar.data, 'translations'), { recursive: true, force: true })
+  await omar.start()
+  page = omar.page
+  await watchLettering(page)
+  await goHome(page)
+  await omar.drop([FILE('Paper Moon 1')])
+  await omar.told(/^Paper Moon!: chapter 1 is in Arabic now\. Undo Read$/)
+  await omar.read('Paper Moon!', 1)
+  await page.waitForSelector('#spread .page-host canvas')
+  await omar.lettered()
+  ok((await page.evaluate(() => window.__drawn)).some((entry) => entry.direction === 'rtl' && /[\u0600-\u06FF]/.test(entry.text)), 'omar reads it in Arabic')
+  await goHome(page)
+  await omar.drop([join(SENT, 'Paper Moon 1 English.mangatranslation')])
+  await omar.told(/^This is a translation into English\. Paper Moon!: chapter 1 is in English now\. Undo Read$/)
+  await omar.read('Paper Moon!', 1)
+  await page.waitForSelector('#spread .page-host canvas')
+  await page.evaluate(() => { window.__drawn = [] })
+  await page.evaluate(() => window.mangaShelf.setTranslatePrefs({ language: 'en' }))
+  await page.waitForFunction(() => window.__drawn.some((entry) => entry.direction === 'ltr' && /TOKIO/.test(entry.text) && entry.text === entry.text.toUpperCase()), null, { timeout: 15_000 })
+  ok(await omar.lettered(), 'in English the chapter from the file is lettered left to right')
+  await omar.open('Paper Moon!')
+  await page.waitForSelector('[data-testid=names-book] .novel-name')
+  ok((await page.textContent('#names-title')) === 'Names in English', 'the English names of the file are on the page of the work')
+  await page.fill('[data-testid=names-book] input[aria-label="Tokio in English"]', 'Tokyo')
+  await page.keyboard.press('Enter')
+  await until(async () => (await page.evaluate(() => window.mangaShelf.getWorkNames('Paper Moon!', 'en'))).some((entry) => entry.name === 'Tokio' && entry.written === 'Tokyo'))
+  await page.evaluate(() => { window.__drawn = [] })
+  await omar.read('Paper Moon!', 1)
+  await page.waitForSelector('#spread .page-host canvas')
+  await page.waitForFunction(() => window.__drawn.some((entry) => entry.direction === 'ltr' && /TOKYO/.test(entry.text) && entry.text === entry.text.toUpperCase()) && window.__drawn.every((entry) => !/TOKIO/.test(entry.text)), null, { timeout: 15_000 })
+  ok(true, 'a name corrected in the English book is corrected in the chapter of the file')
+  await page.evaluate(() => { window.__drawn = []; return window.mangaShelf.setTranslatePrefs({ language: 'ar' }) })
+  await page.waitForFunction(() => window.__drawn.some((entry) => entry.direction === 'rtl' && /[\u0600-\u06FF]/.test(entry.text)), null, { timeout: 15_000 })
+  ok(await omar.lettered(), 'back in Arabic the chapter shows its Arabic translation from the other file')
+  ok(omar.asked() === 0, 'and nothing was asked for')
+  await omar.close()
+
+  nina.sites([])
+  await nina.start()
+  await nina.drop([join(SENT, 'Paper Moon 1 English.mangatranslation')])
+  ok(await until(async () => /^Paper Moon × This is a translation into English\. It is not in your library\. Add the same files first, then open this one again\./.test(await nina.dialog())), `the window that opens it says that it is an English one: ${await nina.dialog()}`)
+  await nina.close()
+})
+
 const wanted = process.argv.slice(2)
 try {
   for (const [name, run] of parts) {
@@ -681,6 +766,7 @@ try {
   await omar.app?.close().catch(() => {})
   await nora.app?.close().catch(() => {})
   await lena.app?.close().catch(() => {})
+  await nina.app?.close().catch(() => {})
   server.close()
 }
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)

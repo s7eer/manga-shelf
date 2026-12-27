@@ -1,3 +1,4 @@
+import type { LanguageId } from './languages/index'
 import { THE, bareWord, isAlsoWord, isMeant } from './ordinary-words'
 import { nameKey } from './title-key'
 
@@ -57,15 +58,28 @@ export const isInLetters = (name: string, arabic: string): boolean => !isMeant(a
 /** A word of a name: as it is on the page, as it is written in Arabic, and as it should be. */
 export type WordOfName = [name: string, from: string, to: string]
 
+const SPACES = /[\s\-‐-―]+/u
+const plainWords = (text: string): string[] => text.split(SPACES).filter(Boolean)
+
 /** The words of a name that are in Arabic letters, each beside its own. None where one way of writing it has more words than the other. */
-export function wordByWord(name: string, from: string, to: string): WordOfName[] {
+export function wordByWord(name: string, from: string, to: string, language: LanguageId = 'ar'): WordOfName[] {
+  if (language !== 'ar') {
+    const [words, now, right] = [name, from, to].map(plainWords)
+    return words.length === now.length && now.length === right.length ? words.map((word, at): WordOfName => [word, now[at], right[at]]) : []
+  }
   const [latin, now, right] = [latinWords(name), arabicWords(from), arabicWords(to)]
   if (latin.length !== now.length || now.length !== right.length) return []
   return latin.flatMap((word, at): WordOfName[] => (isInLetters(word, now[at]) && isInLetters(word, right[at]) ? [[word, now[at], right[at]]] : []))
 }
 
 /** A name with other words in it. `change` gets each one that is in Arabic letters, and how it is called. */
-export function withWords(name: string, arabic: string, change: (word: string, written: string) => string): string {
+export function withWords(name: string, arabic: string, change: (word: string, written: string) => string, language: LanguageId = 'ar'): string {
+  if (language !== 'ar') {
+    const [words, written] = [plainWords(name), plainWords(arabic)]
+    if (written.length !== words.length) return arabic
+    let at = 0
+    return arabic.replace(/[^\s\-‐-―]+/gu, (word) => change(words[at++], word))
+  }
   const latin = latinWords(name)
   if (arabicWords(arabic).length !== latin.length) return arabic
   let at = 0
@@ -89,8 +103,9 @@ const firstEnd = (arabic: string): string => /[ةي]?$/.exec(bareWord(arabicWord
 const isDefinite = (arabic: string): boolean => arabicWords(arabic).length > 1 || THE.test(bareWord(arabic))
 
 /** What to correct where a name is written `from` and should be `to`; null when both are right, or when nobody can say. */
-export function difference(name: string, from: string, to: string, person = false): Difference | null {
+export function difference(name: string, from: string, to: string, person = false, language: LanguageId = 'ar'): Difference | null {
   if (from === to) return null
+  if (language !== 'ar') return { everywhere: true, words: [[name, from, to]] }
   const [now, right] = [arabicWords(from), arabicWords(to)]
   const whole = (everywhere: boolean): Difference => ({ everywhere: everywhere && (now.length > 1 || saysEnough(from)), words: [[name, from, to]] })
   if (without(from) === without(to)) return whole(true)

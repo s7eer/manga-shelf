@@ -22,7 +22,7 @@ describe('letters and marks that are always right', () => {
     const box = [10, 10, 90, 40]
     expect(readAnswer({ pages: [{ page: 1, items: [{ box, arabic: 'یوم' }] }] }, [{ width: 100, height: 100 }])![0][0].text).toBe('يوم')
     expect(readTranslation({ version: 1, pageCount: 1, pages: { 1: [{ box: [0.1, 0.1, 0.2, 0.2], text: 'یوم' }] } }, 1)!.pages[1][0].text).toBe('يوم')
-    expect(readNames([{ name: 'Kiri', arabic: 'کیری' }])).toEqual([{ name: 'Kiri', arabic: 'كيري' }])
+    expect(readNames([{ name: 'Kiri', arabic: 'کیری' }])).toEqual([{ name: 'Kiri', written: 'كيري' }])
     expect(cleanArabic('یوم')).toBe('يوم')
     expect(readMends([{ page: 1, over: [], lines: [{ box: [0.1, 0.1, 0.2, 0.2], text: 'یوم', by: 'hand' }] }], 1)[0].lines[0].text).toBe('يوم')
     expect(readNovelTranslation({ version: 1, count: 1, paragraphs: { 1: 'یوم کیری' }, marks: {}, names: { Kiri: 'کیری' } })).toMatchObject({ paragraphs: { 1: 'يوم كيري' }, names: { Kiri: 'كيري' } })

@@ -205,6 +205,11 @@ describe('which way a paragraph runs', () => {
     expect(wayOf('LEVEL UP!', { ...arriving, waits: false })).toEqual({ dir: 'ltr', guest: true })
     expect(wayOf('...', { ...arriving, waits: false })).toEqual({ dir: undefined, guest: false })
   })
+  it('takes the direction of the language translated into', () => {
+    expect(wayOf(english, { chapter: 'rtl', translated: true, waits: false, direction: 'ltr' })).toEqual({ dir: 'ltr', guest: false })
+    expect(wayOf(arabic, { chapter: 'rtl', translated: true, waits: false, direction: 'ltr' })).toEqual({ dir: 'rtl', guest: true })
+    expect(wayOf(english, { chapter: 'ltr', translated: false, waits: false })).toEqual({ dir: undefined, guest: false })
+  })
 })
 
 describe('parts of a chapter for translation', () => {

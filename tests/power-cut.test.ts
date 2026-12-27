@@ -286,10 +286,10 @@ describe('a power cut while a novel is translated', () => {
   it('leaves the names book of the work as it was, what was corrected by hand too', async () => {
     const names = new WorkNames(dir)
     for (const [name, arabic] of BY_HAND) await names.set('Silver Road', name, arabic)
-    await names.add('Silver Road', 'chapter-1', [{ name: 'Hide', arabic: 'هيدي', gender: 'm' }], { teller: { name: 'Kaneki', gender: 'm' } })
+    await names.add('Silver Road', 'chapter-1', [{ name: 'Hide', written: 'هيدي', gender: 'm' }], { teller: { name: 'Kaneki', gender: 'm' } })
     power.cut()
     const after = new WorkNames(dir)
-    expect((await after.of('Silver Road')).map(({ name, arabic }) => [name, arabic])).toEqual([['Touka', 'توكا'], ['Kaneki', 'كانيكي'], ['Hide', 'هيدي']])
+    expect((await after.of('Silver Road')).map(({ name, written }) => [name, written])).toEqual([['Touka', 'توكا'], ['Kaneki', 'كانيكي'], ['Hide', 'هيدي']])
     expect(await after.teller('Silver Road')).toEqual({ name: 'Kaneki', gender: 'm' })
   })
   it('a names book that is damaged comes back from its copy, and is never written over', async () => {
@@ -298,18 +298,18 @@ describe('a power cut while a novel is translated', () => {
     const [file] = readdirSync(dir).filter((name) => name.endsWith('.json'))
     writeFileSync(join(dir, file), Buffer.alloc(400))
     const after = new WorkNames(dir)
-    await after.add('Silver Road', 'chapter-2', [{ name: 'Hide', arabic: 'هيدي' }])
+    await after.add('Silver Road', 'chapter-2', [{ name: 'Hide', written: 'هيدي' }])
     expect((await after.of('Silver Road')).map(({ name }) => name)).toEqual(['Touka', 'Kaneki', 'Hide'])
     // Without a copy the book begins anew, and what could not be read stays beside it.
     for (const name of [file, `${file}.bak`]) writeFileSync(join(dir, name), '{"version":1,"names":[{"name":"Kan')
     const later = new WorkNames(dir)
     expect(await later.of('Silver Road')).toEqual([])
-    await later.add('Silver Road', 'chapter-3', [{ name: 'Rize', arabic: 'ريزي' }])
+    await later.add('Silver Road', 'chapter-3', [{ name: 'Rize', written: 'ريزي' }])
     expect((await later.of('Silver Road')).map(({ name }) => name)).toEqual(['Rize'])
     expect(readdirSync(dir).filter((name) => name.startsWith(`${file}.corrupt-`)).map((name) => readFileSync(join(dir, name), 'utf8')).some((text) => text.includes('Kan'))).toBe(true)
   })
   it('what was translated is still there: chapters of pages, parts of novels, the texts themselves', async () => {
-    const key = { sourceUrl: 'https://site.test/a/1', pageCount: 1 }
+    const key = { language: 'ar' as const, sourceUrl: 'https://site.test/a/1', pageCount: 1 }
     const pages = { version: 1 as const, pageCount: 1, pages: { 1: [{ box: [0.1, 0.1, 0.3, 0.2] as [number, number, number, number], text: 'مرحبا' }] } }
     const engine = { state: async () => 'ready' as const, ask: async () => { throw new Error('not asked') }, askText: async () => { throw new Error('not asked') }, stopAll: () => {} }
     const parts = { engines: { claude: engine, chatgpt: engine }, names: new WorkNames(join(dir, 'names')), choice: { get: () => null, set: () => {} } }
@@ -318,14 +318,14 @@ describe('a power cut while a novel is translated', () => {
     const texts = new SiteTexts(join(dir, 'texts'))
     const text = { title: 'One', blocks: [{ k: 'p' as const, t: 'Hello.' }], lang: 'en', dir: 'ltr' as const }
     await comics.save(key, pages)
-    await comics.saveSample({ jpeg: jpeg(700, 1000), lines: pages.pages[1] })
+    await comics.saveSample({ jpeg: jpeg(700, 1000), lines: pages.pages[1] }, 'ar')
     await novels.save('chapter', { version: 1, count: 2, paragraphs: { 1: 'مرحبا' }, marks: {}, names: {} })
     await texts.pin('https://site.test/n/1', text)
     const novel = await novels.load('chapter')
     expect(novel).not.toBeNull()
     power.cut()
     expect(await comics.load(key)).toEqual(pages)
-    expect((await comics.loadSample())?.lines).toEqual(pages.pages[1])
+    expect((await comics.loadSample('ar'))?.lines).toEqual(pages.pages[1])
     expect(await novels.load('chapter')).toEqual(novel)
     expect(await texts.get('https://site.test/n/1')).toEqual(text)
   })

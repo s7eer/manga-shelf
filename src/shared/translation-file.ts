@@ -6,6 +6,7 @@
  * The file comes from somebody else, so nothing in it is believed: `readTranslationFile` checks every field, and what it
  * gives back has the shapes and the limits of a translation that was made here.
  */
+import { isLanguageId, languageOf, type LanguageId } from './languages/index'
 import { cleanParagraph, readNovelTranslation, type NovelTranslation } from './novel'
 import { publicAddress } from './public-address'
 import { isSourceId, type SourceId } from './sources'
@@ -48,6 +49,8 @@ export interface TextInFile extends ChapterInFile {
 export type FileChapter = PagesInFile | TextInFile
 
 export interface TranslationFile {
+  /** The language its lines and names are in. */
+  language: LanguageId
   title: string
   /** Other titles of the work, and its entry at AniList: somebody else may know it by one of these. */
   also: string[]
@@ -81,12 +84,13 @@ function rawChapter(chapter: FileChapter): unknown {
 }
 
 /** Every field is named here, so nothing gets into the file by being part of something else. */
-export function writeTranslationFile({ title, also, anilist, site, names, chapters }: TranslationFile): string {
+export function writeTranslationFile({ language, title, also, anilist, site, names, chapters }: TranslationFile): string {
   const url = publicAddress(site?.url)
+  const key = languageOf(language).key
   const head = {
-    format: FORMAT, version: VERSION, language: 'ar', title, also,
+    format: FORMAT, version: VERSION, language, title, also,
     ...(anilist ? { anilist } : {}), ...(site && url ? { site: { id: site.id, url } } : {}),
-    names: names.map(({ name, arabic, gender }) => ({ name, arabic, ...(gender ? { gender } : {}) }))
+    names: names.map(({ name, written, gender }) => ({ name, [key]: written, ...(gender ? { gender } : {}) }))
   }
   // A chapter in each line: whoever wants to know what is in the file can read it.
   return `${JSON.stringify(head).slice(0, -1)},"chapters":[\n${chapters.map((chapter) => JSON.stringify(rawChapter(chapter))).join(',\n')}\n]}\n`
@@ -120,8 +124,8 @@ export function chaptersInShort(chapters: readonly Called[]): string {
 /** So much of a title says which work it is, and leaves room for the chapters. */
 const TITLE_SHOWN = 60
 /** What the file is called, without its ending. */
-export const translationFileName = ({ title, chapters }: { title: string; chapters: readonly Called[] }): string =>
-  `${[...title].slice(0, TITLE_SHOWN).join('').trim()} ${chaptersInShort(chapters)} Arabic`
+export const translationFileName = ({ language, title, chapters }: { language: LanguageId; title: string; chapters: readonly Called[] }): string =>
+  `${[...title].slice(0, TITLE_SHOWN).join('').trim()} ${chaptersInShort(chapters)} ${languageOf(language).name}`
 
 /* ---------- reading ---------- */
 
@@ -153,9 +157,9 @@ function roomOf(lines: TranslatedLine[], shape: number): TranslatedLine[] {
   })
 }
 
-function readPages(raw: Raw): Pick<PagesInFile, 'kind' | 'translation' | 'shapes'> | null {
+function readPages(raw: Raw, language: LanguageId): Pick<PagesInFile, 'kind' | 'translation' | 'shapes'> | null {
   if (!within(raw.pages, 1, 5000) || !Number.isInteger(raw.pages)) return null
-  const translation = readTranslation({ version: 1, pageCount: raw.pages, pages: raw.lines }, raw.pages)
+  const translation = readTranslation({ version: 1, pageCount: raw.pages, pages: raw.lines }, raw.pages, language)
   if (!translation) return null
   const shapes = shapesOf(raw.shapes, raw.pages)
   if (isTooLong(Object.values(translation.pages).flatMap((lines) => lines.map(({ text }) => text)))) return null
@@ -163,17 +167,18 @@ function readPages(raw: Raw): Pick<PagesInFile, 'kind' | 'translation' | 'shapes
   return Object.values(translation.pages).some((lines) => lines.length) ? { kind: 'pages', translation, shapes } : null
 }
 
-function readText(raw: Raw): Pick<TextInFile, 'kind' | 'translation'> | null {
-  const read = readNovelTranslation({ version: 1, count: raw.paragraphs, paragraphs: raw.text, marks: raw.marks })
+function readText(raw: Raw, language: LanguageId): Pick<TextInFile, 'kind' | 'translation'> | null {
+  const read = readNovelTranslation({ version: 1, count: raw.paragraphs, paragraphs: raw.text, marks: raw.marks }, language)
   if (!read) return null
   const paragraphs = Object.fromEntries(Object.entries(read.paragraphs).flatMap(([number, text]) => { const clean = cleanParagraph(text); return clean ? [[number, clean]] : [] }))
-  const names = Object.fromEntries(readNames(Object.entries(record(raw.names)).map(([name, arabic]) => ({ name, arabic }))).map(({ name, arabic }) => [name, arabic]))
+  const key = languageOf(language).key
+  const names = Object.fromEntries(readNames(Object.entries(record(raw.names)).map(([name, written]) => ({ name, [key]: written })), undefined, language).map(({ name, written }) => [name, written]))
   return Object.keys(paragraphs).length && !isTooLong(Object.values(paragraphs)) ? { kind: 'text', translation: { ...read, paragraphs, names } } : null
 }
 
-function readChapter(value: unknown): FileChapter[] {
+function readChapter(value: unknown, language: LanguageId): FileChapter[] {
   const raw = record(value)
-  const read = raw.kind === 'pages' ? readPages(raw) : raw.kind === 'text' ? readText(raw) : null
+  const read = raw.kind === 'pages' ? readPages(raw, language) : raw.kind === 'text' ? readText(raw, language) : null
   if (!read) return []
   const url = publicAddress(raw.url)
   return [{ number: within(raw.number, 0, 1e6) ? raw.number : null, name: words(raw.name, FILE_LIMITS.name), ...(url ? { url } : {}), ...read }]
@@ -190,29 +195,31 @@ export function readTranslationFile(text: string): FileRead {
     return problem(plain.slice(0, 200).includes(`"${FORMAT}"`) ? 'damaged' : 'other')
   }
   if (raw.format !== FORMAT || !Number.isInteger(raw.version) || Number(raw.version) < 1) return problem('other')
-  if (Number(raw.version) > VERSION || raw.language !== 'ar') return problem('newer')
-  const chapters = list(raw.chapters).slice(0, FILE_LIMITS.chapters).flatMap(readChapter)
+  if (Number(raw.version) > VERSION || !isLanguageId(raw.language)) return problem('newer')
+  const language = raw.language
+  const chapters = list(raw.chapters).slice(0, FILE_LIMITS.chapters).flatMap((chapter) => readChapter(chapter, language))
   if (!chapters.length) return problem('empty')
   const site = record(raw.site)
   const url = publicAddress(site.url)
   return {
     ok: true,
     file: {
+      language,
       title: words(raw.title, FILE_LIMITS.title),
       also: list(raw.also).slice(0, FILE_LIMITS.also).map((name) => words(name, FILE_LIMITS.title)).filter(Boolean),
       ...(within(raw.anilist, 1, 1e9) && Number.isInteger(raw.anilist) ? { anilist: raw.anilist } : {}),
       ...(isSourceId(site.id) && url ? { site: { id: site.id, url } } : {}),
-      names: readNames(raw.names, NAMES_KEPT), chapters
+      names: readNames(raw.names, NAMES_KEPT, language), chapters
     }
   }
 }
 
 /* ---------- between the window and the main process ---------- */
 
-/** Under what the translation of a chapter is kept: its file or its address, and how many pages it has; for a novel its own name (novelRefKey). */
+/** Under what the translation of a chapter is kept: its language, its file or its address, and how many pages it has; for a novel its own name (novelRefKey). */
 export type KeptKey =
-  | { kind: 'pages'; sourceUrl: string; pageCount?: number }
-  | { kind: 'text'; chapter: string }
+  | { kind: 'pages'; language: LanguageId; sourceUrl: string; pageCount?: number }
+  | { kind: 'text'; language: LanguageId; chapter: string }
 
 export interface KeptTranslation {
   /** Its pages, and how many of them are translated. Of a text the hundredths. */
@@ -231,6 +238,8 @@ export interface SaveTranslations extends Omit<TranslationFile, 'chapters' | 'na
 
 /** Translations that belong to chapters here, and the names that came with them. */
 export interface KeepTranslations {
+  /** The language of the file they came in: they are kept under it, whatever the reader reads in now. */
+  language: LanguageId
   work: string
   names: KnownName[]
   chapters: { key: KeptKey; translation: ChapterTranslation | NovelTranslation }[]

@@ -26,19 +26,19 @@ describe('a corrected name that is a word as well', () => {
     const salem = chapter([
       ['', ''], ['Salem came back.', 'عاد سالم.'], ['The road is safe.', 'الطريق سالم.'], ['He felt safe.', 'شعر أنه سالم.']
     ], { Salem: 'سالم' })
-    expect(correct(salem, { name: 'Salem', arabic: 'سليم', gender: 'm' }))
+    expect(correct(salem, { name: 'Salem', written: 'سليم', gender: 'm' }))
       .toEqual(['', 'عاد سليم.', 'الطريق سالم.', 'شعر أنه سالم.'])
   })
   it('is corrected where the book says the name, and "he" stays "he"', () => {
-    expect(correct(gate, { name: 'Hu', arabic: 'هوو', gender: 'm' }, { name: 'Lu', arabic: 'لو', gender: 'm' })).toEqual([
+    expect(correct(gate, { name: 'Hu', written: 'هوو', gender: 'm' }, { name: 'Lu', written: 'لو', gender: 'm' })).toEqual([
       'الفصل 1: البوابة', 'وقف هوو أمام البوابة ولم يقل شيئًا.', 'قال لو: «هو الذي حدّثتك عنه».', 'لو فتح البوابة فلن يوقفه أحد، وهو يعلم ذلك.',
       'كان متعبًا، وهو يعرف أن الليل طويل. لو عاد الآن لنام، لكن هو من اختار هذا الطريق.'
     ])
     // Both at once.
-    expect(correct(gate, { name: 'Hu', arabic: 'هوو', gender: 'm' }, { name: 'Lu', arabic: 'لوو', gender: 'm' }).slice(1, 4)).toEqual(['وقف هوو أمام البوابة ولم يقل شيئًا.', 'قال لوو: «هو الذي حدّثتك عنه».', 'لو فتح البوابة فلن يوقفه أحد، وهو يعلم ذلك.'])
+    expect(correct(gate, { name: 'Hu', written: 'هوو', gender: 'm' }, { name: 'Lu', written: 'لوو', gender: 'm' }).slice(1, 4)).toEqual(['وقف هوو أمام البوابة ولم يقل شيئًا.', 'قال لوو: «هو الذي حدّثتك عنه».', 'لو فتح البوابة فلن يوقفه أحد، وهو يعلم ذلك.'])
   })
   it('in one paragraph with both it is the one that stands about there', () => {
-    const both = (text: string, arabic: string, names: Record<string, string>, name: string, now: string): string => correct(chapter([['', ''], [text, arabic]], names), { name, arabic: now, gender: 'm' })[1]
+    const both = (text: string, arabic: string, names: Record<string, string>, name: string, now: string): string => correct(chapter([['', ''], [text, arabic]], names), { name, written: now, gender: 'm' })[1]
     expect(both('“Hu, he will not come back,” the old man said.', '«يا هو، لن يعود هو» قال العجوز.', { Hu: 'هو' }, 'Hu', 'هوو')).toBe('«يا هوو، لن يعود هو» قال العجوز.')
     expect(both('Give it to me, or give it to Li.', 'أعطه لي، أو أعطه لـ لي.', { Li: 'لي' }, 'Li', 'لِي يان')).toBe('أعطه لي، أو أعطه لـ لِي يان.')
     expect(both('In the house nobody was awake but Fei.', 'في البيت لم يكن أحد مستيقظًا إلا في.', { Fei: 'في' }, 'Fei', 'فاي')).toBe('في البيت لم يكن أحد مستيقظًا إلا فاي.')
@@ -47,7 +47,7 @@ describe('a corrected name that is a word as well', () => {
   it('nothing is known of a paragraph the site has changed since', () => {
     const { kept, texts } = gate
     const changed = texts.with(3, 'If he opens the door, nobody will stop him.')
-    expect(correct({ kept, texts: changed }, { name: 'Hu', arabic: 'هوو', gender: 'm' })[3]).toBe('لو فتح البوابة فلن يوقفه أحد، وهو يعلم ذلك.')
+    expect(correct({ kept, texts: changed }, { name: 'Hu', written: 'هوو', gender: 'm' })[3]).toBe('لو فتح البوابة فلن يوقفه أحد، وهو يعلم ذلك.')
   })
 })
 
@@ -56,38 +56,38 @@ describe('any other corrected name', () => {
     ['', ''], ['Eris laughed. “Come on!”', 'ضحكت ايريس. «هيا!»'], ['She took his hand, and Eris smiled.', 'أمسكت ايريس بيده، وابتسمت ايريس.'], ['She was right.', 'كانت ايريس محقة.'], ['Nobody answered.', 'لم يجب أحد.']
   ], { Eris: 'ايريس' })
   it('is corrected everywhere: Arabic says a name where the book only says "she"', () => {
-    expect(correct(eris, { name: 'Eris', arabic: 'إيريس', gender: 'f' })).toEqual(['', 'ضحكت إيريس. «هيا!»', 'أمسكت إيريس بيده، وابتسمت إيريس.', 'كانت إيريس محقة.', 'لم يجب أحد.'])
+    expect(correct(eris, { name: 'Eris', written: 'إيريس', gender: 'f' })).toEqual(['', 'ضحكت إيريس. «هيا!»', 'أمسكت إيريس بيده، وابتسمت إيريس.', 'كانت إيريس محقة.', 'لم يجب أحد.'])
   })
   it('is corrected everywhere although the book calls them by another name, or by a part of theirs', () => {
     const rudeus = chapter([['', ''], ['Rudeus looked up. “Teacher?”', 'رفع رودي غراي رأسه. «معلمتي؟»'], ['The boy said nothing.', 'لم يقل رودي غراي شيئًا.'], ['“Rudy!”', '«رودي غراي!»']], { 'Rudeus Greyrat': 'رودي غراي' })
-    expect(correct(rudeus, { name: 'Rudeus Greyrat', arabic: 'روديوس غريرات', gender: 'm' }).slice(1)).toEqual(['رفع روديوس غريرات رأسه. «معلمتي؟»', 'لم يقل روديوس غريرات شيئًا.', '«روديوس غريرات!»'])
+    expect(correct(rudeus, { name: 'Rudeus Greyrat', written: 'روديوس غريرات', gender: 'm' }).slice(1)).toEqual(['رفع روديوس غريرات رأسه. «معلمتي؟»', 'لم يقل روديوس غريرات شيئًا.', '«روديوس غريرات!»'])
     const wei = chapter([['', ''], ['Wei left. “In the morning,” he said.', 'خرج في، وقال: «في الصباح».']], { 'Hu Wei': 'في' })
-    expect(correct(wei, { name: 'Hu Wei', arabic: 'هو وِي', gender: 'm' })[1]).toBe('خرج هو وِي، وقال: «في الصباح».')
+    expect(correct(wei, { name: 'Hu Wei', written: 'هو وِي', gender: 'm' })[1]).toBe('خرج هو وِي، وقال: «في الصباح».')
   })
   it('is corrected everywhere, short as it is, when it is the name in Arabic letters', () => {
     const iskel = chapter([['', ''], ['Iskel said nothing.', 'لم تقل إسكل شيئًا.'], ['She counted her arrows.', 'كانت إسكل تعدّ سهامها.'], ['She was fast.', 'كانت إسكل سريعة.']], { Iskel: 'إسكل' })
-    expect(correct(iskel, { name: 'Iskel', arabic: 'إيسكل', gender: 'f' }).slice(1)).toEqual(['لم تقل إيسكل شيئًا.', 'كانت إيسكل تعدّ سهامها.', 'كانت إيسكل سريعة.'])
+    expect(correct(iskel, { name: 'Iskel', written: 'إيسكل', gender: 'f' }).slice(1)).toEqual(['لم تقل إيسكل شيئًا.', 'كانت إيسكل تعدّ سهامها.', 'كانت إيسكل سريعة.'])
   })
   it('that turns out to be a word stays one where the book does not say the name', () => {
     const rain = chapter([
       ['', ''], ['Rain looked out of the window.', 'نظر مطر من النافذة.'], ['The rain had not stopped for days.', 'لم يتوقف مطر الشتاء منذ أيام.'], ['More rain, more mud.', 'مطر آخر، ووحل آخر.'], ['There was no rain on the island.', 'لم يكن في الجزيرة مطر.']
     ], { Rain: 'مطر' })
-    expect(correct(rain, { name: 'Rain', arabic: 'رين', gender: 'm' })).toEqual(['', 'نظر رين من النافذة.', 'لم يتوقف مطر الشتاء منذ أيام.', 'مطر آخر، ووحل آخر.', 'لم يكن في الجزيرة مطر.'])
+    expect(correct(rain, { name: 'Rain', written: 'رين', gender: 'm' })).toEqual(['', 'نظر رين من النافذة.', 'لم يتوقف مطر الشتاء منذ أيام.', 'مطر آخر، ووحل آخر.', 'لم يكن في الجزيرة مطر.'])
   })
   it('of a thing is corrected where the thing is spoken of', () => {
     const ledger = chapter([
       ['', ''], ['He opened the Ledger. The Ledger was empty.', 'فتح الدفتر. كان الدفتر فارغًا.'], ['She wrote it into her notebook.', 'كتبتها في الدفتر.'], ['“Give it to the Ledger.”', '«أعطها للدفتر.»']
     ], { 'The Ledger': 'الدفتر' })
-    expect(correct(ledger, { name: 'The Ledger', arabic: 'السجل' })).toEqual(['', 'فتح السجل. كان السجل فارغًا.', 'كتبتها في الدفتر.', '«أعطها للسجل.»'])
+    expect(correct(ledger, { name: 'The Ledger', written: 'السجل' })).toEqual(['', 'فتح السجل. كان السجل فارغًا.', 'كتبتها في الدفتر.', '«أعطها للسجل.»'])
   })
   it('is known in a book that writes no spaces, and in one from before there were marks', () => {
     const { kept, texts } = chapter([['', ''], ['胡站在門前，什麼也沒說。', 'وقف هو أمام البوابة.'], ['他知道今晚很長。', 'هو يعرف أن الليل طويل.']], { 胡: 'هو' })
     const { marks: _marks, ...old } = kept
-    for (const one of [kept, old]) expect(correct({ kept: one, texts }, { name: '胡', arabic: 'هوو', gender: 'm' })).toEqual(['', 'وقف هوو أمام البوابة.', 'هو يعرف أن الليل طويل.'])
+    for (const one of [kept, old]) expect(correct({ kept: one, texts }, { name: '胡', written: 'هوو', gender: 'm' })).toEqual(['', 'وقف هوو أمام البوابة.', 'هو يعرف أن الليل طويل.'])
   })
   it('changes nothing when nothing was corrected', () => {
     const { kept, texts } = gate
-    expect(shielded(kept, [{ name: 'Hu', arabic: 'هو' }], texts)).toBe(kept)
-    expect(shielded({ ...kept, names: {} }, [{ name: 'Hu', arabic: 'هوو' }], texts)).toEqual({ ...kept, names: {} })
+    expect(shielded(kept, [{ name: 'Hu', written: 'هو' }], texts)).toBe(kept)
+    expect(shielded({ ...kept, names: {} }, [{ name: 'Hu', written: 'هوو' }], texts)).toEqual({ ...kept, names: {} })
   })
 })

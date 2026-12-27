@@ -1,3 +1,4 @@
+import { languageOf } from '../../../shared/languages/index'
 import type { TranslatedLine } from '../../../shared/translate'
 import type { Lettering } from '../../../shared/translate-prefs'
 import type { Placement } from './bubbles'
@@ -41,18 +42,19 @@ function paperOf({ room: { x, y, width, height, free }, rim }: Placement): Rect[
   return r > l ? [[l + x, t + y, r + x, b + y]] : []
 }
 
-export async function openBubble(reader: PageReader, number: number, line: TranslatedLine, lines: readonly TranslatedLine[], lettering: Lettering): Promise<OpenBubble> {
+export async function openBubble(reader: PageReader, number: number, line: TranslatedLine, lines: readonly TranslatedLine[], lettering: Lettering, names: readonly string[] = []): Promise<OpenBubble> {
   await loadLettering(lettering)
   const page = await openPage(reader, number)
+  const row = languageOf(lettering.language), placeholder = row.capitals ? 'A' : 'ا'
   try {
     const unit = pageUnit(page.width, page.height), isIt = ({ box }: TranslatedLine): boolean => box.join() === line.box.join()
     // A title, dots and exclamation marks may stay as they were drawn, but not under other words.
-    const band = bands(drawable(lines, page).map((one) => (isIt(one) ? { ...one, mended: true as const, text: isOnlyMarks(one.text) ? 'ا' : one.text } : one)), page.height).find((one) => one.lines.some(isIt))
+    const band = bands(drawable(lines, page).map((one) => (isIt(one) ? { ...one, mended: true as const, text: isOnlyMarks(one.text) ? placeholder : one.text } : one)), page.height).find((one) => one.lines.some(isIt))
     if (!band) throw new Error('This bubble could not be opened. Try another bubble.')
-    const { part, placements } = await cleanBand(page, number, band, unit), at = band.lines.findIndex(isIt), own: Placement = { ...placements[at], stays: false }
-    const measure = document.createElement('canvas').getContext('2d')!, words = (text: string): Lettered => setLine(measure, { ...own, text }, lettering, unit, true)!
+    const { part, placements } = await cleanBand(page, number, band, unit, lettering.language), at = band.lines.findIndex(isIt), own: Placement = { ...placements[at], stays: false }
+    const measure = document.createElement('canvas').getContext('2d')!, words = (text: string): Lettered => setLine(measure, { ...own, text }, lettering, unit, true, names)!
     const { room: { x, y, block } } = own, stood: Rect = [block[0] + x, block[1] + y, block[2] + x, block[3] + y], far = FAR * unit
-    const [l, t, r, b] = round([stood, words(isOnlyMarks(line.text) ? 'ا' : line.text).box, ...paperOf(own).map(([l, t, r, b]): Rect => [Math.max(l, stood[0] - far), Math.max(t, stood[1] - far), Math.min(r, stood[2] + far), Math.min(b, stood[3] + far)])])
+    const [l, t, r, b] = round([stood, words(isOnlyMarks(line.text) ? placeholder : line.text).box, ...paperOf(own).map(([l, t, r, b]): Rect => [Math.max(l, stood[0] - far), Math.max(t, stood[1] - far), Math.min(r, stood[2] + far), Math.min(b, stood[3] + far)])])
     const piece: Rect = [Math.max(0, Math.floor(l - AIR[0] * unit)), Math.max(0, Math.floor(t - AIR[1] * unit)), Math.min(part.width, Math.ceil(r + AIR[0] * unit)), Math.min(part.height, Math.ceil(b + AIR[1] * unit))]
     const [left, top, right, bottom] = piece
     const drawn = (more: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement => {
@@ -70,13 +72,13 @@ export async function openBubble(reader: PageReader, number: number, line: Trans
     const original = drawn(() => {}), empty = drawn((ctx) => {
       drawPlacement(ctx, { placement: own, rows: [], size: 1, rim: 0, taller: 1, fits: true, box: stood }, lettering)
       for (const [other, placement] of placements.entries()) {
-        const set = other === at ? null : setLine(measure, placement, lettering, unit)
+        const set = other === at ? null : setLine(measure, placement, lettering, unit, false, names)
         if (set) drawPlacement(ctx, set, lettering)
       }
     })
     part.width = 0
     return {
-      page: { width: page.width, height: page.height }, piece: [left, top + band.top, right, bottom + band.top], original, empty, light: own.light, small: words(isOnlyMarks(line.text) ? 'ا' : `${line.text} ${line.text}`).size,
+      page: { width: page.width, height: page.height }, piece: [left, top + band.top, right, bottom + band.top], original, empty, light: own.light, small: words(isOnlyMarks(line.text) ? placeholder : `${line.text} ${line.text}`).size,
       set: (text) => { const { rows, size, rim } = words(text); return { size, rim, rows: rows.map((row) => ({ ...row, x: row.x - left, y: row.y - top })) } }
     }
   } finally {

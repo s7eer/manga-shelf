@@ -105,11 +105,28 @@ describe('saved chapters of a work that went to another site', () => {
     const at = shelf()
     at.save(1); at.save(2)
     const doc = { version: 1 as const, pageCount: 3, pages: { 1: [{ box: [0.1, 0.1, 0.4, 0.2] as [number, number, number, number], text: 'مرحبا' }] } }
-    await at.parts.pages.save({ sourceUrl: from(1), pageCount: 3 }, doc)
+    await at.parts.pages.save({ language: 'ar' as const, sourceUrl: from(1), pageCount: 3 }, doc)
     await moveSaved(move([[from(1), to(1)], [from(2), to(2)], [from(3), to(3)]]), at.parts)
-    expect(await at.parts.pages.load({ sourceUrl: to(1), pageCount: 3 })).toEqual(doc)
-    expect(await at.parts.pages.load({ sourceUrl: from(1), pageCount: 3 })).toEqual(doc)
-    expect(await at.parts.pages.load({ sourceUrl: to(2), pageCount: 3 })).toBeNull()
+    expect(await at.parts.pages.load({ language: 'ar' as const, sourceUrl: to(1), pageCount: 3 })).toEqual(doc)
+    expect(await at.parts.pages.load({ language: 'ar' as const, sourceUrl: from(1), pageCount: 3 })).toEqual(doc)
+    expect(await at.parts.pages.load({ language: 'ar' as const, sourceUrl: to(2), pageCount: 3 })).toBeNull()
+  })
+  it('carry both languages along, and do not replace what the other work has of its own', async () => {
+    const at = shelf()
+    at.save(1); at.save(2)
+    const doc = (text: string) => ({ version: 1 as const, pageCount: 3, pages: { 1: [{ box: [0.1, 0.1, 0.4, 0.2] as [number, number, number, number], text }] } })
+    const [arOne, enOne, arTwo, enTwo] = [doc('مرحبا'), doc('Hello'), doc('أهلا'), doc('Already here')]
+    await at.parts.pages.save({ language: 'ar' as const, sourceUrl: from(1), pageCount: 3 }, arOne)
+    await at.parts.pages.save({ language: 'en' as const, sourceUrl: from(1), pageCount: 3 }, enOne)
+    await at.parts.pages.save({ language: 'ar' as const, sourceUrl: from(2), pageCount: 3 }, arTwo)
+    // The work there has its own English for chapter 2 already.
+    await at.parts.pages.save({ language: 'en' as const, sourceUrl: to(2), pageCount: 3 }, enTwo)
+    await moveSaved(move([[from(1), to(1)], [from(2), to(2)]]), at.parts)
+    expect(await at.parts.pages.load({ language: 'ar' as const, sourceUrl: to(1), pageCount: 3 })).toEqual(arOne)
+    expect(await at.parts.pages.load({ language: 'en' as const, sourceUrl: to(1), pageCount: 3 })).toEqual(enOne)
+    expect(await at.parts.pages.load({ language: 'ar' as const, sourceUrl: to(2), pageCount: 3 })).toEqual(arTwo)
+    expect(await at.parts.pages.load({ language: 'en' as const, sourceUrl: to(2), pageCount: 3 })).toEqual(enTwo)
+    expect(await at.parts.pages.load({ language: 'en' as const, sourceUrl: from(2), pageCount: 3 })).toBeNull()
   })
 })
 
@@ -133,6 +150,19 @@ describe('chapters of a novel', () => {
     expect(await at.parts.novels.load(`site:custom:new.test:${to(2)}`)).toEqual(arabic)
     // What was translated there already stays.
     expect((await at.parts.novels.load(`site:custom:new.test:${to(3)}`))?.paragraphs).toEqual(arabic.paragraphs)
+  })
+  it('carry the Arabic and the English of a novel along to the joined work', async () => {
+    const at = shelf()
+    const ar = { version: 1 as const, count: 1, paragraphs: { 1: 'مرحبا.' }, marks: { 1: 'abc' }, names: {} }
+    const en = { version: 1 as const, count: 1, paragraphs: { 1: 'Hello.' }, marks: { 1: 'abc' }, names: {} }
+    const kept = { version: 1 as const, count: 1, paragraphs: { 1: 'Already here.' }, marks: { 1: 'abc' }, names: {} }
+    await at.parts.novels.save(`site:hazelwood:${from(1)}`, ar, 'ar')
+    await at.parts.novels.save(`site:hazelwood:${from(1)}`, en, 'en')
+    await at.parts.novels.save(`site:custom:new.test:${to(2)}`, kept, 'en')
+    await moveSaved(move([[from(1), to(1)], [from(2), to(2)]], { novel: true }), at.parts)
+    expect(await at.parts.novels.load(`site:custom:new.test:${to(1)}`, 'ar')).toEqual(ar)
+    expect(await at.parts.novels.load(`site:custom:new.test:${to(1)}`, 'en')).toEqual(en)
+    expect(await at.parts.novels.load(`site:custom:new.test:${to(2)}`, 'en')).toEqual(kept)
   })
   it('that was saved on both sites keeps the text it had on each', async () => {
     const at = shelf()

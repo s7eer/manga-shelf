@@ -5,7 +5,7 @@ import { MendMarks } from './MendMarks'
 import { translationStore } from './store'
 
 /**
- * Lays the translation over one page: cleaned bubbles with the Arabic lettering.
+ * Lays the translation over one page: cleaned bubbles with the new lettering.
  * One that is ready when the page appears shows in the same frame; one that
  * arrives later fades in, but not where a translation is replaced: the original words would show through. The page
  * underneath is never touched.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { match } from '../src/renderer/src/novel/arabic-text'
+import { match } from '../src/renderer/src/novel/translated-text'
 import type { NovelTranslation } from '../src/shared/novel'
 import { textHash } from '../src/shared/text-hash'
 import type { ChapterTranslation } from '../src/shared/translate'
@@ -89,7 +89,7 @@ describe('which work it is', () => {
 
 describe('a file from somebody whose site has another name or another address', () => {
   const file: TranslationFile = {
-    title: 'Titan', also: [], names: [], site: { id: 'custom:old.com', url: 'https://old.com/manga/titan/' },
+    language: 'ar', title: 'Titan', also: [], names: [], site: { id: 'custom:old.com', url: 'https://old.com/manga/titan/' },
     chapters: [{ ...pages(SCAN), url: 'https://old.com/manga/titan/1/?style=list' }, { ...pages(SCAN), url: 'https://pictures.net/1' }, pages(SCAN)]
   }
   const written = (sites: Parameters<typeof asWrittenHere>[1], from = file) => { const { site, chapters } = asWrittenHere(from, sites); return [site?.id, site?.url, ...chapters.map(({ url }) => url)] }

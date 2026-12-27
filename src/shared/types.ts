@@ -1,6 +1,6 @@
 import type { OpenBookPages } from './open-book'
 import type { OpenedApi } from './opened'
-import type { TranslatePrefs } from './translate-prefs'
+import type { LanguagePrefs, TranslatePrefs } from './translate-prefs'
 import type { ScreenHeight } from './upscale-size'
 import type { Mend, MendRequest, MendsOfChapter } from './mends'
 import type { TranslationSample, ChapterTranslation, PageArrival, TranslateReply, TranslateRequest, TranslationKey, TranslatorId, TranslatorStatus } from './translate'
@@ -19,6 +19,7 @@ import type { NewChapter } from './new-chapters'
 import type { WebOrigin } from './web-series'
 import type { KnownKind, WorkKind } from './kinds'
 import type { FileState } from './found-again'
+import type { LanguageId } from './languages/index'
 import type { LightChoice, LightMode } from './light-mode'
 import type { LookChoice, LookState } from './look/choice'
 import type { OwnDesign } from './look/own-design'
@@ -346,8 +347,12 @@ export interface AppSettings {
   enhanceWhileReading?: boolean
   /** Which AI account translates chapters. Absent = not used yet. */
   translator?: TranslatorId
-  /** How translated chapters sound and look. Absent = the usual choices. */
-  translate?: TranslatePrefs
+  /** The language chapters are translated into. Absent = Arabic. */
+  translateInto?: LanguageId
+  /** How translated chapters sound and look in Arabic. Absent = the usual choices. */
+  translate?: LanguagePrefs
+  /** The same for English. */
+  translateEn?: LanguagePrefs
   /** The screen height pages are upscaled for. Absent = the screen the app is on. */
   upscaleFor?: ScreenHeight
   /** Leave out shadows, blur and movement, and do less ahead of time. Absent = the app decides by the PC (light-mode.ts). */
@@ -774,9 +779,12 @@ export interface MangaShelfApi extends SourceApi, SiteApi, SiteListApi, Calendar
   /* Translation through the reader's own Claude Code or Codex. */
   getTranslatorStatus(): Promise<TranslatorStatus>
   chooseTranslator(id: TranslatorId): Promise<void>
-  getTranslatePrefs(): Promise<TranslatePrefs>
+  /** How translations look and sound: in the language chosen, or in `language`. */
+  getTranslatePrefs(language?: LanguageId): Promise<TranslatePrefs>
   /** Saves some of the choices; answers with all of them. */
   setTranslatePrefs(change: Partial<TranslatePrefs>): Promise<TranslatePrefs>
+  /** The choices changed, in this or in another window. */
+  onTranslatePrefsChanged(listener: (prefs: TranslatePrefs) => void): () => void
   /** With the title of its work, names that were corrected since are written the way the names book has them now. */
   loadTranslation(key: TranslationKey, work?: string): Promise<ChapterTranslation | null>
   saveTranslation(key: TranslationKey, translation: ChapterTranslation): Promise<void>
@@ -809,20 +817,20 @@ export interface MangaShelfApi extends SourceApi, SiteApi, SiteListApi, Calendar
   /** Paragraphs of the part being translated, before the rest of it is there. */
   onNovelArrival(listener: (arrival: NovelArrival) => void): () => void
   cancelNovelTranslation(): void
-  loadNovelTranslation(key: string): Promise<NovelTranslation | null>
-  saveNovelTranslation(key: string, translation: NovelTranslation): Promise<void>
-  forgetNovelTranslation(key: string, work: string): Promise<void>
+  loadNovelTranslation(key: string, language: LanguageId): Promise<NovelTranslation | null>
+  saveNovelTranslation(key: string, translation: NovelTranslation, language: LanguageId): Promise<void>
+  forgetNovelTranslation(key: string, work: string, language: LanguageId): Promise<void>
   /** The same chapters lie in other files from now on (keys as above): what was translated goes along. `copy`: the first file is still read as well. */
   carryNovelTranslations(moved: [from: string, to: string, copy: boolean][]): Promise<void>
   /** The names book of a work (shared by its manga and its novel), and correcting a name in it; null takes it out. */
-  getWorkNames(work: string): Promise<KnownName[]>
-  setWorkName(work: string, name: string, arabic: string | null): Promise<KnownName[]>
+  getWorkNames(work: string, language: LanguageId): Promise<KnownName[]>
+  setWorkName(work: string, name: string, written: string | null, language: LanguageId): Promise<KnownName[]>
   /** A work got another title: the names in its book go along. */
   carryWorkNames(from: string, to: string): Promise<void>
   /** Open the page of the Windows settings where voices for reading aloud are added. */
   openSpeechSettings(): void
-  loadTranslationSample(): Promise<TranslationSample | null>
-  saveTranslationSample(sample: TranslationSample): Promise<void>
+  loadTranslationSample(language: LanguageId): Promise<TranslationSample | null>
+  saveTranslationSample(sample: TranslationSample, language: LanguageId): Promise<void>
 }
 
 export const emptyLibrary = (): Library => ({

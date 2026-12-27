@@ -346,5 +346,44 @@ try {
 } finally {
   await app.close()
 }
+/* ---------- English ---------- */
+const keptFiles = () => readdirSync(join(USER_DATA, 'translations')).filter((name) => /^[a-f0-9]{40}\.json$/.test(name)).map((name) => ({ name, text: readFileSync(join(USER_DATA, 'translations', name), 'utf8') }))
+const linesOf = (text) => Object.values(JSON.parse(text).pages).flat().map((line) => line.text)
+const arabicBefore = keptFiles()
+;({ app, page } = await launchApp({ userData: USER_DATA, env }))
+page.on('pageerror', (error) => errors.push(error.message))
+try {
+  await page.waitForSelector('.series-card')
+  const title = (await page.evaluate(() => window.mangaShelf.loadLibrary())).library.series[0].title
+  await page.evaluate(() => window.mangaShelf.setTranslatePrefs({ language: 'en' }))
+  await open(page, '1')
+  ok(await page.locator('#spread .page-translate canvas').count() === 0, 'in English the chapter has no translation yet')
+  await page.evaluate(() => {
+    window.__drawn = []
+    const fill = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) { window.__drawn.push({ text: String(text), direction: this.direction }); return fill.call(this, text, x, y, ...rest) }
+  })
+  const beforeEnglish = asked().length
+  await page.click('#translate')
+  await page.waitForFunction(() => document.querySelector('#translate-note')?.dataset.note === 'working')
+  await page.waitForFunction(() => !document.querySelector('#translate-note'), null, { timeout: 20_000 })
+  await lettered(page)
+  const drawn = await page.evaluate(() => window.__drawn)
+  ok(drawn.some((entry) => entry.text === 'HELLO FROM THE PAGE' && entry.direction === 'ltr'), 'an English chapter is lettered left to right, and drawn in capitals')
+  const english = keptFiles().filter(({ text }) => linesOf(text).includes('Hello from the page'))
+  ok(english.length === 1 && Object.keys(JSON.parse(english[0].text).pages).length === 6 && linesOf(english[0].text).every((line) => line === 'Hello from the page'), 'its text is kept in ordinary letters, every page of it')
+  ok(asked().length === beforeEnglish + 1 && asked().at(-1).into === 'english', 'Claude is asked for English')
+  ok(await page.evaluate((title) => window.mangaShelf.getWorkNames(title, 'en'), title).then((list) => list.some((entry) => entry.name === 'Tokio' && entry.written === 'Tokio')), 'and the name is kept in the English names book')
+  ok(await page.evaluate((title) => window.mangaShelf.getWorkNames(title, 'ar'), title).then((list) => list.some((entry) => entry.name === 'Tokio' && entry.written === 'توكيو')), 'beside the Arabic spelling, which stays')
+
+  await page.evaluate(() => { window.__drawn = []; return window.mangaShelf.setTranslatePrefs({ language: 'ar' }) })
+  await page.waitForFunction(() => window.__drawn.some((entry) => entry.direction === 'rtl' && /[\u0600-\u06FF]/.test(entry.text)), null, { timeout: 15_000 })
+  await lettered(page)
+  ok(asked().length === beforeEnglish + 1, 'back in Arabic, the chapter shows its Arabic translation without asking')
+  ok(arabicBefore.every(({ name, text }) => existsSync(join(USER_DATA, 'translations', name)) && readFileSync(join(USER_DATA, 'translations', name), 'utf8') === text), 'and every Arabic translation on disk is untouched')
+  ok(await page.evaluate((title) => window.mangaShelf.getWorkNames(title, 'en'), title).then((list) => list.length === 1), 'the English names book is still there')
+} finally {
+  await app.close()
+}
 ok(listing() === before, 'nothing in the manga folders changed')
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)

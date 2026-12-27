@@ -72,7 +72,7 @@ function meantAt(root: HTMLElement, x: number, y: number, { readerOf, titleOf }:
     const lines = (translationStore.chapter(reader.sourceUrl).doc?.pages[page] ?? []).filter(({ box }) => isSeen(box[1], box[3]))
       .map((line) => ({ line, words: patches.find((patch) => patch.line.box.join() === line.box.join())?.words }))
     const found = bubbleAt(lines, (x - at.left) / at.width, (y - at.top) / at.height, at.width, at.height, anyway)
-    if (found && (!best || found.away < best.away)) best = { bubble: { reader, page, line: keptLine(found.line), title: titleOf(chapter) }, chapter, x, y, away: found.away }
+    if (found && (!best || found.away < best.away)) best = { bubble: { reader, page, line: keptLine(found.line), title: titleOf(chapter), language: translationStore.language() }, chapter, x, y, away: found.away }
   }
   return best
 }

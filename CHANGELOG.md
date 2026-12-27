@@ -7,8 +7,8 @@ The newest version stands first. The installed app updates itself; the files of 
 
 ## Next version
 
-- **Translated pages keep their drawing.** Only the old letters go. Bubbles, panels and art stay as they were drawn, without white boxes, and the Arabic
-  follows the shape of each bubble. Covers are left alone, and sounds in bubbles are translated, too. Chapters that are translated already look better, too, without a new translation. Names keep
+- **Translated pages keep their drawing.** Only the old letters go. Bubbles, panels and art stay as they were drawn, without white boxes, and the new
+  words follow the shape of each bubble. Chapters and novels are translated into Arabic or English: Settings, Translation. Covers are left alone, and sounds in bubbles are translated, too. Chapters that are translated already look better, too, without a new translation. Names keep
   one spelling from chapter to chapter. A bad bubble is fixed with one click: right click, "Fix this bubble", or write it yourself. The next chapter can be
   translated while you read this one (Page view). A finished translation is also a file: a friend with the same chapter opens it without a plan.
   Translated novels start after a few seconds.
@@ -94,7 +94,7 @@ The first version published here.
 
 ### الإصدار القادم
 
-- **الصفحات المترجمة تحتفظ برسمها.** تُزال الحروف القديمة فقط، وتبقى الفقاعات والإطارات والرسم كما هي بلا مربعات بيضاء، ويتبع النص العربي شكل كل فقاعة. ولا تُلمس الأغلفة، وتُترجم الأصوات داخل الفقاعات أيضًا. والفصول المترجمة من قبل صارت أفضل أيضًا بلا ترجمة جديدة. وتبقى الأسماء بكتابة واحدة من فصل إلى فصل. والفقاعة السيئة تُصلح بضغطة واحدة: زر الفأرة الأيمن ثم "Fix this bubble"، أو اكتبها بنفسك. ويمكن أن يُترجم الفصل التالي وأنت تقرأ هذا (من Page view). والترجمة الجاهزة تُحفظ في ملف: صديق عنده الفصل نفسه يفتحها بلا اشتراك. وتبدأ الرواية المترجمة بعد ثوانٍ.
+- **الصفحات المترجمة تحتفظ برسمها.** تُزال الحروف القديمة فقط، وتبقى الفقاعات والإطارات والرسم كما هي بلا مربعات بيضاء، ويتبع النص الجديد شكل كل فقاعة. وتُترجم الفصول والروايات إلى العربية أو الإنجليزية: Settings ثم Translation. ولا تُلمس الأغلفة، وتُترجم الأصوات داخل الفقاعات أيضًا. والفصول المترجمة من قبل صارت أفضل أيضًا بلا ترجمة جديدة. وتبقى الأسماء بكتابة واحدة من فصل إلى فصل. والفقاعة السيئة تُصلح بضغطة واحدة: زر الفأرة الأيمن ثم "Fix this bubble"، أو اكتبها بنفسك. ويمكن أن يُترجم الفصل التالي وأنت تقرأ هذا (من Page view). والترجمة الجاهزة تُحفظ في ملف: صديق عنده الفصل نفسه يفتحها بلا اشتراك. وتبدأ الرواية المترجمة بعد ثوانٍ.
 - **ثمانية تصاميم، داكنة وفاتحة،** بلون تختاره، أو تصميم تصنعه بنفسك: Settings ثم Look. ويستطيع التطبيق أن يتبع ويندوز بين الفاتح والداكن. وله شعار جديد.
 - **الصفحتان متقابلتان كما في الكتاب.** يعرف التطبيق ذلك من صفحات كل فصل. وإذا أخطأ فإن الحرف S يزيحهما صفحة واحدة، ويبقى ذلك للفصل. والضغط يسارًا يتقدم ويمينًا يرجع، مهما كان حجم الصفحات، والعكس في الأعمال التي تُقرأ من اليسار إلى اليمين. والصفحات الممسوحة مقلوبة أو على جنبها تُدار: الحرف R، أو زر الفأرة الأيمن.
 - **صفحة العمل جديدة.** أغلفة كاملة على رف واحد، وكل الفصول على مسطرة، والفصل التالي بضغطة واحدة. والنظر في فصل قديم لا يضيّع مكانك. وإذا كان للعمل أنمي فإن علمًا يبيّن الفصل الذي توقف عنده، هناك وأثناء القراءة.

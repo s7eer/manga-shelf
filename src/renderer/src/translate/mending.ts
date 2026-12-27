@@ -1,4 +1,5 @@
 import { lineAt, linesForBubble, mendAt, triedFor, takeBack, LINES_BESIDE, type Mended } from '../../../shared/mends'
+import type { LanguageId } from '../../../shared/languages/index'
 import type { Box, TranslatedLine, TranslateFailure } from '../../../shared/translate'
 import { turnBox, turnBoxBack } from '../../../shared/turned-pages'
 import { showNotice } from '../components/Notices'
@@ -22,6 +23,7 @@ export interface Bubble {
   page: number
   line: TranslatedLine
   title: ChapterTitle
+  language: LanguageId
 }
 
 export type MarkState = 'meant' | 'waits' | 'works'
@@ -33,9 +35,10 @@ const ENDS_ALL: ReadonlySet<TranslateFailure> = new Set(['limit', 'signed-out', 
 /** The new words are on the page before the mark goes, unless that takes this long. */
 const LETTERING_PATIENCE_MS = 4000
 
-const isSame = (one: Bubble, two: Bubble): boolean => one.reader.sourceUrl === two.reader.sourceUrl && one.page === two.page && one.line.box.join() === two.line.box.join()
-const linesOn = (sourceUrl: string, page: number): TranslatedLine[] => (translationStore.chapter(sourceUrl).doc?.pages[page] ?? []).map(keptLine)
-const wordsOn = (sourceUrl: string, page: number): string[] => linesOn(sourceUrl, page).map(({ text }) => text)
+const isSame = (one: Bubble, two: Bubble): boolean => one.language === two.language && one.reader.sourceUrl === two.reader.sourceUrl && one.page === two.page && one.line.box.join() === two.line.box.join()
+/** In the language of the bubble: another one may be chosen while it waits. */
+const linesOn = ({ language, reader }: Bubble, page: number): TranslatedLine[] => (translationStore.chapterIn(language, reader.sourceUrl).doc?.pages[page] ?? []).map(keptLine)
+const wordsOn = (bubble: Bubble, page: number): string[] => linesOn(bubble, page).map(({ text }) => text)
 
 class Mending {
   /** The first one is being mended. */
@@ -64,7 +67,7 @@ class Mending {
 
   /** What stands beside the bubbles of a page. */
   marks(sourceUrl: string, page: number): Mark[] {
-    const here = (bubble: Bubble | null | undefined): bubble is Bubble => !!bubble && bubble.reader.sourceUrl === sourceUrl && bubble.page === page
+    const here = (bubble: Bubble | null | undefined): bubble is Bubble => !!bubble && bubble.language === translationStore.language() && bubble.reader.sourceUrl === sourceUrl && bubble.page === page
     const row = this.row.flatMap((bubble, at): Mark[] => (here(bubble) ? [{ line: bubble.line, state: at ? 'waits' : 'works' }] : []))
     return here(this.meant) && !this.waits(this.meant) ? [...row, { line: this.meant.line, state: 'meant' }] : row
   }
@@ -77,7 +80,7 @@ class Mending {
   }
 
   waits = (bubble: Bubble): boolean => this.row.some((other) => isSame(other, bubble))
-  isMended = ({ reader, page, line }: Bubble): boolean => !!mendAt(translationStore.mendsOf(reader.sourceUrl), page, line.box)
+  isMended = ({ reader, page, line, language }: Bubble): boolean => !!mendAt(translationStore.mendsOf(reader.sourceUrl, language), page, line.box)
 
   /** Has them translated anew, one after the other. */
   fix(...bubbles: Bubble[]): void {
@@ -102,17 +105,17 @@ class Mending {
   }
 
   private async mendOne(bubble: Bubble): Promise<void> {
-    const { reader, page, line, title } = bubble, { sourceUrl } = reader
+    const { reader, page, line, title, language } = bubble, { sourceUrl } = reader
     // The names may have been corrected, or the chapter was let go of, while this one waited.
-    await translationStore.open(reader, title.work)
-    const here = linesOn(sourceUrl, page), bad = here.findIndex(({ box }) => box.join() === line.box.join())
+    await translationStore.open(reader, title.work, language)
+    const here = linesOn(bubble, page), bad = here.findIndex(({ box }) => box.join() === line.box.join())
     // The one before it took its place, or the page was translated again.
     if (bad < 0) return
     const { place, turn, tile } = await cutPiece(reader, page, line.box)
     const reply = await window.mangaShelf.mendBubble({
-      sourceUrl, work: title.work, title: title.chapter ? `${title.work}, ${title.chapter}` : title.work, piece: tile, box: inPiece(turnBox(line.box, turn), place),
-      lines: here.map(({ text }) => text), bad, before: wordsOn(sourceUrl, page - 1).slice(-LINES_BESIDE), after: wordsOn(sourceUrl, page + 1).slice(0, LINES_BESIDE),
-      tried: triedFor(translationStore.mendsOf(sourceUrl), page, line)
+      language, sourceUrl, work: title.work, title: title.chapter ? `${title.work}, ${title.chapter}` : title.work, piece: tile, box: inPiece(turnBox(line.box, turn), place),
+      lines: here.map(({ text }) => text), bad, before: wordsOn(bubble, page - 1).slice(-LINES_BESIDE), after: wordsOn(bubble, page + 1).slice(0, LINES_BESIDE),
+      tried: triedFor(translationStore.mendsOf(sourceUrl, language), page, line)
     })
     if (!reply.ok) {
       this.failed(ENDS_ALL.has(reply.reason) ? this.row.splice(0) : [this.row[0]], reply.reason, reply.message)
@@ -123,17 +126,17 @@ class Mending {
 
   /** Puts an answer on the page. One that cannot be saved is not asked for again. */
   private async take(bubble: Bubble, answer: TranslatedLine[], place: Box): Promise<void> {
-    const { reader, page, line, title } = bubble
+    const { reader, page, line, title, language } = bubble
     // The page as it is by now: it may have been translated again meanwhile, or its translation was taken out.
-    await translationStore.open(reader, title.work)
-    if (!translationStore.chapter(reader.sourceUrl).doc) return
-    const now = linesOn(reader.sourceUrl, page), old = lineAt(now, line.box) ?? line
+    await translationStore.open(reader, title.work, language)
+    if (!translationStore.chapterIn(language, reader.sourceUrl).doc) return
+    const now = linesOn(bubble, page), old = lineAt(now, line.box) ?? line
     const fresh = linesForBubble(answer, old, now.filter((other) => other !== old), place)
     if (!fresh.length) { this.failed([bubble], 'failed', UNREADABLE); return }
     try {
-      const mended = await translationStore.mend(reader, page, old, fresh, 'ai', title.work)
+      const mended = await translationStore.mend({ language, sourceUrl: reader.sourceUrl, pageCount: reader.pageCount }, page, old, fresh, 'ai', title.work)
       await translationStore.ready(reader, [page], LETTERING_PATIENCE_MS)
-      this.done('Fixed.', { reader, title }, mended)
+      this.done('Fixed.', bubble, mended)
     } catch (error) {
       showNotice(friendlyMessage(error), [{ label: 'Try again', run: () => void this.take(bubble, answer, place) }])
     }
@@ -146,21 +149,22 @@ class Mending {
   }
 
   /** Words that somebody wrote. */
-  async write({ reader, page, line, title }: Bubble, text: string): Promise<void> {
-    this.done('Fixed.', { reader, title }, await translationStore.mend(reader, page, line, [{ box: line.box, text }], 'hand', title.work))
+  async write({ reader, page, line, title, language }: Bubble, text: string): Promise<void> {
+    this.done('Fixed.', { reader, title, language }, await translationStore.mend({ language, sourceUrl: reader.sourceUrl, pageCount: reader.pageCount }, page, line, [{ box: line.box, text }], 'hand', title.work))
   }
 
   /** The bubble says again what the translation has for it. */
-  async toTranslation({ reader, page, line, title }: Bubble): Promise<void> {
-    const mends = translationStore.mendsOf(reader.sourceUrl), mend = mendAt(mends, page, line.box)
+  async toTranslation({ reader, page, line, title, language }: Bubble): Promise<void> {
+    const mends = translationStore.mendsOf(reader.sourceUrl, language), mend = mendAt(mends, page, line.box)
     if (!mend) return
-    await translationStore.setMends(reader, (now) => now.filter((other) => other !== mendAt(now, page, line.box)), title.work)
-    this.done('Back to the translation.', { reader, title }, { made: null, before: [mend] })
+    await translationStore.setMends({ language, sourceUrl: reader.sourceUrl, pageCount: reader.pageCount }, (now) => now.filter((other) => other !== mendAt(now, page, line.box)), title.work)
+    this.done('Back to the translation.', { reader, title, language }, { made: null, before: [mend] })
   }
 
-  private done(words: string, { reader, title }: Pick<Bubble, 'reader' | 'title'>, { made, before }: Pick<Mended, 'before'> & { made: Mended['made'] | null }): void {
+  private done(words: string, { reader, title, language }: Pick<Bubble, 'reader' | 'title' | 'language'>, { made, before }: Pick<Mended, 'before'> & { made: Mended['made'] | null }): void {
+    const key = { language, sourceUrl: reader.sourceUrl, pageCount: reader.pageCount }
     const undo: NoticeAction = { label: 'Undo', run: () => {
-      void translationStore.setMends(reader, (mends) => takeBack(mends, made, before), title.work)
+      void translationStore.setMends(key, (mends) => takeBack(mends, made, before), title.work)
         .then((isBack) => { if (!isBack) showNotice('This bubble has changed since.') })
         .catch((error) => showNotice(friendlyMessage(error)))
     } }

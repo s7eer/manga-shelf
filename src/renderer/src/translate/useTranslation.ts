@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { LanguageId } from '../../../shared/languages/index'
 import type { TranslatorId, TranslatorState, TranslatorStatus } from '../../../shared/translate'
 import { hasBackend } from '../state/library'
-import { isWantedAnyway, wantAnyway } from './already-arabic'
+import { isWantedAnyway, wantAnyway } from './already-there'
 import { nextChapters } from './next-chapter'
 import type { PageReader } from './page-image'
 import { translationStore } from './store'
 
 export interface TranslationControls {
-  /** It is Arabic as it is, as far as anybody can tell. */
+  /** The language translations are in now. */
+  language: LanguageId
+  /** It is in that language as it is, as far as anybody can tell. */
   already: boolean
   /** Every page has its translation. */
   complete: boolean
@@ -29,7 +32,7 @@ export interface TranslationControls {
   press(): void
   stop(): void
   again(): void
-  /** Translate although the chapter seems to be Arabic (`already`). */
+  /** Translate although the chapter seems to be in the reader's language (`already`). */
   anyway(): void
   recheck(): void
   /** Translate with the other AI from now on. */
@@ -45,16 +48,18 @@ export interface PageTranslationControls extends TranslationControls {
 /** The note waits for an answer or tells what went wrong: Esc closes it before it leaves the reader. How far a translation is only stands there. */
 export const asksSomething = ({ note }: Pick<TranslationControls, 'note'>): boolean => note !== null && note !== 'working'
 
-/** The reader's Translate button and its note, for one open chapter. `already`: it seems to be Arabic as it is. */
-export function useTranslation(reader: PageReader | null, work: string, chapterName: string, currentPage: number, already: boolean): PageTranslationControls {
+/** The reader's Translate button and its note, for one open chapter. `already`: it seems to be in the reader's language as it is. */
+export function useTranslation(reader: PageReader | null, work: string, chapterName: string, currentPage: number, already: boolean | ((language: LanguageId) => boolean)): PageTranslationControls {
   const sourceUrl = reader?.sourceUrl
   const chapter = useSyncExternalStore(translationStore.subscribe, () => translationStore.chapter(sourceUrl))
   const shown = useSyncExternalStore(translationStore.subscribe, translationStore.showing)
+  const language = useSyncExternalStore(translationStore.subscribe, translationStore.language)
+  const alreadyNow = typeof already === 'function' ? already(language) : already
   const [status, setStatus] = useState<TranslatorStatus | null>(null)
   const [open, setOpen] = useState<'setup' | 'already' | 'working' | 'busy' | null>(null)
 
   useEffect(() => { setOpen(null) }, [reader])
-  useEffect(() => { if (reader) void translationStore.open(reader, work) }, [reader, work])
+  useEffect(() => { if (reader) void translationStore.open(reader, work) }, [reader, work, language])
   useEffect(() => () => translationStore.freeOverlays(), [])
 
   const pageCount = reader?.pageCount ?? 0
@@ -94,16 +99,16 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
   const press = useCallback(() => {
     if (chapter.working) setOpen((now) => (now ? null : 'working'))
     else if (complete) translationStore.show(!shown)
-    // Every page would be sent, and Arabic laid over Arabic. T is also pressed by mistake, or to see what it does.
-    else if (already && !donePages && !isWantedAnyway(work)) setOpen((now) => (now === 'already' ? null : 'already'))
+    // Every page would be sent, and the reader's language laid over itself. T is also pressed by mistake, or to see what it does.
+    else if (alreadyNow && !donePages && !isWantedAnyway(work, language)) setOpen((now) => (now === 'already' ? null : 'already'))
     // Nothing yet, or a translation that was stopped: go on with the pages that are missing.
     else void start()
-  }, [chapter.working, complete, already, donePages, work, shown, start])
+  }, [chapter.working, complete, alreadyNow, donePages, work, shown, start, language])
 
   const failure = chapter.working ? null : chapter.failure
   const needsSetup = failure?.reason === 'signed-out' || failure?.reason === 'not-installed'
   return {
-    already, complete, visible: shown && donePages > 0, working: chapter.working, donePages, pageCount,
+    language, already: alreadyNow, complete, visible: shown && donePages > 0, working: chapter.working, donePages, pageCount,
     note: open === 'setup' || open === 'already' || open === 'busy' ? open : needsSetup ? 'setup' : failure ? 'failed' : open === 'working' ? 'working' : null,
     ...(chapter.working && wantsPage.current ? { progress: `Page ${wantsPage.current} is being translated. Until then the old one stays.` } : {}),
     message: failure?.message ?? '',
@@ -119,7 +124,7 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
     }, [sourceUrl]),
     again: useCallback(() => { void start(true) }, [start]),
     againPage: useCallback((page: number) => { void start(false, page) }, [start]),
-    anyway: useCallback(() => { wantAnyway(work); void start() }, [work, start]),
+    anyway: useCallback(() => { wantAnyway(work, language); void start() }, [work, language, start]),
     // Every page is there, and still something went wrong: no new one could be made, and the old one is back. A new one is meant here, too.
     recheck: useCallback(() => {
       if (wantsPage.current) void start(false, wantsPage.current)

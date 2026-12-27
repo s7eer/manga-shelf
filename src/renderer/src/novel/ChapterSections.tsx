@@ -5,7 +5,7 @@ import type { MenuPlace } from '../components/PopMenu'
 import { PlaceLeft } from '../reader/WayBackButton'
 import { scrollBehavior } from '../state/motion'
 import { RedLine } from '../strips/RedLine'
-import { ArabicMark } from '../translation-files/menu'
+import { TranslatedMark } from '../translation-files/menu'
 import { rowOf } from '../volumes/chapter-plate'
 import { findChapters, type Section } from './contents'
 
@@ -88,7 +88,7 @@ export function ChapterSections({ sections, chapters, query, current, note, left
                   {row ? <span className="chapter-name" dir="auto"><span className="sr-only">{row.name ? row.before : chapter.label}</span>{row.name}</span> : <bdi>{chapter.label}</bdi>}
                   {fresh.has(chapter.key) && <b className="chapter-new" data-testid={`chapter-new-${chapter.key}`}>New</b>}
                   {isRead && <b className="chapter-check"><span aria-hidden="true">&#10003;</span><span className="sr-only">read</span></b>}
-                  {markOf && <ArabicMark id={markOf(chapter)} />}
+                  {markOf && <TranslatedMark id={markOf(chapter)} />}
                 </span>
                 {here && (note || isPage) && <span className="chapter-end"><span className="chapter-pages">{note ?? 'Next'}</span></span>}
                 {!here && left?.inside && left.key === chapter.key && <span className="chapter-end"><span className="chapter-pages"><PlaceLeft inside={left.inside} /></span></span>}

@@ -18,8 +18,8 @@ export type Unfinished = 'failed' | 'paused' | 'partly'
 
 /** What is known of a chapter. */
 export interface ChapterFacts {
-  /** It is in Arabic as it is. */
-  isArabic: boolean
+  /** It is in the reader's language as it is. */
+  already: boolean
   /** Every page that can be read has its translation. */
   isWhole: boolean
   /** Somebody pressed Stop. It is not begun again by itself. */
@@ -45,7 +45,7 @@ export interface NextFacts {
   isBusy: boolean
 }
 
-export type WhyNot = 'off' | 'arabic' | 'originals' | 'untranslated' | 'unknown' | 'last' | 'ready' | 'stopped' | 'failed' | 'limit' | 'quiet' | 'busy'
+export type WhyNot = 'off' | 'already' | 'originals' | 'untranslated' | 'unknown' | 'last' | 'ready' | 'stopped' | 'failed' | 'limit' | 'quiet' | 'busy'
 /** `again`: look once more after so many milliseconds. Every other change is told. */
 export type NextStep = { begin: 'open' | 'next' } | { not: WhyNot; again?: number }
 
@@ -59,14 +59,14 @@ function heldBack({ openMs, limitMs, isBusy }: NextFacts, quietMs: number): Next
 export function nextStep(facts: NextFacts): NextStep {
   const { isOn, isShown, open, next } = facts
   if (!isOn) return { not: 'off' }
-  if (open.isArabic) return { not: 'arabic' }
+  if (open.already) return { not: 'already' }
   if (!isShown) return { not: 'originals' }
   if (!open.isWhole) {
     if (open.isStopped) return { not: 'stopped' }
     return open.unfinished ? heldBack(facts, REOPENED_MS) ?? { begin: 'open' } : { not: 'untranslated' }
   }
   if (!next) return { not: next === null ? 'last' : 'unknown' }
-  if (next.isArabic) return { not: 'arabic' }
+  if (next.already) return { not: 'already' }
   if (next.isWhole) return { not: 'ready' }
   if (next.isStopped) return { not: 'stopped' }
   if (next.unfinished === 'failed' || next.unfinished === 'partly') return { not: 'failed' }
@@ -81,14 +81,14 @@ export interface LineFacts {
   translator: TranslatorId | null
   /** Whose limit was reached less than an hour ago. */
   limited: TranslatorId | null
-  next: (Pick<ChapterFacts, 'isArabic' | 'isWhole' | 'unfinished'> & { label: string; isWorking: boolean; donePages: number; pageCount: number }) | null | undefined
+  next: (Pick<ChapterFacts, 'already' | 'isWhole' | 'unfinished'> & { label: string; isWorking: boolean; donePages: number; pageCount: number }) | null | undefined
 }
 
 /** The small line under the switch. */
 export function nextLine({ isOn, translator, limited, next }: LineFacts): string {
   if (!isOn) return translator ? `Uses your ${TRANSLATOR_NAMES[translator]} plan while you read.` : ''
   if (next === null) return 'This is the last chapter.'
-  if (next && (next.isArabic || next.isWhole)) return `${apart(next.label)} is ready.`
+  if (next && (next.already || next.isWhole)) return `${apart(next.label)} is ready.`
   if (limited) return `Paused: your ${TRANSLATOR_NAMES[limited]} usage limit is reached.`
   if (next?.unfinished === 'failed' && !next.isWorking) return `${apart(next.label)} could not be translated. It is tried again when you open it.`
   if (next && next.pageCount && (next.isWorking || next.donePages)) return `${apart(next.label)}: ${next.donePages} of ${next.pageCount} pages are ready.`

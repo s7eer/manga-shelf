@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { joinLibraries } from '../src/main/backup/join-library'
 import { joinSettings } from '../src/main/backup/join-settings'
-import { DEFAULT_TRANSLATE_PREFS } from '../src/shared/translate-prefs'
+import { DEFAULT_TRANSLATE_PREFS, withoutLanguage } from '../src/shared/translate-prefs'
 import { ReminderStore } from '../src/main/calendar/reminder-store'
 import { CoverStore } from '../src/main/covers'
 import { LibraryStore, NewerLibraryError, prepareLibraryForSave, readLibrary } from '../src/main/library-store'
@@ -27,6 +27,8 @@ const work = (id: string, extra: Partial<Series> = {}): Series => ({
 })
 const library = (series: Series[], extra: Partial<Library> = {}): Library => ({ ...emptyLibrary(), series, ...extra })
 const onDisk = (value: Library, extra: object = {}): string => JSON.stringify({ ...value, generation: 7, savedAt: 1000, seriesCount: value.series.length, ...extra })
+/** The usual choices as the settings keep them. */
+const USUAL = withoutLanguage(DEFAULT_TRANSLATE_PREFS)
 
 describe('the library', () => {
   const backup = onDisk(library([{ ...work('b'), mood: 'dark' } as Series], { read: { b: ['1'] } }), { shelves: ['Favourites'] })
@@ -212,10 +214,10 @@ describe('the settings', () => {
   it('that are several in one are put together one by one: whoever only chose a font here has their own wishes for translations back', () => {
     const wishes = { ...chosen, translate: { style: 'saudi' as const, notes: 'خفف الشتائم', font: 'plex' as const, size: 'large' as const } }
     const translate = (own: AppSettings['translate']) => joinSettings({ ...defaults, ...(own ? { translate: own } : {}) }, wishes, { ids, here, isFresh: true, names: [] }).translate
-    expect(translate({ ...DEFAULT_TRANSLATE_PREFS, font: 'vazirmatn' })).toEqual({ style: 'saudi', notes: 'خفف الشتائم', font: 'vazirmatn', size: 'large' })
-    expect(translate({ ...DEFAULT_TRANSLATE_PREFS, notes: 'Keep honorifics.' })?.notes).toBe('Keep honorifics.')
+    expect(translate({ ...USUAL, font: 'vazirmatn' })).toEqual({ style: 'saudi', notes: 'خفف الشتائم', font: 'vazirmatn', size: 'large' })
+    expect(translate({ ...USUAL, notes: 'Keep honorifics.' })?.notes).toBe('Keep honorifics.')
     expect(translate(undefined)).toEqual(wishes.translate)
-    expect(joinSettings({ ...defaults, translate: { ...DEFAULT_TRANSLATE_PREFS, size: 'small' } }, defaults, { ids, here, isFresh: false, names: [] }).translate).toEqual({ ...DEFAULT_TRANSLATE_PREFS, size: 'small' })
+    expect(joinSettings({ ...defaults, translate: { ...USUAL, size: 'small' } }, defaults, { ids, here, isFresh: false, names: [] }).translate).toEqual({ ...USUAL, size: 'small' })
   })
   it('let a work that was removed here take its downloads again once it is brought back', () => {
     const own: AppSettings = { ...defaults, downloadMappings: { workb: removedNow(9), other: removedNow(9) } }
@@ -283,23 +285,23 @@ describe('the names book of a work', () => {
     const dir = fresh()
     const names = new WorkNames(dir)
     await names.bringIn(book([['Guts', 'غاتس', 'c1'], ['Griffith', 'غريفيث', 'you']], { teller: { name: 'Guts', gender: 'm' } }))
-    expect(await names.of('BERSERK')).toEqual([{ name: 'Guts', arabic: 'غاتس' }, { name: 'Griffith', arabic: 'غريفيث' }])
+    expect(await names.of('BERSERK')).toEqual([{ name: 'Guts', written: 'غاتس' }, { name: 'Griffith', written: 'غريفيث' }])
     expect(await names.teller('Berserk')).toEqual({ name: 'Guts', gender: 'm' })
     await names.set('Berserk', 'Guts', 'جاتس')
     await names.bringIn(book([['Guts', 'غاتس', 'you'], ['Griffith', 'جريفث', 'c9'], ['Casca', 'كاسكا', 'c2']]))
-    expect(await names.of('Berserk')).toEqual([{ name: 'Guts', arabic: 'جاتس' }, { name: 'Griffith', arabic: 'غريفيث' }, { name: 'Casca', arabic: 'كاسكا' }])
+    expect(await names.of('Berserk')).toEqual([{ name: 'Guts', written: 'جاتس' }, { name: 'Griffith', written: 'غريفيث' }, { name: 'Casca', written: 'كاسكا' }])
     const other = new WorkNames(fresh())
-    await other.add('Berserk', 'c1', [{ name: 'Guts', arabic: 'غاتس' }])
+    await other.add('Berserk', 'c1', [{ name: 'Guts', written: 'غاتس' }])
     await other.bringIn(book([['Guts', 'جاتس', 'you']]))
-    expect(await other.of('Berserk')).toEqual([{ name: 'Guts', arabic: 'جاتس' }])
+    expect(await other.of('Berserk')).toEqual([{ name: 'Guts', written: 'جاتس' }])
   })
 
   it('knows how names were written in what was translated on either PC', async () => {
     const names = new WorkNames(fresh())
-    await names.add('Berserk', 'c1', [{ name: 'Guts', arabic: 'غاتس' }, { name: 'Casca', arabic: 'كاسكا' }])
+    await names.add('Berserk', 'c1', [{ name: 'Guts', written: 'غاتس' }, { name: 'Casca', written: 'كاسكا' }])
     const theirs = book([['Guts', 'جاتس', 'you'], ['Casca', 'كاسكى', 'c2'], ['Judeau', 'جودو', 'c2']])
     await names.bringIn({ ...theirs, names: theirs.names.map((entry) => (entry.name === 'Guts' ? { ...entry, was: ['قاتس'] } : entry)) })
-    expect((await names.of('Berserk')).map(({ arabic }) => arabic)).toEqual(['جاتس', 'كاسكا', 'جودو'])
+    expect((await names.of('Berserk')).map(({ written }) => written)).toEqual(['جاتس', 'كاسكا', 'جودو'])
     expect((await names.spellings('Berserk')).map(({ from, to }) => `${from} ${to}`).sort()).toEqual(['غاتس جاتس', 'قاتس جاتس', 'كاسكى كاسكا'].sort())
   })
 

@@ -1,3 +1,4 @@
+import type { LanguageId } from '../../../shared/languages/index'
 import type { TranslatedLine } from '../../../shared/translate'
 import type { Colour, Pixels, Rect } from './cutout'
 import type { Room } from './fit'
@@ -51,15 +52,15 @@ function pageBox([l, t, r, b]: TranslatedLine['box'], page: Pixels): Rect {
   return [left, top, right, bottom]
 }
 
-/** Clean a page image in place and say where each line goes. `hasTitles`: it can be a cover or a title page (see titles.ts). */
-export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number, hasTitles = false): Placement[] {
+/** Clean a page image in place and say where each line goes. `hasTitles`: it can be a cover or a title page (see titles.ts). `language`: that of the lines. */
+export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number, hasTitles = false, language: LanguageId = 'ar'): Placement[] {
   const boxes = lines.map(({ box }) => pageBox(box, page))
   const found = boxes.map((box, index) => (isNowhere(box, lines[index].text, page, unit) ? noLetters(page, box) : findLetters(page, box, boxes.filter((_, other) => other !== index), unit)))
   const onPage = ({ cut, block: [l, t, r, b] }: OldLetters): Rect => [l + cut.x, t + cut.y, r + cut.x, b + cut.y], wide = found.map(onPage)
   /** Letters with a rim can stand on plain paper as well: what is round them has one colour, and so has the place where they stood. */
   const fields = found.map((letters, index) => (letters.overDrawing && letters.list.length ? fieldRound(page, letters, wide.filter((_, other) => other !== index), unit) : null))
   // Asked before anything is taken off: letters without a rim are given back to the drawing then.
-  const titles = hasTitles ? titlesOf(page, found.map((letters, index) => ({ text: lines[index].text, box: boxes[index], letters, field: fields[index], isMended: !!lines[index].mended })), unit) : []
+  const titles = hasTitles ? titlesOf(page, found.map((letters, index) => ({ text: lines[index].text, box: boxes[index], letters, field: fields[index], isMended: !!lines[index].mended })), unit, language) : []
   const grounds = found.map((letters) => (letters.overDrawing ? null : groundOf(page, letters)))
   /** Letters on a tone with a rim of their own stand on a drawing, too. */
   const toned = found.map((letters, index) => {
@@ -85,9 +86,9 @@ export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number,
   }
   return found.map((letters, index) => {
     const { text } = lines[index], { colour, tall } = letters
-    const hole = holes[index], stays = titles[index] || (!lines[index].mended && ((!hole && isOnlyMarks(text, letters, unit)) || isLeftAlone(text, letters, boxes[index])))
+    const hole = holes[index], stays = titles[index] || (!lines[index].mended && ((!hole && isOnlyMarks(text, letters, unit)) || isLeftAlone(text, letters, boxes[index], language)))
     const patch = stays ? null : hole ? takeOffDrawing(page, letters, hole, lettersGone(), fields[index]) : takeOffPaper(page, letters, grounds[index]!.isUneven ? lettersGone() : null, grounds[index]!)
-    const room = roomFor(letters, blocks[index], blocks.filter((_, other) => other !== index), !!hole, unit, isOpen(letters) ? reachOf(text, letters, unit) : Infinity)
+    const room = roomFor(letters, blocks[index], blocks.filter((_, other) => other !== index), !!hole, unit, isOpen(letters) ? reachOf(text, letters, unit, language) : Infinity)
     return { text, room, tall, light: lightness(colour) < 120, rim: !!hole, patch, stays }
   })
 }

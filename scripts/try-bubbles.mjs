@@ -4,6 +4,7 @@
  *
  *   node scripts/try-bubbles.mjs --go             three bubbles of made-up pages: a wrong meaning, two bubbles read as one, letters that were left
  *   node scripts/try-bubbles.mjs --go --chatgpt   the same with ChatGPT
+ *   node scripts/try-bubbles.mjs --go --language=en  the same with the made-up pages' English lines and left-to-right English lettering
  *   node scripts/try-bubbles.mjs --go --pages=D:/Data/example/Chapter-1 --lines=D:/Data/example/lines.json --bubbles=4:0,7:2
  *       bubbles of your own pages, as page and line. The folder holds the pages and is only read. The lines are a translation as the app keeps it in
  *       userData/translations. A page starts at 1, a line at 0.
@@ -18,6 +19,7 @@ import { launchApp, ROOT } from '../tests/e2e/harness.mjs'
 
 const words = process.argv.slice(2), given = (name) => words.find((word) => word.startsWith(`--${name}=`))?.slice(name.length + 3)
 const wanted = (given('bubbles') ?? '2:2,3:0,3:1').split(',').map((one) => one.split(':').map(Number)), translator = words.includes('--chatgpt') ? 'chatgpt' : 'claude'
+const language = given('language') === 'en' ? 'en' : 'ar', direction = language === 'ar' ? 'rtl' : 'ltr'
 if (!words.includes('--go')) {
   console.log(`This asks ${translator === 'claude' ? 'Claude' : 'ChatGPT'} ${wanted.length} small questions, each with one small picture, and uses your plan. Say --go to do it.`)
   process.exit(0)
@@ -29,20 +31,20 @@ rmSync(BASE, { recursive: true, force: true })
 mkdirSync(DATA, { recursive: true })
 const folder = resolve(given('pages') ?? join(BASE, 'works/Paper Moon/Chapter 1'))
 const doc = given('lines') ? JSON.parse(readFileSync(given('lines'), 'utf8'))
-  : await drawPages(folder).then(({ items }) => ({ version: 1, pageCount: items.length, pages: Object.fromEntries(items.map((lines, at) => [at + 1, lines.map(({ box, arabic }) => ({ box, text: arabic }))])) }))
+  : await drawPages(folder).then(({ items }) => ({ version: 1, pageCount: items.length, pages: Object.fromEntries(items.map((lines, at) => [at + 1, lines.map(({ box, arabic, english }) => ({ box, text: language === 'en' ? english : arabic }))])) }))
 const title = basename(dirname(folder))
 writeFileSync(join(DATA, 'library.json'), JSON.stringify({
   version: 1, read: {}, bookmarks: {}, followed: [], readerPrefs: { mode: 'single', fit: 'height', zoom: 1 }, progress: { try: { chapterKey: '1', page: 1, variant: null, updatedAt: Date.now() } },
-  series: [{ id: 'try', title, rootPath: dirname(folder), volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: Date.now(), chapters: [{ key: '1', number: 1, label: 'Chapter 1', file: basename(folder), kind: 'images', variants: [] }] }]
+  series: [{ id: 'try', title, rootPath: dirname(folder), volumeMap: null, spreadOffset: false, readingDirection: direction, addedAt: Date.now(), chapters: [{ key: '1', number: 1, label: 'Chapter 1', file: basename(folder), kind: 'images', variants: [] }] }]
 }))
-writeFileSync(join(DATA, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false }))
+writeFileSync(join(DATA, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false, ...(language === 'ar' ? {} : { translate: { language } }) }))
 
 const { app, page } = await launchApp({ userData: DATA, env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1' } })
 const rows = []
 try {
   await page.waitForSelector('#resume')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1300, 1400))
-  await page.evaluate(([key, doc, id]) => Promise.all([window.mangaShelf.saveTranslation(key, doc), window.mangaShelf.chooseTranslator(id)]), [{ sourceUrl: `manga://img/${encodeURIComponent(folder)}`, pageCount: doc.pageCount }, doc, translator])
+  await page.evaluate(([key, doc, id, language]) => Promise.all([window.mangaShelf.saveTranslation(key, doc), window.mangaShelf.chooseTranslator(id), window.mangaShelf.setTranslatePrefs({ language })]), [{ language, sourceUrl: `manga://img/${encodeURIComponent(folder)}`, pageCount: doc.pageCount }, doc, translator, language])
   await page.click('#resume')
   await page.waitForSelector('#spread .page-button')
   for (const [number, at] of wanted) {
@@ -63,7 +65,7 @@ try {
     await page.waitForFunction((count) => document.querySelectorAll('[data-testid=notice]').length > count, notices, { timeout: 180_000 })
     await page.waitForFunction(() => !document.querySelector('.mend-mark'), null, { timeout: 30_000 })
     const said = await page.locator('[data-testid=notice] .notice-text').last().textContent(), seconds = ((Date.now() - began) / 1000).toFixed(1)
-    const { kept } = await page.evaluate((key) => window.mangaShelf.loadMends(key), { sourceUrl: `manga://img/${encodeURIComponent(folder)}`, pageCount: doc.pageCount })
+    const { kept } = await page.evaluate((key) => window.mangaShelf.loadMends(key), { language, sourceUrl: `manga://img/${encodeURIComponent(folder)}`, pageCount: doc.pageCount })
     const now = said === 'Fixed.' ? kept.at(-1).lines.map(({ text }) => text) : []
     console.log(`page ${number}, line ${at}: ${said} ${seconds} s\n  ${line.text}\n  ${now.join('\n  ')}`)
     rows.push({ before, after: await look(), was: line.text, now, said: `${said} ${seconds} s` })
@@ -74,7 +76,7 @@ try {
 }
 const browser = await chromium.launch({ channel: 'msedge' })
 const sheet = await browser.newPage({ viewport: { width: 1500, height: 900 } })
-const cell = (picture, text) => `<td><img src="data:image/png;base64,${picture}"><p dir="rtl">${text}</p></td>`
+const cell = (picture, text) => `<td><img src="data:image/png;base64,${picture}"><p dir="${direction}">${text}</p></td>`
 await sheet.setContent(`<style>body{margin:24px;background:#fff;font:20px Segoe UI}td{padding:12px;vertical-align:top;width:50%}img{max-width:100%;border:1px solid #ccc}</style><table>${rows.map((row) => `<tr>${cell(row.before, row.was)}${cell(row.after, `${row.now.join('<br>')}<br><small dir="ltr">${row.said}</small>`)}</tr>`).join('')}</table>`)
 await sheet.screenshot({ path: join(BASE, 'sheet.png'), fullPage: true })
 await browser.close()

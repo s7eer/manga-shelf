@@ -1,3 +1,4 @@
+import type { LanguageId } from '../shared/languages/index'
 import { readAnswer, readNames, type KnownName, type TranslatedLine, type TranslateReply, type TranslatorState } from '../shared/translate'
 import type { Question, TextQuestion } from './translate-prompt'
 
@@ -31,13 +32,13 @@ export interface TextEngine {
 }
 
 /** A model's answer (an object, or its JSON text) as a reply. Null when it is not an answer. */
-export function replyFrom(answer: unknown, tiles: { width: number; height: number }[]): TranslateReply | null {
+export function replyFrom(answer: unknown, tiles: { width: number; height: number }[], language: LanguageId = 'ar'): TranslateReply | null {
   let value = answer
   if (typeof value === 'string') try { value = JSON.parse(value) } catch { return null }
-  const read = readAnswer(value, tiles)
+  const read = readAnswer(value, tiles, language)
   if (!read) return null
   // The names stand beside the pages, or with the page each of them is new on.
   const { pages } = value as { pages: unknown }
   const lists = [value, ...(Array.isArray(pages) ? pages : [])].flatMap((part) => (part as { names?: unknown } | null)?.names ?? [])
-  return { ok: true, tiles: read, names: readNames(lists) }
+  return { ok: true, tiles: read, names: readNames(lists, undefined, language) }
 }

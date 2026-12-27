@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { promises as fsp } from 'node:fs'
 import { basename, join } from 'node:path'
+import { isLanguageId, readLanguage, type LanguageId } from '../shared/languages/index'
 import {
   CONTEXT_LINES, TILE_MAX, TILE_MAX_BYTES, TILES_PER_REQUEST, TRANSLATORS, TRANSLATOR_NAMES, WRITES_ALONG, cleanLine, defaultTranslator, isTranslator, readTranslation,
   type ChapterTranslation, type KnownName, type PageArrival, type TranslatedLine, type TranslationSample, type TranslateReply, type TranslateRequest, type TranslateTile, type TranslationKey, type TranslatorId, type TranslatorState, type TranslatorStatus
@@ -29,7 +30,8 @@ export interface TranslatorOptions {
   engines: Record<TranslatorId, Engine>
   /** The reader's choice, kept in the settings. Null until there is one. */
   choice: { get(): TranslatorId | null; set(id: TranslatorId): void }
-  prefs: { get(): TranslatePrefs; set(prefs: TranslatePrefs): void }
+  /** The choices of one language, or of the language the reader has chosen now. */
+  prefs: { get(language?: LanguageId): TranslatePrefs; set(prefs: TranslatePrefs): void }
   /** Size and date of a local chapter's file, so a replaced file is not shown with old lines. */
   fileStamp?: (sourceUrl: string) => Promise<string>
   /** The addresses a chapter had before its site moved. */
@@ -43,8 +45,8 @@ export interface TranslatorOptions {
 }
 
 /** What the translation of a chapter is called on the disk. `stamp`: see fileStamp; empty for a site. */
-export const comicFileName = ({ sourceUrl, pageCount }: TranslationKey, stamp: string): string =>
-  `${createHash('sha256').update(JSON.stringify(['ar', sourceUrl, pageCount, stamp])).digest('hex').slice(0, 40)}.json`
+export const comicFileName = ({ language, sourceUrl, pageCount }: TranslationKey, stamp: string): string =>
+  `${createHash('sha256').update(JSON.stringify([language, sourceUrl, pageCount, stamp])).digest('hex').slice(0, 40)}.json`
 
 /** Translates chapters through the person's own AI program and keeps the results. */
 export class Translator {
@@ -70,12 +72,16 @@ export class Translator {
     this.options.choice.set(raw)
   }
 
-  prefs(): TranslatePrefs {
-    return this.options.prefs.get()
+  prefs(language?: LanguageId): TranslatePrefs {
+    return this.options.prefs.get(language)
   }
 
   setPrefs(change: unknown): TranslatePrefs {
-    const next = readTranslatePrefs({ ...this.prefs(), ...(change && typeof change === 'object' ? change : {}) })
+    const current = this.prefs()
+    const raw = change && typeof change === 'object' ? change as Record<string, unknown> : {}
+    const language = raw.language === undefined ? current.language : (isLanguageId(raw.language) ? raw.language : 'ar')
+    const base = language === current.language ? current : this.options.prefs.get(language)
+    const next = readTranslatePrefs({ ...base, ...raw, language })
     this.options.prefs.set(next)
     return next
   }
@@ -86,7 +92,7 @@ export class Translator {
     const kept = await this.find(key)
     const title = kept && cleanLine(work)
     if (!title) return kept
-    const spell = await this.names.speller(title)
+    const spell = await this.names.speller(title, undefined, key.language)
     return { ...kept!, pages: Object.fromEntries(Object.entries(kept!.pages).map(([page, lines]) => [page, respellLines(lines, spell)])) }
   }
 
@@ -99,23 +105,23 @@ export class Translator {
   /** The mended lines of a chapter. They stay as they were written; a name that was corrected since is only shown as it is now. */
   async mends(raw: unknown, work?: unknown): Promise<MendsOfChapter> {
     const key = validateKey(raw)
-    return this.withNames(this.mended.read(await this.filesOf(key), key.pageCount), work)
+    return this.withNames(this.mended.read(await this.filesOf(key), key.pageCount, key.language), work, key.language)
   }
 
   async saveMends(raw: unknown, value: unknown, work?: unknown): Promise<MendsOfChapter> {
-    const key = validateKey(raw), mends = readMends(value, key.pageCount)
+    const key = validateKey(raw), mends = readMends(value, key.pageCount, key.language)
     await this.mended.write(await this.filesOf(key), key.pageCount, mends)
-    return this.withNames(mends, work)
+    return this.withNames(mends, work, key.language)
   }
 
   async forgetMends(raw: unknown): Promise<void> {
     await this.mended.forget(await this.filesOf(validateKey(raw)))
   }
 
-  private async withNames(kept: Mend[], work: unknown): Promise<MendsOfChapter> {
+  private async withNames(kept: Mend[], work: unknown, language: LanguageId): Promise<MendsOfChapter> {
     const title = kept.length ? cleanLine(work) : null
     if (!title) return { kept, shown: kept }
-    const spell = await this.names.speller(title)
+    const spell = await this.names.speller(title, undefined, language)
     return { kept, shown: kept.map((mend) => ({ ...mend, lines: mend.lines.map((line) => ({ ...line, text: spell(line.text) })) })) }
   }
 
@@ -123,7 +129,7 @@ export class Translator {
   private async find(key: TranslationKey): Promise<ChapterTranslation | null> {
     const read = (file: string): Promise<ChapterTranslation | null> => readIfPresent(file).then((text) => {
       if (text === null) return null
-      try { return readTranslation(JSON.parse(text), key.pageCount) } catch { return null }
+      try { return readTranslation(JSON.parse(text), key.pageCount, key.language) } catch { return null }
     })
     const own = await read(await this.fileFor(key))
     if (own) return own
@@ -143,7 +149,7 @@ export class Translator {
 
   async save(rawKey: unknown, value: unknown): Promise<void> {
     const key = validateKey(rawKey)
-    const checked = readTranslation(value, key.pageCount)
+    const checked = readTranslation(value, key.pageCount, key.language)
     if (!checked) throw new Error('This translation cannot be saved.')
     await this.keep(key, checked)
   }
@@ -160,26 +166,27 @@ export class Translator {
   }
 
   /** The page the settings show the lettering on: a picture and its lines. */
-  async loadSample(): Promise<TranslationSample | null> {
+  async loadSample(language: LanguageId): Promise<TranslationSample | null> {
     try {
-      const { jpeg, lines } = JSON.parse(await fsp.readFile(this.sampleFile(), 'utf8')) as { jpeg: string; lines: unknown }
-      const checked = readTranslation({ version: 1, pageCount: 1, pages: { 1: lines } }, 1)?.pages[1]
+      const { jpeg, lines } = JSON.parse(await fsp.readFile(this.sampleFile(readLanguage(language)), 'utf8')) as { jpeg: string; lines: unknown }
+      const checked = readTranslation({ version: 1, pageCount: 1, pages: { 1: lines } }, 1, language)?.pages[1]
       return checked?.length ? { jpeg: new Uint8Array(Buffer.from(jpeg, 'base64')), lines: checked } : null
     } catch {
       return null
     }
   }
 
-  async saveSample(value: unknown): Promise<void> {
+  async saveSample(value: unknown, language: LanguageId): Promise<void> {
+    const row = readLanguage(language)
     const sample = value as Partial<TranslationSample> | null
-    const lines = readTranslation({ version: 1, pageCount: 1, pages: { 1: sample?.lines } }, 1)?.pages[1]
+    const lines = readTranslation({ version: 1, pageCount: 1, pages: { 1: sample?.lines } }, 1, row)?.pages[1]
     if (!(sample?.jpeg instanceof Uint8Array) || sample.jpeg.length > TILE_MAX_BYTES || !lines?.length) throw new Error('Not a page.')
     await fsp.mkdir(this.options.directory, { recursive: true })
-    await writeFlushed(this.sampleFile(), JSON.stringify({ jpeg: Buffer.from(sample.jpeg).toString('base64'), lines }))
+    await writeFlushed(this.sampleFile(row), JSON.stringify({ jpeg: Buffer.from(sample.jpeg).toString('base64'), lines }))
   }
 
-  private sampleFile(): string {
-    return join(this.options.directory, 'sample.json')
+  private sampleFile(language: LanguageId): string {
+    return join(this.options.directory, language === 'ar' ? 'sample.json' : `sample.${language}.json`)
   }
 
   /** Forget one chapter's translation, so it can be made again. What was mended by the person stays, for the next one. */
@@ -187,7 +194,7 @@ export class Translator {
     const key = validateKey(raw)
     await fsp.rm(await this.fileFor(key), { force: true })
     await this.options.places?.note(key, null).catch(() => {})
-    if (typeof work === 'string') await this.names.drop(cleanLine(work) ?? '', chapterId(key.sourceUrl)).catch(() => {})
+    if (typeof work === 'string') await this.names.drop(cleanLine(work) ?? '', chapterId(key.sourceUrl), key.language).catch(() => {})
   }
 
   /** The very same pages have another address now. A translation that is there already stays. */
@@ -210,9 +217,9 @@ export class Translator {
       // Once one has been used it stays the one: signing out never moves a reader to the other account.
       if (!this.options.choice.get()) this.options.choice.set(request.translator)
       // A name may have been corrected since the lines before were translated.
-      const context = request.context.map(await this.names.speller(request.work))
-      const names = await this.names.forPages(request.work, context)
-      const { style, notes } = this.prefs()
+      const context = request.context.map(await this.names.speller(request.work, undefined, request.language))
+      const names = await this.names.forPages(request.work, context, undefined, request.language)
+      const { style, notes } = this.prefs(request.language)
       const arrivals = this.options.early && WRITES_ALONG[request.translator] && onArrival ? this.arrivals(request, onArrival) : null
       const reply = await this.options.engines[request.translator].ask({ ...request, context, names, style, notes, rules: this.options.rules }, RUN_TIMEOUT_MS, control.signal, arrivals?.take)
       await arrivals?.done()
@@ -233,10 +240,10 @@ export class Translator {
     const translator = this.options.choice.get() ?? (await this.status()).chosen
     const control = this.mending = new AbortController()
     try {
-      const spell = await this.names.speller(request.work), [context, now, next] = [before, lines, after].map((list) => list.map(spell))
-      const names = await this.names.forPages(request.work, [...context, ...now, ...next])
-      const { style, notes } = this.prefs()
-      const reply = await this.options.engines[translator].ask({ title: request.title, tiles: [piece], context, names, style, notes, mend: { box, lines: now, bad, after: next, tried } }, MEND_TIMEOUT_MS, control.signal)
+      const spell = await this.names.speller(request.work, undefined, request.language), [context, now, next] = [before, lines, after].map((list) => list.map(spell))
+      const names = await this.names.forPages(request.work, [...context, ...now, ...next], undefined, request.language)
+      const { style, notes } = this.prefs(request.language)
+      const reply = await this.options.engines[translator].ask({ title: request.title, language: request.language, tiles: [piece], context, names, style, notes, mend: { box, lines: now, bad, after: next, tried } }, MEND_TIMEOUT_MS, control.signal)
       return reply.ok ? { ...reply, tiles: await this.inOneSpelling(request, reply.tiles, reply.names) } : reply
     } catch (error) {
       return { ok: false, reason: 'failed', message: `${TRANSLATOR_NAMES[translator]} could not be started. ${error instanceof Error ? error.message : ''}`.trim() }
@@ -267,9 +274,9 @@ export class Translator {
    * has more of them than go along, and several requests of a chapter can meet somebody new at the same time. `text`: all of
    * it, once it is whole, to know who is in it.
    */
-  private async inOneSpelling({ work, sourceUrl }: Pick<TranslateRequest, 'work' | 'sourceUrl'>, tiles: TranslatedLine[][], names: KnownName[], text?: string): Promise<TranslatedLine[][]> {
-    const wrong = await this.names.add(work, chapterId(sourceUrl), names, { text }).catch(() => [])
-    const spell = await this.names.speller(work, wrong)
+  private async inOneSpelling({ work, sourceUrl, language }: Pick<TranslateRequest, 'work' | 'sourceUrl' | 'language'>, tiles: TranslatedLine[][], names: KnownName[], text?: string): Promise<TranslatedLine[][]> {
+    const wrong = await this.names.add(work, chapterId(sourceUrl), names, { text, language }).catch(() => [])
+    const spell = await this.names.speller(work, wrong, language)
     return tiles.map((lines) => respellLines(lines, spell))
   }
 
@@ -293,7 +300,7 @@ export function validateKey(value: unknown): TranslationKey {
   const key = value as Partial<TranslationKey> | null
   if (!key || typeof key.sourceUrl !== 'string' || !/^(https?|manga):\/\//i.test(key.sourceUrl) || key.sourceUrl.length > 4000 ||
     !Number.isInteger(key.pageCount) || key.pageCount! < 1 || key.pageCount! > 5000) throw new Error('Not a chapter.')
-  return { sourceUrl: key.sourceUrl, pageCount: key.pageCount! }
+  return { language: readLanguage(key.language), sourceUrl: key.sourceUrl, pageCount: key.pageCount! }
 }
 
 function validateTile(tile: TranslateTile): void {
@@ -313,7 +320,8 @@ export function validateRequest(value: unknown): TranslateRequest {
   return {
     ...(Number.isSafeInteger(request!.id) ? { id: request!.id } : {}),
     translator: request!.translator,
-    sourceUrl: validateKey({ sourceUrl: request!.sourceUrl, pageCount: 1 }).sourceUrl,
+    language: readLanguage(request!.language),
+    sourceUrl: validateKey({ sourceUrl: request!.sourceUrl, pageCount: 1, language: request!.language }).sourceUrl,
     ...titled(request!),
     tiles: tiles.map(({ width, height, jpeg }) => ({ width, height, jpeg })),
     context: linesIn(request!.context).slice(-CONTEXT_LINES)
@@ -328,8 +336,9 @@ export function validateMend(value: unknown): MendRequest {
   // Not cleaned like the others: a line that went would move the bad one.
   const lines = (Array.isArray(request.lines) ? request.lines : []).slice(0, MOST_ON_A_PAGE).map((line) => cleanLine(line) ?? '')
   if (!Number.isInteger(bad) || !lines[bad!]) throw new Error('There is no such line.')
+  const language = readLanguage(request.language)
   return {
-    sourceUrl: validateKey({ sourceUrl: request.sourceUrl, pageCount: 1 }).sourceUrl, ...titled(request),
+    language, sourceUrl: validateKey({ sourceUrl: request.sourceUrl, pageCount: 1, language }).sourceUrl, ...titled(request),
     piece: { width: piece.width, height: piece.height, jpeg: piece.jpeg }, box: [...box], lines, bad: bad!,
     before: linesIn(request.before).slice(-LINES_BESIDE), after: linesIn(request.after).slice(0, LINES_BESIDE), tried: linesIn(request.tried).slice(-TRIES_KEPT)
   }

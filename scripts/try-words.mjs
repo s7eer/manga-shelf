@@ -7,6 +7,7 @@
  *   node scripts/try-words.mjs D:/Data/example --stand-in   goes through all of it with a stand-in for the translator, which costs nothing
  *   node scripts/try-words.mjs D:/Data/example --go         asks Claude; with --chatgpt ChatGPT
  *   --only=one,two     only these chapters
+ *   --language=en      into English; Arabic without it
  *   --rules=D:/Data/rules.txt     the rules to try, in place of those of the app; {box} stands where they say how a box is given
  *
  * The folder holds one folder for each chapter, as for tests/lettering/measure.mjs: its pages, named by their numbers, and its translation as
@@ -24,6 +25,7 @@ const words = process.argv.slice(2), given = words.find((word) => !word.startsWi
 const only = words.find((word) => word.startsWith('--only='))?.slice(7).split(','), translator = words.includes('--chatgpt') ? 'chatgpt' : 'claude'
 /** Pages that go in one request (TILES_PER_REQUEST). */
 const AT_ONCE = 24
+const language = words.includes('--language=en') ? 'en' : 'ar'
 const tried = words.find((word) => word.startsWith('--rules='))?.slice(8), rules = tried && resolve(tried)
 if (rules && !readFileSync(rules, 'utf8').includes('{box}')) { console.log('The rules have to say how a box is given: {box}'); process.exit(1) }
 if (!given || !existsSync(given)) { console.log('Which chapters? For example: node scripts/try-words.mjs D:/Data/example'); process.exit(1) }
@@ -51,10 +53,10 @@ const series = chapters.map(({ name, pages, at, work, chapter }) => {
   return { id: name, title: work, rootPath: BASE, volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: Date.now(), chapters: [{ key: chapter, number: Number(chapter) || 1, label: `Chapter ${chapter}`, file: name, kind: 'images', variants: [] }] }
 })
 writeFileSync(join(DATA, 'library.json'), JSON.stringify({ version: 1, read: {}, bookmarks: {}, followed: [], readerPrefs: { mode: 'single', fit: 'height', zoom: 1 }, progress: {}, series }))
-writeFileSync(join(DATA, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false, translator }))
+writeFileSync(join(DATA, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false, translator, ...(language === 'ar' ? {} : { translateInto: language }) }))
 
 // Names that are written in one way already: the folder names/ out of the translations of an app.
-if (existsSync(join(folder, 'names'))) cpSync(join(folder, 'names'), join(DATA, 'translations/names'), { recursive: true })
+if (existsSync(join(folder, 'names'))) cpSync(join(folder, 'names'), join(DATA, 'translations/names', language === 'ar' ? '' : language), { recursive: true })
 
 const env = { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', ...(rules ? { MANGA_SHELF_TRY_RULES: rules } : {}), ...(isStandIn ? { MANGA_SHELF_FAKE_CLAUDE: resolve(ROOT, 'tests/fixtures/fake-claude.mjs'), MANGA_SHELF_FAKE_CODEX: resolve(ROOT, 'tests/fixtures/fake-codex.mjs') } : {}) }
 const { app, page } = await launchApp({ userData: DATA, env })
@@ -62,7 +64,7 @@ const rows = []
 try {
   await page.waitForSelector('.series-card, #home')
   for (const { name, work, chapter, pages, old } of chapters) {
-    const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })), key = { sourceUrl: `manga://img/${encodeURIComponent(join(BASE, name))}`, pageCount: pages.length }
+    const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight })), key = { sourceUrl: `manga://img/${encodeURIComponent(join(BASE, name))}`, pageCount: pages.length, language }
     // Pressed without the mouse: a strip grows wide under it, and then the one beside it lies there.
     await page.locator('#home').dispatchEvent('click')
     await page.locator(`.series-card[data-focus-key="series-${name}"]`).first().dispatchEvent('click')
@@ -105,5 +107,5 @@ const table = rows.filter(({ after }) => after).map(({ name, page: number, befor
   return `<tr class="${was?.text === is?.text ? 'same' : ''}"><td>${was ? safe(was.text) : ''}</td><td>${is ? safe(is.text) : ''}</td></tr>`
 }).join('')}</table>`).join('\n')
 const sum = `${same} lines are the same, ${other} say it otherwise, ${gone} have no line any more, ${added} are new.`
-writeFileSync(join(BASE, 'lines.html'), `<!doctype html><meta charset="utf-8"><title>${safe(basename(folder))}</title><style>body{margin:24px auto;max-width:1000px;font:18px "Segoe UI",sans-serif}h2{font-size:16px;margin:28px 0 6px}table{width:100%;border-collapse:collapse;direction:ltr}td{width:50%;padding:6px 10px;border:1px solid #ccc;vertical-align:top;direction:rtl}.same{color:#888}</style><p>${sum} Left: before. Right: now.</p>${table}`)
+writeFileSync(join(BASE, 'lines.html'), `<!doctype html><meta charset="utf-8"><title>${safe(basename(folder))}</title><style>body{margin:24px auto;max-width:1000px;font:18px "Segoe UI",sans-serif}h2{font-size:16px;margin:28px 0 6px}table{width:100%;border-collapse:collapse;direction:ltr}td{width:50%;padding:6px 10px;border:1px solid #ccc;vertical-align:top;direction:${language === 'ar' ? 'rtl' : 'ltr'}}.same{color:#888}</style><p>${sum} Left: before. Right: now.</p>${table}`)
 console.log(`${sum}\nSide by side: ${join(BASE, 'lines.html')}\nLettered: node tests/lettering/measure.mjs .tmp/try-words${rows.length ? ` --only=${[...new Set(rows.map(({ name }) => name))].join()}` : ''}`)

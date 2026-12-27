@@ -16,9 +16,9 @@ interface Props {
   next: NextChapter | null | undefined
 }
 
-/** "Translate the next chapter too", in "Page view" of both page readers. Not in a chapter that is in Arabic as it is. */
+/** "Translate the next chapter too", in "Page view" of both page readers. Not in a chapter that is in the reader's language as it is. */
 export function NextChapterSwitch({ isOpen, reader, title, page, translation, next }: Props) {
-  const { isOn, line } = useNextChapter({ reader, title, page, isArabic: translation.already, isWhole: translation.complete, next })
+  const { isOn, line } = useNextChapter({ reader, title, page, already: translation.already, isWhole: translation.complete, next })
   const isAsked = isOpen && !isOn && !translation.already
   useEffect(() => { if (isAsked) void nextChapters.ask() }, [isAsked])
   if (translation.already) return null

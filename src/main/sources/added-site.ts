@@ -412,7 +412,8 @@ export class AddedSiteConnector extends BaseConnector {
     const asked = this.placeOf(chapterUrl)
     const html = await this.page(asked, 'chapter')
     try {
-      return readText(html, chapterUrl, asked, { data: this.works.data, names: namesOfSite(name, new URL(this.base).hostname), isArabic: language === 'ar' })
+      const text = readText(html, chapterUrl, asked, { data: this.works.data, names: namesOfSite(name, new URL(this.base).hostname), isArabic: language === 'ar' })
+      return language === 'en' && text.lang !== 'en' ? { ...text, lang: 'en' } : text
     } catch (error) {
       if (error instanceof LookupError && error.code === 'locked') this.refuseMoved(html, chapterUrl)
       throw error

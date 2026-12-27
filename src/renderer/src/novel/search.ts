@@ -38,7 +38,7 @@ function origins(text: string): number[] {
 
 /**
  * Which place is the one shown, after the list of them has changed. Only somebody who typed is taken to one: the first
- * from the paragraph on top on. The list is also another one in the next chapter, and with every paragraph whose Arabic
+ * from the paragraph on top on. The list is also another one in the next chapter, and with every paragraph whose translation
  * arrives, and then the page stays where it is. -1 = none; `here` is the place shown until then, in the same chapter.
  */
 export function shownHit(hits: readonly Hit[], { typed, from, here }: { typed: boolean; from: number; here: Hit | null }): number {

@@ -16,7 +16,7 @@ const text = (number: number | null, from: number, more: Partial<FileChapter> = 
   kind: 'text', number, name: `Part ${from}`,
   translation: { version: 1, count: 12, paragraphs: Object.fromEntries(story(from).map((_, n) => [n, 'فقرة'])), marks: Object.fromEntries(story(from).map((words, n) => [n, textHash(words)])), names: {} }, ...more
 }) as FileChapter
-const file = (chapters: FileChapter[], more: Partial<TranslationFile> = {}): TranslationFile => ({ title: 'Berserk', also: [], names: [], chapters, ...more })
+const file = (chapters: FileChapter[], more: Partial<TranslationFile> = {}): TranslationFile => ({ language: 'ar', title: 'Berserk', also: [], names: [], chapters, ...more })
 
 const chapter = (number: number, more: Partial<Chapter> = {}): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: `Chapter ${number}.cbz`, kind: 'zip', variants: [], ...more })
 const work = (more: Partial<Work> = {}): Work => ({ id: 'berserk', title: 'Berserk', rootPath: 'D:\\Manga\\Berserk', volumeMap: null, spreadOffset: false, readingDirection: 'rtl', addedAt: 0, chapters: [chapter(1), chapter(2), chapter(3)], ...more })
@@ -52,11 +52,15 @@ describe('a translation from the same site', () => {
     const compared = await compare(file([pages(1, { url: `${SITE}/chapter/1/` }), pages(2, { url: `${SITE}/chapter/2/` })], from), { works: [onSite()], sites }, look)
     expect(at(compared)).toEqual([`1: ${SITE}/chapter/1/`, `2: ${SITE}/chapter/2/`])
     expect([compared.misfits, look.asked, compared.works.map(({ id }) => id)]).toEqual([[], [], ['web']])
-    expect(compared.fits[0].targets[0].key).toEqual({ kind: 'pages', sourceUrl: `${SITE}/chapter/1/`, pageCount: 6 })
+    expect(compared.fits[0].targets[0].key).toEqual({ kind: 'pages', language: 'ar', sourceUrl: `${SITE}/chapter/1/`, pageCount: 6 })
   })
   it('fits before the work was ever opened here', async () => {
     const compared = await compare(file([pages(9, { url: `${SITE}/chapter/9/` })], from), { works: [], sites }, disk())
     expect(at(compared)).toEqual([`9: ${SITE}/chapter/9/`])
+  })
+  it('puts the chapters of an English file under English keys', async () => {
+    const compared = await compare(file([pages(1, { url: `${SITE}/chapter/1/` }), pages(2, { url: `${SITE}/chapter/2/` })], { ...from, language: 'en' }), { works: [onSite()], sites }, disk())
+    expect(compared.fits.map(({ targets }) => targets.map(({ key }) => key.language))).toEqual([['en'], ['en']])
   })
   it('goes to the address the site has here now', async () => {
     const old = { site: { id: 'custom:old.com' as const, url: 'https://old.com/title/b' } }

@@ -2,7 +2,7 @@ import { NOVEL_LIMITS, NOVEL_PART, type NovelMark, type NovelTranslation } from 
 import { textHash } from '../../../shared/text-hash'
 import type { Laid } from './laid'
 
-/** How a chapter and its Arabic belong together, paragraph by paragraph. */
+/** How a chapter and its translation belong together, paragraph by paragraph. */
 
 /** Paragraph n at [n], with the chapter's name at 0 when it is not a paragraph of its own. */
 export const numbered = (laid: Laid): string[] => [laid.titled ? '' : laid.title, ...laid.paragraphs]
@@ -49,7 +49,7 @@ export function match(kept: NovelTranslation, texts: readonly string[]): Record<
   return lines
 }
 
-/** The Arabic paragraphs just before one, for the tone of what follows. */
+/** The translated paragraphs just before one, for the tone of what follows. */
 export function before(lines: Readonly<Record<number, string>>, n: number): string[] {
   const found: string[] = []
   for (let at = n - 1; at > 0 && lines[at] !== undefined && found.length < NOVEL_PART.before; at--) found.unshift(lines[at])

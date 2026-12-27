@@ -38,9 +38,9 @@ Windows 11 blocks the app without that choice. This page is the only place where
 - **A shelf** for every series, with volumes, covers and your reading progress. One backup file takes these to a new PC, and the app can save
   one every week.
 - **Sharper pages** on your graphics card (Real-ESRGAN), and a light mode for a PC that has little to spare.
-- **Translation into Arabic:** a chapter of a manga or novel, with a paid plan of your own for Claude (through
+- **Translation into Arabic or English:** a chapter of a manga or novel, with a paid plan of your own for Claude (through
   [Claude Code](https://code.claude.com/docs/en/setup)) or ChatGPT, Plus or higher (through [Codex](https://github.com/openai/codex#quickstart)).
-  Choose how a manga sounds, from Standard Arabic to everyday Saudi, and its lettering. Novels are always in Standard Arabic. If you
+  Choose how a manga sounds, in Arabic from Standard Arabic to everyday Saudi, and its lettering. Arabic novels are always in Standard Arabic. If you
   like, the next chapter is translated while you read this one. The pages go to the one you pick, through your own account, and count towards your own
   usage. A finished translation can be saved as a file, for a friend who has the same chapter.
 - **Novels** scroll as text, with four papers, search and bookmarks, and Windows can read them aloud.
@@ -127,7 +127,7 @@ The works in the pictures above are made up; `tests/e2e/made-up-works.mjs` draws
 - **ملفاتك:** مجلدات صور وPDF وCBZ وCBR وCB7 وCBT وZIP وRAR و7Z وTAR، والروايات EPUB وTXT. يقرؤها التطبيق فقط ولا يغيّرها. ويُفتح الملف أيضًا من مستكشف ويندوز بخيار "Open with"، ولا يدخل الرف إلا إذا أردت أن تحتفظ به.
 - **رف** لكل عمل، فيه المجلدات والأغلفة والمكان الذي توقفت عنده. وملف واحد للنسخ الاحتياطي ينقلها إلى جهاز جديد، ويستطيع التطبيق أن يحفظ واحدًا كل أسبوع.
 - **صفحات أوضح** بكرت الشاشة (Real-ESRGAN)، ووضع خفيف للأجهزة الضعيفة.
-- **الترجمة إلى العربية:** فصل من مانجا أو رواية، باشتراكك المدفوع في Claude (عن طريق [Claude Code](https://code.claude.com/docs/en/setup)) أو في ChatGPT، بخطة Plus أو أعلى (عن طريق [Codex](https://github.com/openai/codex#quickstart)). تختار أسلوب المانجا، من الفصحى إلى اللهجة السعودية، وتختار خطها. أما الروايات فبالفصحى دائمًا. وإن أردت تُرجم الفصل التالي وأنت تقرأ هذا الفصل. تذهب الصفحات إلى من اخترته عن طريق حسابك، وتُحسب من استخدامك. ويمكن حفظ الترجمة الجاهزة في ملف، لصديق عنده الفصل نفسه.
+- **الترجمة إلى العربية أو الإنجليزية:** فصل من مانجا أو رواية، باشتراكك المدفوع في Claude (عن طريق [Claude Code](https://code.claude.com/docs/en/setup)) أو في ChatGPT، بخطة Plus أو أعلى (عن طريق [Codex](https://github.com/openai/codex#quickstart)). تختار أسلوب المانجا، وهو في العربية من الفصحى إلى اللهجة السعودية، وتختار خطها. أما الروايات بالعربية فبالفصحى دائمًا. وإن أردت تُرجم الفصل التالي وأنت تقرأ هذا الفصل. تذهب الصفحات إلى من اخترته عن طريق حسابك، وتُحسب من استخدامك. ويمكن حفظ الترجمة الجاهزة في ملف، لصديق عنده الفصل نفسه.
 - **الروايات** تُقرأ نصًا بالتمرير، بأربعة ألوان للورق وبحث وعلامات، ويستطيع ويندوز أن يقرأها لك بصوت مسموع.
 - **تقويم** يقول متى يأتي الفصل القادم، ويذكّرك إن أردت.
 - **ثمانية تصاميم** داكنة وفاتحة، باللون الذي تختاره، أو تصميم تصنعه بنفسك.

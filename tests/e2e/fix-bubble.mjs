@@ -408,7 +408,7 @@ const parts = {
     await quiet()
     ok(await looks(main) !== mine && mended(data).join() === `ai ${NAMED}`, 'a corrected name is corrected in the mended line where it is shown, and what is kept stays as it was')
     await shot('18-name')
-    ok(await page.evaluate(() => window.mangaShelf.getWorkNames('Paper Moon').then((names) => names[0].arabic)) === 'طوكيو', 'the names book has it')
+    ok(await page.evaluate(() => window.mangaShelf.getWorkNames('Paper Moon', 'ar').then((names) => names[0].written)) === 'طوكيو', 'the names book has it')
     // A file for somebody else holds what is shown.
     await pageView(page, '#save-translation')
     await noticed('Saved:')

@@ -3,13 +3,14 @@ import { claudePieces } from '../src/main/claude-code'
 import { NovelStream } from '../src/main/novel/stream'
 import { layOut } from '../src/renderer/src/novel/laid'
 import type { NovelArrival, NovelRef, NovelTranslateReply, NovelTranslateRequest, NovelTranslation } from '../src/shared/novel'
+import { DEFAULT_TRANSLATE_PREFS, type TranslatePrefs } from '../src/shared/translate-prefs'
 
 /** A module of the page: its types belong to the other half of the project. */
-const PAGE = '../src/renderer/src/novel/arabic'
+const PAGE = '../src/renderer/src/novel/translated'
 interface OnPage {
   again: OnPage['translate']
   translate(job: { ref: NovelRef; laid: ReturnType<typeof layOut>; work: string; chapter: string; translator: 'claude' }): Promise<void>
-  chapter(id: string): { lines: Record<number, string>; edition: number; done: number; need: number; working: boolean; failure: unknown }
+  chapter(id: string, language?: 'ar' | 'en'): { lines: Record<number, string>; edition: number; done: number; need: number; working: boolean; failure: unknown }
 }
 
 /** What a real answer looks like: the paragraphs, then the names and who tells the story. ChatGPT may put them in another order. */
@@ -60,20 +61,21 @@ describe('the page while a part is on its way', () => {
   let saved: NovelTranslation[]
   let listeners: Set<(arrival: NovelArrival) => void>
   let answers: ((request: NovelTranslateRequest) => Promise<NovelTranslateReply>)[]
-  let novelArabic: OnPage
+  let prefsListener: ((prefs: TranslatePrefs) => void) | null
+  let novelTranslations: OnPage
   const forget = vi.fn(async (_key: string, _work: string) => {})
   /** Happens while a translation is being written to the disk. */
   let slow = (): void => {}
-  const tell = (arrival: Partial<NovelArrival>): void => { for (const listener of listeners) listener({ chapter: id, paragraphs: [], ...arrival }) }
-  const shown = (): Record<number, string> => ({ ...novelArabic.chapter(id).lines })
+  const tell = (arrival: Partial<NovelArrival>): void => { for (const listener of listeners) listener({ chapter: id, language: 'ar', paragraphs: [], ...arrival }) }
+  const shown = (): Record<number, string> => ({ ...novelTranslations.chapter(id).lines })
   const load = vi.fn(async () => null)
-  const start = (): Promise<void> => novelArabic.translate({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
+  const start = (): Promise<void> => novelTranslations.translate({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
 
   beforeEach(async () => {
     forget.mockClear()
     vi.useFakeTimers()
     vi.resetModules()
-    requests = []; saved = []; listeners = new Set(); answers = []
+    requests = []; saved = []; listeners = new Set(); answers = []; prefsListener = null
     vi.stubGlobal('window', {
       setTimeout, clearTimeout,
       mangaShelf: {
@@ -85,27 +87,47 @@ describe('the page while a part is on its way', () => {
         cancelNovelTranslation: () => {}
       }
     })
-    ;({ novelArabic } = await import(PAGE) as { novelArabic: OnPage })
+    ;({ novelTranslations } = await import(PAGE) as { novelTranslations: OnPage })
   })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
+  it('stops asking in the old language after another one is chosen, and keeps the part that was out', async () => {
+    const shelf = (globalThis as unknown as { window: { mangaShelf: Record<string, unknown> } }).window.mangaShelf
+    shelf.getTranslatePrefs = async () => ({ ...DEFAULT_TRANSLATE_PREFS, language: 'ar' })
+    shelf.onTranslatePrefsChanged = (listener: (prefs: TranslatePrefs) => void) => { prefsListener = listener; return () => { prefsListener = null } }
+    let end!: (reply: NovelTranslateReply) => void
+    answers.push(() => new Promise((resolve) => { end = resolve }))
+    const many = layOut({ title: 'Chapter 1', lang: 'en', dir: 'ltr', blocks: Array.from({ length: 200 }, (_, at) => ({ k: 'p', t: `Line ${at + 1}.` })) }, 'Chapter 1')
+    const over = novelTranslations.translate({ ref, laid: many, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
+    for (let i = 0; i < 100 && !requests.length; i++) await Promise.resolve()
+    expect(requests).toHaveLength(1)
+    prefsListener!({ ...DEFAULT_TRANSLATE_PREFS, language: 'en' })
+    const asked = requests[0].paragraphs.length
+    end({ ok: true, paragraphs: Array.from({ length: asked }, (_, at) => `سطر ${at + 1}`), names: [] })
+    await over
+    expect(requests).toHaveLength(1)
+    expect(saved).toHaveLength(1)
+    expect(Object.keys(novelTranslations.chapter(id, 'ar').lines)).toHaveLength(asked)
+    expect(novelTranslations.chapter(id, 'ar')).toMatchObject({ working: false, failure: null })
+    expect(novelTranslations.chapter(id, 'en').working).toBe(false)
+  })
   it('does not translate over a file that could not be read', async () => {
     load.mockRejectedValueOnce(new Error('busy'))
     await start()
     expect(requests).toHaveLength(0)
     expect(saved).toHaveLength(0)
-    expect(novelArabic.chapter(id).failure).toMatchObject({ reason: 'failed' })
+    expect(novelTranslations.chapter(id).failure).toMatchObject({ reason: 'failed' })
   })
 
   it('gives the old translation back when no new one could be made', async () => {
-    const again = (): Promise<void> => novelArabic.again({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
-    answers.push(async () => ({ ok: true, paragraphs: ['عنوان', 'أ', 'ب', 'ج'], names: [{ name: 'Iskel', arabic: 'إيسكل' }] }))
+    const again = (): Promise<void> => novelTranslations.again({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
+    answers.push(async () => ({ ok: true, paragraphs: ['عنوان', 'أ', 'ب', 'ج'], names: [{ name: 'Iskel', written: 'إيسكل' }] }))
     await start()
     const [old, before] = [saved.at(-1), shown()]
     answers.push(async () => ({ ok: false, reason: 'limit', message: 'Full.' }))
     await again()
     expect([shown(), saved.at(-1)]).toEqual([before, old])
-    expect(novelArabic.chapter(id)).toMatchObject({ working: false, failure: { reason: 'limit' } })
+    expect(novelTranslations.chapter(id)).toMatchObject({ working: false, failure: { reason: 'limit' } })
     answers.push(async () => ({ ok: true, paragraphs: ['جديد', 'أ', 'ب', 'ج'], names: [] }))
     await again()
     expect(shown()[0]).toBe('جديد')
@@ -118,12 +140,12 @@ describe('the page while a part is on its way', () => {
     const first = start()
     await Promise.resolve()
     tell({ paragraphs: [[0, 'قديم']] })
-    const again = novelArabic.again({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
+    const again = novelTranslations.again({ ref, laid, work: 'Seamstress', chapter: 'Chapter 1', translator: 'claude' })
     expect(forget).not.toHaveBeenCalled()
     end({ ok: false, reason: 'cancelled', message: 'Translation stopped.' })
     await first
     expect(saved[0].paragraphs).toEqual({ 0: 'قديم' })
-    expect(forget).toHaveBeenCalledWith(id, 'Seamstress')
+    expect(forget).toHaveBeenCalledWith(id, 'Seamstress', 'ar')
     expect(requests).toHaveLength(1)
     forgotten()
     await again
@@ -142,15 +164,15 @@ describe('the page while a part is on its way', () => {
     expect(shown()).toEqual({})
     vi.advanceTimersByTime(300)
     expect(shown()).toEqual({ 0: 'الفصل 1', 1: 'واحد.' })
-    expect(novelArabic.chapter(id)).toMatchObject({ working: true, done: 2, need: 4 })
+    expect(novelTranslations.chapter(id)).toMatchObject({ working: true, done: 2, need: 4 })
     expect(saved).toEqual([])
-    end({ ok: true, paragraphs: ['الفصل 1', 'واحد.', 'اثنان لإيسكل.', 'ثلاثة.'], names: [{ name: 'Iskel', arabic: 'إيسكل' }] })
+    end({ ok: true, paragraphs: ['الفصل 1', 'واحد.', 'اثنان لإيسكل.', 'ثلاثة.'], names: [{ name: 'Iskel', written: 'إيسكل' }] })
     await over
     // The paragraph of signs alone has no translation and needs none.
     expect(shown()).toEqual({ 0: 'الفصل 1', 1: 'واحد.', 2: 'اثنان لإيسكل.', 4: 'ثلاثة.' })
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({ count: 4, names: { Iskel: 'إيسكل' } })
-    expect(novelArabic.chapter(id)).toMatchObject({ working: false, failure: null, edition: 0 })
+    expect(novelTranslations.chapter(id)).toMatchObject({ working: false, failure: null, edition: 0 })
     expect(listeners.size).toBe(0)
   })
   it('takes back what came of an answer that was wrong', async () => {
@@ -167,7 +189,7 @@ describe('the page while a part is on its way', () => {
     end({ ok: false, reason: 'failed', message: 'Claude left out part of the text, twice.' })
     await over
     expect(saved).toEqual([])
-    expect(novelArabic.chapter(id)).toMatchObject({ working: false, done: 0, failure: { reason: 'failed' } })
+    expect(novelTranslations.chapter(id)).toMatchObject({ working: false, done: 0, failure: { reason: 'failed' } })
   })
   it('keeps the paragraphs that are there when a part is stopped, or a limit is reached, and goes on after them', async () => {
     answers.push(async () => {
@@ -177,7 +199,7 @@ describe('the page while a part is on its way', () => {
     await start()
     expect(shown()).toEqual({ 0: 'الفصل 1', 1: 'واحد.' })
     expect(saved.at(-1)!.paragraphs).toEqual({ 0: 'الفصل 1', 1: 'واحد.' })
-    expect(novelArabic.chapter(id).failure).toMatchObject({ reason: 'limit' })
+    expect(novelTranslations.chapter(id).failure).toMatchObject({ reason: 'limit' })
     // One more was on its way when the reply came: shown but not kept, it would be gone after a restart.
     answers.push(async () => { tell({ paragraphs: [[0, 'اثنان لإيسكل.']] }); return { ok: false, reason: 'cancelled', message: 'Translation stopped.' } })
     slow = () => { tell({ paragraphs: [[1, 'ثلاثة.']] }); vi.advanceTimersByTime(400) }
@@ -185,7 +207,7 @@ describe('the page while a part is on its way', () => {
     slow = () => {}
     expect(Object.keys(shown())).toEqual(['0', '1', '2'])
     expect(Object.keys(saved.at(-1)!.paragraphs)).toEqual(['0', '1', '2'])
-    expect(novelArabic.chapter(id).failure).toBeNull()
+    expect(novelTranslations.chapter(id).failure).toBeNull()
     answers.push(async () => ({ ok: true, paragraphs: ['ثلاثة.'], names: [] }))
     await start()
     expect(requests[1]).toMatchObject({ paragraphs: ['Two of Iskel.', 'Three.'], before: ['واحد.'] })

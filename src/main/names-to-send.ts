@@ -24,7 +24,7 @@ export function namesForPages<T extends Met>(names: readonly T[], before: readon
   const text = before.join('\n')
   const main = [...names].sort((a, b) => (b.times ?? 0) - (a.times ?? 0)).slice(0, MAIN)
   const latest = [...names].reverse().sort((a, b) => (b.last ?? 0) - (a.last ?? 0))
-  return [...new Set([...names.filter(({ isOwn }) => isOwn), ...main, ...names.filter(({ arabic }) => says(text, arabic)), ...latest])].slice(0, most)
+  return [...new Set([...names.filter(({ isOwn }) => isOwn), ...main, ...names.filter(({ written }) => says(text, written)), ...latest])].slice(0, most)
 }
 
 /** Shorter words ("the", "of", "Sir") do not say which name is meant. */

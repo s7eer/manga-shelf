@@ -141,7 +141,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   const { download, downloadOne } = useQueueChapters(work)
   const { busy, open: openPlace, choose, dialog } = useOtherSite(url, reading, sources, onward === null ? next : null)
   const chapterMenu = useChapterMenu(work, series, reading.elsewhere !== null)
-  const translations = useSiteEntries(series, work, language === 'ar')
+  const translations = useSiteEntries(series, work, language)
   const [asked, setAsked] = useState<{ index: number } | null>(null)
   const back = series && progress?.other ? wayBack(series, progress.other, readSet(library, series.id)) : null
   const backIn = back && series!.chapters.find((chapter) => chapter.key === back.chapterKey)

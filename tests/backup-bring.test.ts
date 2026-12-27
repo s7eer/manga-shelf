@@ -19,7 +19,7 @@ import { comicFileName, Translator } from '../src/main/translate'
 import type { Engine } from '../src/main/translate-engine'
 import { WorkNames } from '../src/main/work-names'
 import { chapterSourceUrl } from '../src/shared/source-url'
-import { DEFAULT_TRANSLATE_PREFS } from '../src/shared/translate-prefs'
+import { DEFAULT_TRANSLATE_PREFS, defaultTranslatePrefs } from '../src/shared/translate-prefs'
 import { emptyLibrary, type Chapter, type Library, type Series } from '../src/shared/types'
 import { packed } from './known-table'
 
@@ -84,7 +84,7 @@ async function oldPc(): Promise<Pc> {
   mkdirSync(join(own.userData, 'translations', 'novels'), { recursive: true })
   // A chapter that 1.9.5 translated: nothing says yet whose this file is.
   const translated = join(manga, 'Berserk', 'ch2.cbz')
-  writeFileSync(join(own.userData, 'translations', comicFileName({ sourceUrl: chapterSourceUrl('', '', 'zip', translated), pageCount: 9 }, await stampOf(translated))), JSON.stringify({ version: 1, pageCount: 9, pages: { 1: [{ box: [0, 0, 1, 1], text: 'سيف' }] } }))
+  writeFileSync(join(own.userData, 'translations', comicFileName({ language: 'ar', sourceUrl: chapterSourceUrl('', '', 'zip', translated), pageCount: 9 }, await stampOf(translated))), JSON.stringify({ version: 1, pageCount: 9, pages: { 1: [{ box: [0, 0, 1, 1], text: 'سيف' }] } }))
   return own
 }
 async function backupOf(own: Pc, name = 'mine.mangashelf'): Promise<string> {
@@ -131,11 +131,46 @@ describe('a new PC', () => {
       directory: join(next.userData, 'translations'), engines: { claude: engine, chatgpt: engine }, choice: { get: () => null, set: () => {} }, prefs: { get: () => DEFAULT_TRANSLATE_PREFS, set: () => {} },
       fileStamp: (url) => stampOf(decodeURIComponent(url.slice(12))), places: next.translated.forComics((url) => decodeURIComponent(url.slice(12)))
     })
-    expect((await translator.load({ sourceUrl: chapterSourceUrl('', '', 'zip', join(manga, 'Berserk', 'ch2.cbz')), pageCount: 9 }))?.pages[1][0].text).toBe('سيف')
+    expect((await translator.load({ language: 'ar', sourceUrl: chapterSourceUrl('', '', 'zip', join(manga, 'Berserk', 'ch2.cbz')), pageCount: 9 }))?.pages[1][0].text).toBe('سيف')
     expect(notice).toBe('Your library is back: 3 series. Sign in to AniList again in Settings, Accounts. Choose the folder of your weekly backup again in Settings, Library.')
     // And again at the next start.
     expect(new LibraryStore(next.userData).load().library).toEqual(now.library)
     expect((await tableIn(next.userData))?.find('One Piece')?.work.aniList).toBe(30013)
+  })
+
+  it('brings back both languages side by side: names, translations, places and preferences', async () => {
+    const old = await oldPc()
+    await old.names.set('Berserk', 'Guts', 'Guts', 'en')
+    old.settings.setTranslatePrefs({ ...DEFAULT_TRANSLATE_PREFS, notes: 'عربي' })
+    const englishPrefs = { ...defaultTranslatePrefs('en'), style: 'action' as const, notes: 'Keep names.', font: 'plex' as const }
+    old.settings.setTranslatePrefs(englishPrefs)
+    const manga = join(old.root, 'Old drive', 'Manga')
+    const translated = join(manga, 'Berserk', 'ch2.cbz')
+    const sourceUrl = chapterSourceUrl('', '', 'zip', translated)
+    const stamp = await stampOf(translated)
+    writeFileSync(join(old.userData, 'translations', comicFileName({ language: 'en', sourceUrl, pageCount: 9 }, stamp)), JSON.stringify({ version: 1, pageCount: 9, pages: { 1: [{ box: [0, 0, 1, 1], text: 'Sword' }] } }))
+    const siteUrl = 'https://hazelwood.example/manga/x/1/'
+    writeFileSync(join(old.userData, 'translations', comicFileName({ language: 'en', sourceUrl: siteUrl, pageCount: 8 }, '')), JSON.stringify({ version: 1, pageCount: 8, pages: { 1: [{ box: [0, 0, 1, 1], text: 'Site' }] } }))
+    await old.translated.notePages({ [siteUrl]: 8 }, 'en')
+    const path = await backupOf(old)
+    const next = pc()
+    await (await BringBack.open(path, next)).bring()
+    expect(await next.names.of('Berserk')).toEqual([{ name: 'Guts', written: 'غاتس' }])
+    expect(await next.names.of('Berserk', 'en')).toEqual([{ name: 'Guts', written: 'Guts' }])
+    expect(next.settings.translatePrefs('ar')).toMatchObject({ language: 'ar', notes: 'عربي' })
+    expect(next.settings.translatePrefs('en')).toEqual(englishPrefs)
+    expect(next.settings.translatePrefs()).toEqual(englishPrefs)
+    expect(await next.translated.pagesOf(siteUrl)).toBeUndefined()
+    expect(await next.translated.pagesOf(siteUrl, 'en')).toBe(8)
+    const files = readdirSync(join(next.userData, 'translations'))
+    expect(files).toEqual(expect.arrayContaining([
+      comicFileName({ language: 'ar', sourceUrl, pageCount: 9 }, stamp),
+      comicFileName({ language: 'en', sourceUrl, pageCount: 9 }, stamp),
+      comicFileName({ language: 'en', sourceUrl: siteUrl, pageCount: 8 }, '')
+    ]))
+    const englishNames = readdirSync(join(next.userData, 'translations', 'names', 'en')).filter((name) => /^[a-f0-9]{40}\.json$/.test(name))
+    expect(englishNames).toHaveLength(1)
+    expect(readFileSync(join(next.userData, 'translations', 'names', 'en', englishNames[0]), 'utf8')).toContain('"english":"Guts"')
   })
 
   it('takes the drive as it was, when it is simply plugged in', async () => {
@@ -396,7 +431,7 @@ describe('the data folder of 1.9.5', () => {
     expect(back.summary()).toMatchObject({ version: null, holds: { works: 3, covers: 2, sites: 1, reminders: 1 } })
     const { notice } = await back.bring()
     expect(notice).toContain('Sign in to AniList again')
-    expect(await stateOf(next)).toMatchObject({ library: { series: [{ id: 'berserk' }, { id: 'naruto' }, { id: 'x' }] }, reminders: [{ id: 5 }], names: [{ name: 'Guts', arabic: 'غاتس' }] })
+    expect(await stateOf(next)).toMatchObject({ library: { series: [{ id: 'berserk' }, { id: 'naruto' }, { id: 'x' }] }, reminders: [{ id: 5 }], names: [{ name: 'Guts', written: 'غاتس' }] })
     expect(readdirSync(next.covers.directory)).toHaveLength(2)
   })
 })

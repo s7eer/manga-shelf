@@ -1,7 +1,7 @@
 // Reading novels end to end: the page and its place, chapters that follow each other, finding, contents, Arabic through a
 // FAKE Claude Code, the names book, and reading aloud with voices that only say when they begin and end (nothing is heard).
 // The books are real EPUB files, written by novel-fixtures.mjs.
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { launchApp, openSeriesSettings, ROOT, shot, SLOW } from './harness.mjs'
 import { LARKSPUR, MAPLE_CLUB } from './made-up-sites.mjs'
@@ -515,7 +515,7 @@ try {
   await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="3"] .novel-title')?.textContent.startsWith('الفصل 3') && !document.querySelector('#translate.is-working'), null, { timeout: 15_000 })
   ok(asked().length === count + 2 && asked().at(-1).again, 'an answer with a paragraph missing is asked for once more')
   await bars()
-  const hasZed = () => page.evaluate(async () => (await window.mangaShelf.getWorkNames('The Lighthouse')).some(({ name }) => name === 'Zed'))
+  const hasZed = () => page.evaluate(async () => (await window.mangaShelf.getWorkNames('The Lighthouse', 'ar')).some(({ name }) => name === 'Zed'))
   ok(await hasZed(), 'the second answer brought a name only this chapter has')
   writeFileSync(SHORT, '2')
   count = asked().length
@@ -726,6 +726,63 @@ try {
   await page.waitForSelector('.novel-trouble')
   ok(await barTitle() === 'الفصل 3' && (await page.locator('.novel-trouble button').allTextContents()).join() === 'Try again,Next chapter,Find chapter 3 on another site',
     `a site that cannot be reached says so (${(await page.textContent('.novel-trouble p')).trim()}), and where else the chapter may be can be asked`)
+
+  /* ---------- English ---------- */
+  const novelsFolder = join(DATA, 'translations', 'novels')
+  const keptBefore = existsSync(novelsFolder) ? Object.fromEntries(readdirSync(novelsFolder).map((name) => [name, readFileSync(join(novelsFolder, name), 'utf8')])) : {}
+  await page.evaluate(() => window.mangaShelf.setTranslatePrefs({ language: 'en' }))
+  await openChapter('gulf', '4')
+  ok(await page.evaluate(() => { const article = document.querySelector('.novel-chapter[data-chapter="4"]'); return article?.dir === 'rtl' && document.querySelector('.novel-chunk [data-n="2"]')?.textContent.startsWith('كان البحر') && [...(article?.querySelectorAll('.novel-chunk [data-n]') ?? [])].every((entry) => getComputedStyle(entry).direction === 'rtl' && entry.lang !== 'en') }), 'the Arabic chapter stands right to left before it is translated, every paragraph of it')
+  const beforeEnglishAsked = asked().length
+  await page.keyboard.press('t')
+  await page.waitForSelector('#translate.is-working')
+  await page.waitForFunction(() => document.querySelector('.novel-chunk [data-n="2"]')?.lang === 'en', null, { timeout: 15_000 })
+  await page.waitForFunction(() => !document.querySelector('#translate.is-working'), null, { timeout: 20_000 })
+  const english = await page.evaluate(() => {
+    const article = document.querySelector('.novel-chapter[data-chapter="4"]')
+    const line = article?.querySelector('.novel-chunk [data-n="2"]')
+    return { dir: article?.dir, lang: article?.lang, lineDir: line?.dir, lineLang: line?.lang, shown: line ? getComputedStyle(line).direction : '', text: line?.textContent ?? '', title: article?.querySelector('.novel-title')?.textContent ?? '', allLtr: [...(article?.querySelectorAll('.novel-chunk [data-n]') ?? [])].every((entry) => entry.dir === 'ltr' && entry.lang === 'en') }
+  })
+  ok(english.dir === 'ltr' && english.lang === 'en' && english.lineDir === 'ltr' && english.lineLang === 'en' && english.shown === 'ltr' && english.allLtr, 'an English novel chapter is shown left to right, every paragraph of it')
+  ok(english.text.startsWith('The sea was calm') && english.title === 'Chapter 4: A Night Without Wind', `in English, the heading too (${english.title})`)
+  const englishParts = asked().slice(beforeEnglishAsked)
+  ok(englishParts.length > 0 && englishParts.every((part) => part.into === 'english'), `the stand-in was asked for English (${englishParts.length} part${englishParts.length > 1 ? 's' : ''})`)
+  ok(existsSync(novelsFolder) && readdirSync(novelsFolder).length > Object.keys(keptBefore).length, 'the English translation lies beside the Arabic ones')
+  await voices(['en', 'en-GB', 'ar'])
+  await page.keyboard.press('r')
+  await page.waitForTimeout(200)
+  const spokenEnglish = (await heard())[0]
+  ok(spokenEnglish?.text === 'Chapter 4: A Night Without Wind' && spokenEnglish.voice?.startsWith('en'), `it is read aloud with an English voice (${spokenEnglish?.voice})`)
+  await page.keyboard.press('r')
+  await page.waitForTimeout(100)
+
+  // The names of the novel in English, corrected there and corrected in what was translated before.
+  await openWork('gulf')
+  await page.waitForSelector('[data-testid=names-book] .novel-name')
+  ok((await page.textContent('#names-title')) === 'Names in English', 'the names of the novel stand under a heading in English')
+  const englishNames = await page.locator('[data-testid=names-book] .novel-name').evaluateAll((rows) => rows.map((row) => `${row.querySelector('bdi').textContent} ${row.querySelector('input').value}`))
+  ok(englishNames.includes('سالم Salem') && englishNames.includes('ليان Layan'), `in the English spelling: ${englishNames.join(', ')}`)
+  await page.fill('[data-testid=names-book] input[aria-label="سالم in English"]', 'Salim')
+  await page.keyboard.press('Enter')
+  for (let i = 0; i < 100 && !(await page.evaluate(() => window.mangaShelf.getWorkNames('منارة الخليج', 'en'))).some((entry) => entry.name === 'سالم' && entry.written === 'Salim'); i++) await page.waitForTimeout(100)
+  await page.click('[data-testid=novel-work] [data-chapter="4"]')
+  await drawn()
+  await page.waitForFunction(() => { const chapter = document.querySelector('.novel-chapter[data-chapter="4"]'); const lines = [...(chapter?.querySelectorAll('.novel-chunk [data-n]') ?? [])].map((entry) => entry.textContent); return lines.some((line) => line.includes('Salim')) && !lines.some((line) => line.includes('Salem')) }, null, { timeout: 8000 })
+  ok(true, 'a name corrected in the English book is corrected in the chapter that was translated before')
+
+  // Back in Arabic: what was translated before is there, untouched.
+  const beforeArabic = asked().length
+  await page.evaluate(() => window.mangaShelf.setTranslatePrefs({ language: 'ar' }))
+  await openChapter('light', '1')
+  await page.waitForFunction(() => document.querySelector('.novel-chapter[data-chapter="1"] .novel-chunk [data-n="3"]')?.textContent.includes('صعد سليم'), null, { timeout: 8000 })
+  const back = await page.evaluate(() => {
+    const article = document.querySelector('.novel-chapter[data-chapter="1"]')
+    const line = article?.querySelector('.novel-chunk [data-n="3"]')
+    return { dir: article?.dir, lang: article?.lang, lineLang: line?.lang, shown: line ? getComputedStyle(line).direction : '' }
+  })
+  ok(back.dir === 'rtl' && back.lang === 'ar' && back.lineLang === 'ar' && back.shown === 'rtl', 'back in Arabic the Arabic translation of the chapter is shown right to left again')
+  ok(asked().length === beforeArabic, 'without asking for anything')
+  ok(Object.entries(keptBefore).every(([name, text]) => readFileSync(join(novelsFolder, name), 'utf8') === text), 'and every Arabic novel translation on disk is untouched')
 
   /* ---------- a site that is slow, or does not answer ---------- */
   /** Answers in place of the site, by chapter: `fail`, or after `delay` ms. They change at any time. */

@@ -1,4 +1,5 @@
 import { inArabicLetters } from './arabic-letters'
+import type { LanguageId } from './languages/index'
 import type { SourceId } from './sources'
 import type { TranslatorId, KnownName } from './translate'
 import type { Chapter, Series } from './types'
@@ -85,7 +86,7 @@ export type NovelRef =
   | { from: 'file'; path: string; id: string }
   | { from: 'site'; sourceId: SourceId; url: string }
 
-/** One stable name for a chapter, used for its kept translation. A book that lies elsewhere from now on takes that along (state/carry-arabic.ts). */
+/** One stable name for a chapter, used for its kept translation. A book that lies elsewhere from now on takes that along (state/carry-there.ts). */
 export const novelRefKey = (ref: NovelRef): string =>
   ref.from === 'file' ? `file:${ref.path.replace(/\\/g, '/').toLowerCase()}#${ref.id}` : `site:${ref.sourceId}:${ref.url}`
 
@@ -109,7 +110,7 @@ export const NOVEL_PART = {
   paragraphs: 160,
   /** Characters accepted in one request: a single paragraph may be this long. */
   chars: 60_000,
-  /** Arabic paragraphs before a part that are sent along, for the tone and who is speaking. */
+  /** Translated paragraphs before a part that are sent along, for the tone and who is speaking. */
   before: 6,
   /** Letters of what comes after a part that are sent along, for who and what is meant at its end. */
   after: 1500
@@ -118,6 +119,8 @@ export const NOVEL_PART = {
 /** Paragraphs sent in one request. The names of the work are added in the main process, which keeps them. */
 export interface NovelTranslateRequest {
   translator: TranslatorId
+  /** The language the answer is in. */
+  language: LanguageId
   /** The work, so its names stay the same in every chapter. */
   work: string
   /** The chapter (novelRefKey): the names it brings are known to be from it. */
@@ -126,7 +129,7 @@ export interface NovelTranslateRequest {
   title: string
   /** Paragraph texts in order. */
   paragraphs: string[]
-  /** The last paragraphs before these, already in Arabic. */
+  /** The last paragraphs before these, translated already. */
   before: string[]
   /** The beginning of what comes after these, as it was written. */
   after?: string
@@ -139,13 +142,14 @@ export type NovelTranslateReply =
 
 /** What has arrived of a part while the rest of it is still being written. */
 export interface NovelArrival {
-  /** The chapter of the request. */
+  /** The chapter of the request, and the language it was asked in. */
   chapter: string
-  /** Place in the request's list, and its Arabic. Null: the answer was wrong, what arrived of it does not count, and it is asked for again. */
-  paragraphs: [index: number, arabic: string][] | null
+  language: LanguageId
+  /** Place in the request's list, and its words. Null: the answer was wrong, what arrived of it does not count, and it is asked for again. */
+  paragraphs: [index: number, text: string][] | null
 }
 
-/** Kept per chapter: Arabic by paragraph number (0 is the chapter's name). Paragraphs not translated yet are missing. */
+/** Kept per chapter and language: the translation by paragraph number (0 is the chapter's name). Paragraphs not translated yet are missing. */
 export interface NovelTranslation {
   version: 1
   /** Paragraphs of the chapter when it was translated: another count means the text changed. */
@@ -170,10 +174,11 @@ const textRecord = (value: unknown, key: RegExp, most: number): Record<string, s
   Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
     .filter((entry): entry is [string, string] => key.test(entry[0]) && typeof entry[1] === 'string' && entry[1] !== '' && entry[1].length <= most))
 
-const inLetters = (texts: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, inArabicLetters(text)]))
+const inLetters = (texts: Record<string, string>, language: LanguageId): Record<string, string> =>
+  (language === 'ar' ? Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, inArabicLetters(text)])) : texts)
 
 /** A kept translation, checked. Null when it is not one. */
-export function readNovelTranslation(value: unknown): NovelTranslation | null {
+export function readNovelTranslation(value: unknown, language: LanguageId = 'ar'): NovelTranslation | null {
   const raw = value as Partial<NovelTranslation> | null
   if (!raw || typeof raw !== 'object' || raw.version !== 1 || !Number.isInteger(raw.count) || raw.count! < 1 || raw.count! > NOVEL_LIMITS.blocksPerChapter) return null
   const numbered = (entries: Record<string, string>): Record<string, string> =>
@@ -181,8 +186,8 @@ export function readNovelTranslation(value: unknown): NovelTranslation | null {
   return {
     version: 1,
     count: raw.count!,
-    paragraphs: inLetters(numbered(textRecord(raw.paragraphs, /^\d{1,5}$/, NOVEL_LIMITS.blockChars * 2))),
+    paragraphs: inLetters(numbered(textRecord(raw.paragraphs, /^\d{1,5}$/, NOVEL_LIMITS.blockChars * 2)), language),
     marks: numbered(textRecord(raw.marks, /^\d{1,5}$/, 20)),
-    names: inLetters(textRecord(raw.names, /^.{1,60}$/, 60))
+    names: inLetters(textRecord(raw.names, /^.{1,60}$/, 60), language)
   }
 }

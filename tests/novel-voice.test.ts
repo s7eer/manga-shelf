@@ -207,15 +207,15 @@ describe('a name that was corrected', () => {
   })
   it('stays corrected however often the chapter is looked at, and can be corrected again', () => {
     const kept: NovelTranslation = { version: 1, count: 2, paragraphs: { 1: 'قال سالم.', 2: 'لا أحد.' }, names: { Salem: 'سالم' } }
-    const once = respelled(kept, [{ name: 'Salem', arabic: 'سليم' }, { name: 'Layan', arabic: 'ليان' }])
+    const once = respelled(kept, [{ name: 'Salem', written: 'سليم' }, { name: 'Layan', written: 'ليان' }])
     expect(once).toEqual({ ...kept, paragraphs: { 1: 'قال سليم.', 2: 'لا أحد.' }, names: { Salem: 'سليم' } })
-    expect(respelled(once, [{ name: 'Salem', arabic: 'سليم' }])).toEqual(once)
-    expect(respelled(once, [{ name: 'Salem', arabic: 'سلمان' }]).paragraphs[1]).toBe('قال سلمان.')
+    expect(respelled(once, [{ name: 'Salem', written: 'سليم' }])).toEqual(once)
+    expect(respelled(once, [{ name: 'Salem', written: 'سلمان' }]).paragraphs[1]).toBe('قال سلمان.')
   })
 })
 
 describe('a kept translation and the text of today', async () => {
-  const { match, before, after, sent, withItalics } = await import('../src/renderer/src/novel/arabic-text')
+  const { match, before, after, sent, withItalics } = await import('../src/renderer/src/novel/translated-text')
   const kept = (texts: string[], more: Partial<NovelTranslation> = {}): NovelTranslation => ({
     version: 1, count: texts.length - 1, paragraphs: Object.fromEntries(texts.map((text, n) => [n, `ع ${text}`])), marks: Object.fromEntries(texts.map((text, n) => [n, textHash(text)])), ...more
   })

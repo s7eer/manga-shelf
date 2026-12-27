@@ -103,7 +103,7 @@ export async function openBackupFile(path: string): Promise<BackupSource> {
 const KEPT_JSON = /^[a-f0-9]{40}\.json$/
 /** The folders of the data folder that belong in a backup, and what their files are called. */
 const FOLDERS: [folder: string, file: RegExp][] = [
-  ['covers', COVER_NAME], ['translations', KEPT_JSON], ['translations/mends', KEPT_JSON], ['translations/novels', KEPT_JSON], ['translations/names', KEPT_JSON]
+  ['covers', COVER_NAME], ['translations', KEPT_JSON], ['translations/mends', KEPT_JSON], ['translations/novels', KEPT_JSON], ['translations/names', KEPT_JSON], ['translations/names/en', KEPT_JSON]
 ]
 
 /**

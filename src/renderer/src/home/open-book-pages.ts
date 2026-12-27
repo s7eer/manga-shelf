@@ -1,4 +1,5 @@
 import { openBookKeyFor, type OpenBookPages } from '../../../shared/open-book'
+import { isLanguageId, type LanguageId } from '../../../shared/languages/index'
 import type { ChapterTranslation } from '../../../shared/translate'
 import type { TranslatePrefs } from '../../../shared/translate-prefs'
 import type { Chapter, Progress, Series } from '../../../shared/types'
@@ -92,7 +93,7 @@ class Pages {
   private readonly held = new Map<number, Promise<OpenedPage>>()
   private readonly shapes = new Map<number, Shape>()
   private readonly turned: string | undefined
-  constructor(private readonly source: Source, private readonly prefs: TranslatePrefs, private readonly translation: ChapterTranslation | null, turned: string | undefined) {
+  constructor(private readonly source: Source, private readonly prefs: TranslatePrefs, private readonly translation: ChapterTranslation | null, turned: string | undefined, private readonly names: readonly string[]) {
     this.count = source.count
     this.turned = readTurned(turned, source.count)
   }
@@ -115,7 +116,7 @@ class Pages {
   async picture(page: number, part: Part): Promise<Uint8Array> {
     const opened = await this.open(page), canvas = await opened.part(part)
     const seen = linesAsSeen(this.translation?.pages[page] ?? [], opened.turn), lines = part === 'whole' ? seen : linesInPiece(seen, placeOf(part, opened))
-    return finish(lines.length ? await letterPage(canvas, lines, this.prefs, 2, part === 'whole' && canHaveTitle(page, canvas)) : canvas)
+    return finish(lines.length ? await letterPage(canvas, lines, this.prefs, 2, part === 'whole' && canHaveTitle(page, canvas), this.names) : canvas)
   }
 
   release(): void {
@@ -165,6 +166,8 @@ export interface OpenBookSource {
   /** The chapter's saved translation, when there is one and translations are shown. */
   translation: ChapterTranslation | null
   prefs: TranslatePrefs
+  /** The names of the work, which are never parted with a hyphen. */
+  names: readonly string[]
 }
 
 /** How the pages of this edition are turned (shared/turned-pages.ts). */
@@ -174,9 +177,9 @@ export const translationKeyOf = (series: Series, chapter: Chapter, variant: stri
   series.web ? chapter.file : chapterSource(series, chapter, variant).url
 
 /** A chapter's saved translation, or null when it has none or the original pages are being shown. */
-export const savedTranslation = async (series: Series, chapter: Chapter, variant: string | null, pageCount: number | undefined): Promise<ChapterTranslation | null> =>
+export const savedTranslation = async (series: Series, chapter: Chapter, variant: string | null, pageCount: number | undefined, language: LanguageId): Promise<ChapterTranslation | null> =>
   (pageCount && translationStore.showing()
-    ? window.mangaShelf.loadMendedTranslation({ sourceUrl: translationKeyOf(series, chapter, variant), pageCount }, series.title).catch(() => null)
+    ? window.mangaShelf.loadMendedTranslation({ language, sourceUrl: translationKeyOf(series, chapter, variant), pageCount }, series.title).catch(() => null)
     : null)
 
 const chapterAfter = (series: Series, chapter: Chapter): Chapter | undefined =>
@@ -189,17 +192,28 @@ export function openBookKey({ series, chapter, progress, facing, translation, pr
   const ends = page >= (chapterPageCount(chapter, variant) ?? Infinity), next = ends ? chapterAfter(series, chapter) : undefined
   // Only where something is turned: the pictures of all other works stay what they are.
   const turns = [...[page - 1, page, page + 1, page + 2].map((number) => turnAt(turnedOf(chapter, variant), number)), next ? turnAt(turnedOf(next, preferredVariant(series, next.key)), 1) : 0].join('')
-  return openBookKeyFor(chapter.key, translationKeyOf(series, chapter, variant), page, facing,
+  return openBookKeyFor(chapter.key, translationKeyOf(series, chapter, variant), page, prefs.language, facing,
     next?.key ?? null, lines && textHash(JSON.stringify([prefs.font, prefs.size, ...lines])), ...(/[1-3]/.test(turns) ? [turns] : []))
 }
 
+/** The language the pictures of a kept book were made for; null for a key of an earlier version. */
+export function openBookLanguage(key: string): LanguageId | null {
+  try {
+    const parts: unknown = JSON.parse(key)
+    const language = Array.isArray(parts) ? parts[4] : null
+    return isLanguageId(language) ? language : null
+  } catch {
+    return null
+  }
+}
+
 /** The first page of the chapter after this one; null when this is the last. */
-async function firstOfNext({ series, chapter, prefs }: OpenBookSource, rtl: boolean): Promise<Uint8Array | null> {
+async function firstOfNext({ series, chapter, prefs, names }: OpenBookSource, rtl: boolean): Promise<Uint8Array | null> {
   const next = chapterAfter(series, chapter)
   if (!next) return null
   const variant = preferredVariant(series, next.key)
   return withSource(series, next, variant, async (source) => {
-    const pages = new Pages(source, prefs, await savedTranslation(series, next, variant, source.count), turnedOf(next, variant))
+    const pages = new Pages(source, prefs, await savedTranslation(series, next, variant, source.count, prefs.language), turnedOf(next, variant), names)
     try {
       return await pages.picture(1, opening(await pages.shape(1), rtl))
     } finally {
@@ -210,13 +224,13 @@ async function firstOfNext({ series, chapter, prefs }: OpenBookSource, rtl: bool
 
 /** `early` gets the book as soon as it can lie open; the page below follows. */
 export async function makeOpenBook(source: OpenBookSource, early: (pages: OpenBookPages) => void): Promise<OpenBookPages> {
-  const { series, chapter, progress, facing, translation, prefs } = source
+  const { series, chapter, progress, facing, translation, prefs, names } = source
   const rtl = series.readingDirection !== 'ltr'
   const key = openBookKey(source)
   // Kept under this key, a book without its page below is made again next time.
   const unfinished = `${key} without the next page`.slice(-4000)
   const made = await withSource(series, chapter, progress.variant, async (from) => {
-    const pages = new Pages(from, prefs, translation, turnedOf(chapter, progress.variant))
+    const pages = new Pages(from, prefs, translation, turnedOf(chapter, progress.variant), names)
     try {
       const last = Math.min(Math.max(1, progress.page), pages.count)
       const here = await pages.shape(last)

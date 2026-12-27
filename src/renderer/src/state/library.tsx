@@ -42,7 +42,7 @@ import { isSamePlace } from '../../../shared/whereabouts'
 import { scanAgain } from '../pdf/metadataScanner'
 import { setKnownThumbnails, setMissingCovers, setPageCountListener, clearFailedThumbnails, coversStored, withCoversHere } from '../pdf/thumbnails'
 import { FEW, isAnswered, isNobodyThere, notesOfAdded, notesOfLate, notesOfLookedUp, notesOfWaiting, type Added, type Leads, type LookedUp, type Note, type Silence } from './added-notes'
-import { useCarriedArabic } from './carry-arabic'
+import { useCarriedTranslations } from './carry-there'
 import { sayLastWords } from './last-words'
 import { findOnDisk, lostFilesOf, takeAgain, tellMoved, type Moved } from './found-again'
 import { Gather } from './gather'
@@ -1666,7 +1666,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     })()
   }, [exclusiveLookup, pipelineContext])
 
-  useCarriedArabic(library.series)
+  useCarriedTranslations(library.series)
   useVolumeChecks(ready, latest, (seriesId) => exclusiveLookup(() => runSeriesOnline(seriesId, pipelineContext, { volumesOnly: true })))
 
   useEffect(() => {

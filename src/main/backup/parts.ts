@@ -32,8 +32,8 @@ export const PARTS = {
 export const COVERS = 'covers'
 /** Whose translation each file is, told so that it is true on every PC (translation-places.ts). */
 export const TRANSLATED = 'translations/places.json'
-/** Names books, translated chapters of comics, the lines that were mended in them, translated chapters of novels. A file is called by a hash of what it belongs to. */
-export const TEXT_FOLDERS = ['translations/names', 'translations', 'translations/mends', 'translations/novels'] as const
+/** Names books (Arabic, then English), translated chapters of comics, the lines that were mended in them, translated chapters of novels. A file is called by a hash of what it belongs to. */
+export const TEXT_FOLDERS = ['translations/names', 'translations/names/en', 'translations', 'translations/mends', 'translations/novels'] as const
 export const KEPT_TEXT = /^[a-f0-9]{40}\.json$/
 export const isCover = (name: string): boolean => name.startsWith(`${COVERS}/`) && COVER_NAME.test(name.slice(COVERS.length + 1))
 

@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
+import { languageOf } from '../../../shared/languages/index'
 import type { ReaderMode, UpscalerStatus } from '../../../shared/types'
 import { Icon, type IconName } from '../components/icons'
 import { EnhanceStatusChip } from '../components/EnhanceStatusChip'
@@ -89,7 +90,7 @@ export function ReaderDock(props: Props) {
       </button>
       <span id="enhance-toggle-note" className="sr-only">{enhanceNote}</span>
       <button type="button" className={`dock-button translate-button${translation.working ? ' is-working' : ''}`} id="translate" aria-pressed={translation.visible}
-        title={translation.working ? `Translating: ${translation.donePages} of ${translation.pageCount} pages` : translation.visible ? 'Show original' : translation.donePages ? 'Show the translation' : 'Translate this chapter into Arabic'} onClick={translation.press}>
+        title={translation.working ? `Translating: ${translation.donePages} of ${translation.pageCount} pages` : translation.visible ? 'Show original' : translation.donePages ? 'Show the translation' : `Translate this chapter into ${languageOf(translation.language).name}`} onClick={translation.press}>
         <Icon name="translate" /><span className="sr-only">Translate</span>
       </button>
       <button type="button" className="dock-button" id="reader-view" aria-expanded={props.viewOpen} aria-controls="reader-tools" title="Page view" onClick={() => props.onView(!props.viewOpen)}>

@@ -1,23 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { LANGUAGES, languageOf, type LanguageId } from '../../../shared/languages/index'
 import { TRANSLATORS, TRANSLATOR_NAMES, type TranslatorStatus } from '../../../shared/translate'
-import { DEFAULT_TRANSLATE_PREFS, LETTERING_FONTS, LETTERING_SIZES, NOTES_MAX, type LetteringFont, type TranslatePrefs, type TranslateStyle } from '../../../shared/translate-prefs'
+import { DEFAULT_TRANSLATE_PREFS, LETTERING_SIZES, NOTES_MAX, type LetteringFont, type TranslatePrefs } from '../../../shared/translate-prefs'
 import { beforeLastSave } from '../state/last-words'
 import { hasBackend } from '../state/library'
-import { FACES } from '../translate/fit'
+import { faceOf } from '../translate/fit'
 import { translationStore } from '../translate/store'
 import { PROGRAMS, TranslatorSetup } from '../translate/TranslatorSetup'
 import { wishFor } from '../translation-files/wishes'
 import { LetteringPreview } from './LetteringPreview'
 import { Choices, Item, SaveError, useSaving } from './parts'
-
-/** The sample beside a style says what it is. */
-const STYLES: Record<TranslateStyle, { name: string; sample: string }> = {
-  balanced: { name: 'Balanced', sample: 'ما الذي تخطط له؟!' },
-  close: { name: 'Close to the original', sample: 'ما الذي تخطط له يا باكو-سان؟!' },
-  action: { name: 'Action', sample: 'بمَ تفكر؟!' },
-  drama: { name: 'Drama', sample: 'ما الذي يدور في ذهنك…؟' },
-  saudi: { name: 'Saudi, everyday', sample: 'وش ناوي عليه؟!' }
-}
 
 const FONTS: Record<LetteringFont, string> = { baloo: 'Baloo', readex: 'Readex', playpen: 'Playpen', vazirmatn: 'Vazirmatn', plex: 'IBM Plex' }
 
@@ -45,24 +37,41 @@ export function TranslationPane() {
   }, [])
   useEffect(() => {
     check()
-    if (hasBackend()) void window.mangaShelf.getTranslatePrefs().then(setPrefs).catch(() => setPrefs(DEFAULT_TRANSLATE_PREFS))
+    if (!hasBackend()) return
+    let live = true
+    void window.mangaShelf.getTranslatePrefs().then((prefs) => { if (live) setPrefs(prefs) }).catch(() => { if (live) setPrefs(DEFAULT_TRANSLATE_PREFS) })
+    const stop = window.mangaShelf.onTranslatePrefsChanged((prefs) => { if (live) setPrefs(prefs) })
+    return () => { live = false; stop() }
   }, [check])
 
   const change = (part: Partial<TranslatePrefs>): void => {
     if (!prefs) return
     const next = { ...prefs, ...part }
     setPrefs(next)
-    if (part.font || part.size) translationStore.setLettering({ font: next.font, size: next.size })
+    if (part.font || part.size) translationStore.setLettering({ font: next.font, size: next.size, language: next.language })
     void save(async () => { await window.mangaShelf.setTranslatePrefs(part) })
   }
 
+  /** Every language has its own style, lettering and wishes. */
+  const into = (language: LanguageId): void => {
+    if (language !== prefs?.language) void save(async () => { setPrefs(await window.mangaShelf.setTranslatePrefs({ language })) })
+  }
+
   const chosen = status?.chosen
+  const row = languageOf(prefs?.language)
   return (
     <div className="set-with-preview" data-testid="translate-settings">
       <div>
         <h2>Translation</h2>
         <p className="set-lead">Translating uses your own Claude or ChatGPT plan.</p>
         <SaveError error={error} />
+        <Item title="Translate into" text="What is already translated stays, in each language.">
+          <Choices label="Translate into" columns={2} disabled={!prefs} value={prefs?.language ?? null} onChoose={into}
+            choices={LANGUAGES.map(({ id, name, ownName, direction, letteringSample, usualFont }) => ({
+              id, name, testId: `language-${id}`, ...(ownName === name ? {} : { text: ownName }),
+              sample: <span className="set-sample" lang={id} dir={direction} style={{ fontFamily: `"${faceOf(usualFont, id).family}"`, fontWeight: faceOf(usualFont, id).weight }}>{letteringSample}</span>
+            }))} />
+        </Item>
         <Item title="Translate with">
           <Choices label="Translate with" columns={2} disabled={!status} value={chosen ?? null}
             choices={TRANSLATORS.map((id) => ({
@@ -82,19 +91,19 @@ export function TranslationPane() {
         <Item title="Translation file" side={<button type="button" className="reader-control small" data-testid="settings-open-translation" onClick={() => wishFor({})}>Open translation&#8230;</button>} />
         <Item title="Style" text="For chapters you translate from now on.">
           <Choices label="Style" disabled={!prefs} value={prefs?.style ?? null} onChoose={(style) => change({ style })}
-            choices={(Object.keys(STYLES) as TranslateStyle[]).map((id) => ({
-              id, name: STYLES[id].name, testId: `style-${id}`,
-              sample: <span className="set-sample" lang="ar" dir="rtl">{STYLES[id].sample}</span>
+            choices={row.styles.map(({ id, name, sample }) => ({
+              id, name, testId: `style-${id}`,
+              sample: <span className="set-sample" lang={row.id} dir={row.direction}>{sample}</span>
             }))} />
         </Item>
-        <Item title="Your own instructions" text="In Arabic or English.">
-          <Notes value={prefs?.notes ?? ''} disabled={!prefs} onSave={(notes) => change({ notes })} />
+        <Item title="Your own instructions" text={`In ${row.name}${row.id === 'ar' ? ' or English' : ' or Arabic'}.`}>
+          <Notes language={row.id} value={prefs?.notes ?? ''} disabled={!prefs} onSave={(notes) => change({ notes })} />
         </Item>
         <Item title="Lettering">
           <Choices label="Lettering" disabled={!prefs} value={prefs?.font ?? null} onChoose={(font) => change({ font })}
-            choices={LETTERING_FONTS.map((id) => ({
+            choices={row.fonts.map((id) => ({
               id, name: FONTS[id], testId: `font-${id}`,
-              sample: <span className="set-sample is-large" lang="ar" dir="rtl" style={{ fontFamily: `"${FACES[id].family}"`, fontWeight: FACES[id].weight }}>ما الذي تخطط له؟!</span>
+              sample: <span className="set-sample is-large" lang={row.id} dir={row.direction} style={{ fontFamily: `"${faceOf(id, row.id).family}"`, fontWeight: faceOf(id, row.id).weight }}>{row.letteringSample}</span>
             }))} />
         </Item>
         <Item title="Letter size" side={
@@ -107,13 +116,13 @@ export function TranslationPane() {
           </div>
         } />
       </div>
-      {prefs && <LetteringPreview font={prefs.font} size={prefs.size} />}
+      {prefs && <LetteringPreview font={prefs.font} size={prefs.size} language={prefs.language} />}
     </div>
   )
 }
 
 /** The reader's own wishes: typed, or picked from a few usual ones. Saved a moment after the last change. */
-function Notes({ value, disabled, onSave }: { value: string; disabled: boolean; onSave: (notes: string) => void }) {
+function Notes({ language, value, disabled, onSave }: { language: LanguageId; value: string; disabled: boolean; onSave: (notes: string) => void }) {
   const [text, setText] = useState(value)
   const saved = useRef(value)
   const latest = useRef({ text, onSave })
@@ -143,7 +152,7 @@ function Notes({ value, disabled, onSave }: { value: string; disabled: boolean; 
   return (
     <>
       <textarea className="set-notes" dir="auto" rows={3} maxLength={NOTES_MAX} value={text} disabled={disabled} aria-label="Your own instructions"
-        placeholder="For example: خلّ أسماء الهجمات باليابانية" data-testid="translate-notes" onChange={(event) => setText(event.target.value)} />
+        placeholder={language === 'ar' ? 'For example: خلّ أسماء الهجمات باليابانية' : 'For example: Keep attack names as they sound.'} data-testid="translate-notes" onChange={(event) => setText(event.target.value)} />
       <div className="set-wishes">
         {WISHES.map((wish) => (
           <button key={wish} type="button" className="set-wish" aria-pressed={text.includes(wish)} disabled={disabled} onClick={() => toggle(wish)}>{wish.slice(0, -1)}</button>

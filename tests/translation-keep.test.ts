@@ -15,7 +15,7 @@ import type { FileChapter, KeptKey, SaveTranslations, TranslationFile } from '..
 import type { Chapter } from '../src/shared/types'
 
 // The window's code, by names the type checker does not follow: it is checked with the window's own settings.
-const [KEEP, STORE, MARKS, SAVE] = ['keep', '../translate/store', 'arabic-marks', 'save'].map((name) => `../src/renderer/src/translation-files/${name}`)
+const [KEEP, STORE, MARKS, SAVE] = ['keep', '../translate/store', 'translated-marks', 'save'].map((name) => `../src/renderer/src/translation-files/${name}`)
 const { isClash, keep, removeTranslation, weigh } = await import(KEEP) as {
   isClash(addition: Addition): boolean
   weigh(fits: readonly Fit[]): Promise<Addition[]>
@@ -24,7 +24,7 @@ const { isClash, keep, removeTranslation, weigh } = await import(KEEP) as {
 }
 const { translationStore } = await import(STORE) as { translationStore: { chapter(sourceUrl: string | undefined): Pick<ChapterState, 'doc' | 'working'> } }
 interface ChapterState { doc: ChapterTranslation | null; working: boolean }
-const { arabicMarks } = await import(MARKS) as { arabicMarks: { look(work: Work): Promise<unknown> } }
+const { translatedMarks } = await import(MARKS) as { translatedMarks: { look(work: Work): Promise<unknown> } }
 const { saveTranslations } = await import(SAVE) as { saveTranslations(work: Work, translated: readonly { chapter: Chapter; key: KeptKey }[], onStep?: (done: number) => boolean): Promise<string | null> }
 
 const SITE = 'https://site.com/berserk/'
@@ -35,9 +35,9 @@ const doc = (words: string, count = 3): ChapterTranslation => ({ version: 1, pag
 const chapter = (number: number): Chapter => ({ key: String(number), number, label: `Chapter ${number}`, file: url(number), pageCount: 3, variants: [] })
 const work = { id: 'berserk', title: 'Berserk', rootPath: SITE, web: { sourceId: 'inkwell', url: SITE }, chapters: [1, 2, 3].map(chapter) } as unknown as Work
 const inFile = (number: number, translation: ChapterTranslation): FileChapter => ({ kind: 'pages', number, name: `Chapter ${number}`, shapes: [], translation })
-const file = (chapters: FileChapter[], names: TranslationFile['names'] = []): TranslationFile => ({ title: 'Berserk', also: [], names, chapters })
+const file = (chapters: FileChapter[], names: TranslationFile['names'] = []): TranslationFile => ({ language: 'ar', title: 'Berserk', also: [], names, chapters })
 const fits = (from: TranslationFile) => from.chapters.map((entry) => ({
-  chapter: entry, targets: [{ key: { kind: 'pages', sourceUrl: url(entry.number!), pageCount: 3 } as KeptKey, work, chapter: chapter(entry.number!), variant: null }]
+  chapter: entry, targets: [{ key: { kind: 'pages', language: 'ar', sourceUrl: url(entry.number!), pageCount: 3 } as KeptKey, work, chapter: chapter(entry.number!), variant: null }]
 }))
 const noLibrary = { setChapterMeta: () => {} }
 
@@ -63,11 +63,11 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); rmSync(directory, { recursive: true, force: true }) })
 
 const here = async (number: number): Promise<string[] | null> => {
-  const found = await pages.load({ sourceUrl: url(number), pageCount: 3 })
+  const found = await pages.load({ language: 'ar', sourceUrl: url(number), pageCount: 3 })
   return found && Object.values(found.pages).map(([first]) => first.text)
 }
 /** The person translates, or goes on translating. */
-const own = (number: number, words: string, count = 3) => pages.save({ sourceUrl: url(number), pageCount: 3 }, doc(words, count))
+const own = (number: number, words: string, count = 3) => pages.save({ language: 'ar', sourceUrl: url(number), pageCount: 3 }, doc(words, count))
 
 describe('Undo', () => {
   it('leaves a chapter alone that was translated since', async () => {
@@ -130,17 +130,17 @@ it('takes the first of two translations a file has for the same chapter', async 
 })
 
 it('leaves the names other chapters have when one is taken out, so the next chapter is written like them', async () => {
-  const names1 = [{ name: 'Guts', arabic: 'غاتس' }, { name: 'Casca', arabic: 'كاسكا' }]
+  const names1 = [{ name: 'Guts', written: 'غاتس' }, { name: 'Casca', written: 'كاسكا' }]
   const from = file([inFile(1, doc('غاتس وكاسكا')), inFile(2, doc('غاتس'))], names1)
   await keep(from, await weigh(fits(from)), false, noLibrary)
-  await arabicMarks.look(work)
+  await translatedMarks.look(work)
   const undo = await removeTranslation(work, chapter(1))
   expect((await names.of('Berserk')).map(({ name }) => name)).toEqual(['Guts'])
   await undo!()
   expect((await names.of('Berserk')).map(({ name }) => name)).toEqual(['Guts', 'Casca'])
-  await arabicMarks.look(work)
+  await translatedMarks.look(work)
   await removeTranslation(work, chapter(2))
-  await arabicMarks.look(work)
+  await translatedMarks.look(work)
   await removeTranslation(work, chapter(1))
   expect(await names.of('Berserk')).toEqual([])
 })
@@ -152,16 +152,20 @@ it('saves many chapters without asking their site, and nothing when nobody waits
     pictureSizes: async (addresses: string[]) => addresses.map((_, at) => (at === 1 ? { width: 700, height: 1000, stated: true } : { width: 700, height: 1000 })),
     saveTranslationFile: async (wish: SaveTranslations) => { saved.push(wish); return 'x' }
   })
-  const translated = work.chapters.map((one) => ({ chapter: one, key: { kind: 'pages', sourceUrl: one.file, pageCount: 3 } as KeptKey }))
+  const translated = work.chapters.map((one) => ({ chapter: one, key: { kind: 'pages', language: 'ar', sourceUrl: one.file, pageCount: 3 } as KeptKey }))
   expect(await saveTranslations(work, translated, (done) => done < 2)).toBeNull()
   expect(saved).toEqual([])
   expect(await saveTranslations(work, translated, () => true)).toBe('x')
   // What only the site says of a picture may be the size of the first one.
   expect(saved[0].chapters.map(({ shapes }) => shapes)).toEqual([[0.7, 0, 0.7], [], []])
+  expect(saved[0].language).toBe('ar')
+  const english = work.chapters.map((one) => ({ chapter: one, key: { kind: 'pages', language: 'en', sourceUrl: one.file, pageCount: 3 } as KeptKey }))
+  expect(await saveTranslations(work, english)).toBe('x')
+  expect(saved[1].language).toBe('en')
 })
 
 it('leaves what was mended here where it is, and gives it back with a translation that was taken out', async () => {
-  const key = { sourceUrl: url(1), pageCount: 3 }, one = work.chapters[0], shown = async (): Promise<string> => (await pages.loadMended(key))!.pages[1][0].text
+  const key = { language: 'ar' as const, sourceUrl: url(1), pageCount: 3 }, one = work.chapters[0], shown = async (): Promise<string> => (await pages.loadMended(key))!.pages[1][0].text
   await own(1, 'عندي')
   await pages.saveMends(key, [{ page: 1, over: [], lines: [{ ...doc('عندي').pages[1][0], text: 'أصلحتها', by: 'hand' }] }])
   // A file that says what is shown here has nothing new.
@@ -180,7 +184,7 @@ it('leaves what was mended here where it is, and gives it back with a translatio
 })
 
 it('shows a chapter that is open with the names as they were corrected here', async () => {
-  await names.add('Berserk', 'x', [{ name: 'Guts', arabic: 'غاتس' }])
+  await names.add('Berserk', 'x', [{ name: 'Guts', written: 'غاتس' }])
   await names.set('Berserk', 'Guts', 'غتس')
   const from = file([inFile(1, doc('وصل غاتس'))])
   await keep(from, await weigh(fits(from)), false, noLibrary)

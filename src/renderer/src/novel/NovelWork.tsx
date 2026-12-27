@@ -25,7 +25,7 @@ import { useSiteStory } from '../state/site-stories'
 import { webImageSrc } from '../state/sources'
 import { ChapterRuler } from '../strips/ChapterRuler'
 import { useRoom } from '../strips/useRoom'
-import { markId } from '../translation-files/arabic-marks'
+import { markId } from '../translation-files/translated-marks'
 import { chapterEntries, useSeriesEntries } from '../translation-files/menu'
 import { DownloadMenu } from '../volumes/DownloadMenu'
 import { Elsewhere } from '../volumes/Elsewhere'
@@ -36,7 +36,7 @@ import { WorkHead } from '../volumes/WorkHead'
 import { ChapterSections } from './ChapterSections'
 import { novelSections } from './contents'
 
-/** A novel's own page: its name and its cover, how far along it is, its chapters by volume, and its names in Arabic. */
+/** A novel's own page: its name and its cover, how far along it is, its chapters by volume, and its names in the reader's language. */
 export function NovelWork({ seriesId }: { seriesId: string }) {
   const { library } = useLibrary()
   const series = library.series.find((entry) => entry.id === seriesId)

@@ -25,11 +25,11 @@ export interface Way {
  * languages) runs its own way, or its signs would stand on the wrong side. One that waits for its translation is on its own
  * side as well. A line of nothing but signs ("...") goes with the lines around it.
  */
-export function wayOf(text: string, { chapter, translated, waits }: { chapter: TextDirection; translated: boolean; waits: boolean }): Way {
+export function wayOf(text: string, { chapter, translated, waits, direction = 'rtl' }: { chapter: TextDirection; translated: boolean; waits: boolean; direction?: TextDirection }): Way {
   const own = /\p{L}/u.test(text) ? directionOf(text) : undefined
   // Arabic lines wait for nothing.
   if (waits && own !== 'rtl') return { dir: chapter, guest: false }
-  const guest = own !== undefined && own !== (translated ? 'rtl' : chapter)
+  const guest = own !== undefined && own !== (translated ? direction : chapter)
   return { dir: translated || guest ? own : undefined, guest }
 }
 
@@ -55,6 +55,22 @@ export function speech(text: string): [start: number, end: number][] {
     at = end
   }
   return found
+}
+
+/** A translated paragraph with the italics the model kept between <i> and </i>: the tags taken out and their ranges marked. */
+export function withItalicTags(text: string): { text: string; italic: NovelMark[] } {
+  const italic: NovelMark[] = []
+  let clean = '', at = 0, start = -1
+  for (const match of text.matchAll(/<\/?i>/gi)) {
+    clean += text.slice(at, match.index)
+    at = match.index! + match[0].length
+    if (/^<\//.test(match[0])) {
+      if (start >= 0) { if (clean.length > start) italic.push([start, clean.length, 'i']); start = -1 }
+    } else if (start < 0) start = clean.length
+  }
+  clean += text.slice(at)
+  if (start >= 0 && clean.length > start) italic.push([start, clean.length, 'i'])
+  return { text: clean, italic }
 }
 
 export function runs(text: string, marks: readonly NovelMark[] = []): Run[] {

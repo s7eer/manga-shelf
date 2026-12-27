@@ -11,11 +11,15 @@ describe('a sound', () => {
   it.each(['طَق', 'هاه!', 'بانغ', 'آآآآه', 'شششش', 'خشخش', 'غاباه', 'كررك!!'])('can be "%s"', (text) => { expect(isSound(text)).toBe(true) })
   it.each(['نعم!', 'لا!', 'أنا', 'شكرًا!', 'مهلًا', 'انتظر!', 'الحفرة', 'قصيدة', 'ساكاموتو!', 'انتظروا', 'ماذا؟', 'هاه…', 'تشك تشك', '!', ''])('is not "%s"', (text) => { expect(isSound(text)).toBe(false) })
 
+  it.each(['Boom!', 'KRSH', 'Shhh', 'Aaaah', 'Hahaha', 'Koff', 'Knock'])('can be "%s" in English', (text) => { expect(isSound(text, 'en')).toBe(true) })
+  it.each(['Stop!', 'Run!', 'No!', 'Yes', 'Good', 'Dad', 'Sakamoto!', 'Boom?', 'Koff…', 'Knock knock', 'Nana', '!', ''])('is not "%s" in English', (text) => { expect(isSound(text, 'en')).toBe(false) })
+
   const box: Rect = [100, 100, 150, 200], found = { block: [2, 2, 52, 102] as Rect, list: [box, box, box], isPartial: false, overDrawing: false }
   it('stays as it was drawn when some of its letters cannot be told from the outline, and a line of the story does not', () => {
     expect(isLeftAlone('طَق', found, box)).toBe(false)
     expect(isLeftAlone('طَق', { ...found, isPartial: true }, box)).toBe(true)
     expect(isLeftAlone('نعم!', { ...found, isPartial: true }, box)).toBe(false)
+    expect(['Boom', 'Stop!'].map((text) => isLeftAlone(text, { ...found, isPartial: true }, box, 'en'))).toEqual([true, false])
   })
   it('stays when its bubble was taken for letters: they fill far more than the box', () => {
     const far = { ...found, block: [0, 0, 90, 150] as Rect }

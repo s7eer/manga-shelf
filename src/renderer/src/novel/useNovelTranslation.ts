@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { novelRefKey, novelRefOf } from '../../../shared/novel'
 import type { TranslatorId, TranslatorState, TranslatorStatus } from '../../../shared/translate'
 import { hasBackend } from '../state/library'
+import { isNovelAlready } from '../translate/already-there'
 import type { TranslationControls } from '../translate/useTranslation'
-import { novelArabic, type ChapterArabic } from './arabic'
+import { novelTranslations, type TranslatedChapter } from './translated'
 import { needsTranslating } from './parts'
 import { readChapter } from './texts'
 import type { Flow, Item } from './useFlow'
@@ -11,11 +12,11 @@ import type { Flow, Item } from './useFlow'
 /** The next chapter is prepared from here on: whoever has read this much of a chapter will read the next one too. */
 const AHEAD_FROM = 50
 
-export interface NovelArabicControls extends TranslationControls {
-  /** The chapter is Arabic as it is: there is nothing to translate. */
+export interface NovelTranslationControls extends TranslationControls {
+  /** The chapter is in the reader's language as it is: there is nothing to translate. */
   already: boolean
-  /** A chapter's translation, when Arabic is being shown. */
-  of(item: Item): ChapterArabic | null
+  /** A chapter's translation, when the reader's language is being shown. */
+  of(item: Item): TranslatedChapter | null
   shown: boolean
   show(on: boolean): void
 }
@@ -33,23 +34,32 @@ interface Options {
 }
 
 /** The Translate button of the novel reader and its note, for the chapter that is being read, and the chapter after it. */
-export function useNovelArabic({ flow, item, series, work, n, percent }: Options): NovelArabicControls {
-  useSyncExternalStore(novelArabic.subscribe, novelArabic.version)
-  const shown = novelArabic.showing()
-  const chapter = novelArabic.chapter(item?.id)
+export function useNovelTranslation({ flow, item, series, work, n, percent }: Options): NovelTranslationControls {
+  useSyncExternalStore(novelTranslations.subscribe, novelTranslations.version)
+  const shown = novelTranslations.showing()
+  const language = novelTranslations.language()
+  const chapter = novelTranslations.chapter(item?.id)
   const laid = item?.laid ?? null
-  const already = laid?.lang === 'ar'
+  const alreadyOf = (entry: Item): boolean => {
+    const text = entry.laid
+    if (!text) return false
+    return language === 'ar' ? text.lang === 'ar' : isNovelAlready(series, entry.chapter, text.text, language)
+  }
+  const already = item ? alreadyOf(item) : false
+  /** A chapter's translation, when the reader's language is being shown. */
+  const shownIn = (entry: Item): boolean => !alreadyOf(entry)
   const [status, setStatus] = useState<TranslatorStatus | null>(null)
   const [open, setOpen] = useState<'setup' | 'working' | null>(null)
 
-  useEffect(() => { if (item) novelArabic.reading(item.id, n) }, [item?.id, n]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => novelArabic.leave(), [])
+  useEffect(() => { if (item) novelTranslations.reading(item.id, n) }, [item?.id, n]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => novelTranslations.leave(), [])
+  useEffect(() => { void novelTranslations.loadPrefs() }, [])
 
   // Kept translations of every chapter that is on the page.
   const here = flow.items.filter((entry) => entry.laid).map((entry) => entry.id).join('|')
   useEffect(() => {
-    for (const entry of flow.items) if (entry.laid && entry.laid.lang !== 'ar') void novelArabic.open(entry.ref, entry.laid, work)
-  }, [here, work, novelArabic.renewed()]) // eslint-disable-line react-hooks/exhaustive-deps
+    for (const entry of flow.items) if (entry.laid && !alreadyOf(entry)) void novelTranslations.open(entry.ref, entry.laid, work)
+  }, [here, work, novelTranslations.renewed(), language]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setOpen(null), [item?.id])
 
   const ask = useCallback(async (): Promise<TranslatorStatus> => {
@@ -64,15 +74,16 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
   const start = useCallback(async (afresh = false) => {
     if (!item || !laid || already || !hasBackend()) return
     const turn = ++starts.current
-    novelArabic.clearFailure(item.id)
+    const language = novelTranslations.language()
+    novelTranslations.clearFailure(item.id, language)
     setOpen('working')
     const now = await ask()
     const ready = now.states[now.chosen] === 'ready'
     wantsAgain.current = afresh && !ready
     if (!ready) { setOpen('setup'); return }
-    novelArabic.show(true)
-    const job = { ref: item.ref, laid, work, chapter: item.chapter.label, translator: now.chosen }
-    await (afresh ? novelArabic.again(job) : novelArabic.translate(job))
+    novelTranslations.show(true)
+    const job = { ref: item.ref, laid, work, chapter: item.chapter.label, translator: now.chosen, language }
+    await (afresh ? novelTranslations.again(job) : novelTranslations.translate(job))
     // Made again, the chapter ends the start before this one, whose note this is not.
     if (turn === starts.current) setOpen((note) => (note === 'working' ? null : note))
   }, [item?.id, laid, already, work, ask]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,35 +92,35 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
   const visible = shown && chapter.done > 0
 
   /*
-   * The chapter after this one, while this one is being read in Arabic: only ever one, only when nothing
+   * The chapter after this one, while the translation of this one is being read: only ever one, only when nothing
    * else is being translated, and not after something went wrong. It never asks for a program to be set up.
    */
   const next = item && flow.beside(item.chapter.key, 1)
   const toTheEnd = visible && percent >= AHEAD_FROM && !!laid && (complete || laid.paragraphs.every((text, index) => index + 1 < n || chapter.lines[index + 1] !== undefined || !needsTranslating(text)))
   const ahead = toTheEnd && next ? next.key : null
-  const busy = novelArabic.busy()
+  const busy = novelTranslations.busy()
   useEffect(() => {
     if (!ahead || !next || busy || !hasBackend()) return
     let gone = false
     void (async () => {
       const ref = novelRefOf(series, next)
       const text = await readChapter(ref, next.label).catch(() => null)
-      if (gone || !text || text.lang === 'ar') return
-      await novelArabic.open(ref, text, work)
-      const known = novelArabic.chapter(novelRefKey(ref))
-      if (gone || novelArabic.busy() || known.failure || (known.need > 0 && known.done >= known.need)) return
+      if (gone || !text || (language === 'ar' ? text.lang === 'ar' : isNovelAlready(series, next, text.text, language))) return
+      await novelTranslations.open(ref, text, work)
+      const known = novelTranslations.chapter(novelRefKey(ref), language)
+      if (gone || novelTranslations.busy() || known.failure || (known.need > 0 && known.done >= known.need)) return
       const now = status ?? await ask()
-      if (gone || now.states[now.chosen] !== 'ready' || novelArabic.busy()) return
-      await novelArabic.translate({ ref, laid: text, work, chapter: next.label, translator: now.chosen })
+      if (gone || now.states[now.chosen] !== 'ready' || novelTranslations.busy()) return
+      await novelTranslations.translate({ ref, laid: text, work, chapter: next.label, translator: now.chosen, language })
     })()
     return () => { gone = true }
-  }, [ahead, busy]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ahead, busy, language]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const press = useCallback(() => {
     if (already) return
     // A long chapter that is far enough ahead is as good as finished: the button is between the two languages.
     if (chapter.working && !chapter.resting) setOpen((now) => (now ? null : 'working'))
-    else if (complete || chapter.resting) novelArabic.show(!shown)
+    else if (complete || chapter.resting) novelTranslations.show(!shown)
     // Nothing yet, or a translation that was stopped: go on with what is missing.
     else void start()
   }, [already, chapter.working, chapter.resting, complete, shown, start])
@@ -118,9 +129,9 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
   const needsSetup = failure?.reason === 'signed-out' || failure?.reason === 'not-installed'
   const done = chapter.need ? Math.round((chapter.done / chapter.need) * 100) : 0
   return {
-    already, shown, complete, visible,
-    of: (entry) => (shown && entry.laid?.lang !== 'ar' ? novelArabic.chapter(entry.id) : null),
-    show: (on) => novelArabic.show(on),
+    language, already, shown, complete, visible,
+    of: (entry) => (shown && shownIn(entry) ? novelTranslations.chapter(entry.id, language) : null),
+    show: (on) => novelTranslations.show(on),
     working: chapter.working && !chapter.resting, donePages: chapter.done, pageCount: chapter.need,
     progress: chapter.done ? `${done}% of the chapter is ready.` : 'The first part appears in a moment.',
     note: open === 'setup' ? 'setup' : needsSetup ? 'setup' : failure ? 'failed' : open === 'working' ? 'working' : null,
@@ -129,9 +140,9 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
     // Signed out in the middle of a chapter: what the failure says is newer than the check before it.
     status: status && needsSetup ? { ...status, states: { ...status.states, [status.chosen]: failure!.reason as TranslatorState } } : status,
     press,
-    stop: () => { novelArabic.stop(); setOpen(null) },
+    stop: () => { novelTranslations.stop(); setOpen(null) },
     again: () => { void start(true) },
-    // The text itself says what it is: an Arabic one has no such button.
+    // The text itself says what it is: a chapter in this language has no such button.
     anyway: () => undefined,
     // All of it is there, and still something went wrong: no new one could be made, and the old one is back. A new one is meant here, too.
     recheck: () => { void start(wantsAgain.current || complete) },
@@ -139,10 +150,10 @@ export function useNovelArabic({ flow, item, series, work, n, percent }: Options
     choose: (id: TranslatorId) => {
       void window.mangaShelf.chooseTranslator(id).then(() => {
         setStatus((now) => now && { ...now, chosen: id })
-        if (item) novelArabic.clearFailure(item.id)
+        if (item) novelTranslations.clearFailure(item.id)
         setOpen('setup')
       }).catch(() => {})
     },
-    dismiss: () => { setOpen(null); if (item) novelArabic.clearFailure(item.id) }
+    dismiss: () => { setOpen(null); if (item) novelTranslations.clearFailure(item.id) }
   }
 }

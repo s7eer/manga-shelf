@@ -3,8 +3,9 @@ import { basename, dirname, join } from 'node:path'
 import { normalizeDownloadFolders, wasRemoved, workKey, type DownloadFolder } from '../shared/download-folders'
 import { readLook, type LookChoice } from '../shared/look/choice'
 import type { AppSettings, WindowSettings } from '../shared/types'
+import { LANGUAGE_IDS, isLanguageId, type LanguageId } from '../shared/languages/index'
 import { isTranslator } from '../shared/translate'
-import { readTranslatePrefs } from '../shared/translate-prefs'
+import { readTranslatePrefs, withoutLanguage, type TranslatePrefs } from '../shared/translate-prefs'
 import { backupPaths, isMissingError, readTextWithRetry, writeTextDurablySync } from './fs-safe'
 import { CarriedFields, type Shape } from './library-carry'
 
@@ -26,6 +27,9 @@ export function mostlyVisible(bounds: Rectangle, workAreas: Rectangle[]): boolea
     return width * height >= area / 2
   })
 }
+
+/** Where the choices for translations into each language are kept. */
+const PREFS_OF: Record<LanguageId, 'translate' | 'translateEn'> = { ar: 'translate', en: 'translateEn' }
 
 function normalizeSettings(raw: unknown): AppSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults()
@@ -77,7 +81,11 @@ function normalizeSettings(raw: unknown): AppSettings {
   if (value.animeStops === false) settings.animeStops = false
   if (integer(value.keepAhead) && value.keepAhead >= 0 && value.keepAhead <= 50) settings.keepAhead = value.keepAhead
   if (isTranslator(value.translator)) settings.translator = value.translator
-  if (isObject(value.translate)) settings.translate = readTranslatePrefs(value.translate)
+  for (const language of LANGUAGE_IDS) {
+    const name = PREFS_OF[language], kept = value[name]
+    if (isObject(kept)) settings[name] = withoutLanguage(readTranslatePrefs({ ...kept, language }))
+  }
+  if (isLanguageId(value.translateInto) && value.translateInto !== 'ar') settings.translateInto = value.translateInto
   if (value.upscaleFor === 1080 || value.upscaleFor === 1440 || value.upscaleFor === 2160) settings.upscaleFor = value.upscaleFor
   const window = value.window
   if (window && typeof window === 'object' && !Array.isArray(window)) {
@@ -121,7 +129,7 @@ const fields: Record<keyof AppSettings, true> = {
   gpuAcceleration: true, window: true, autoImportFolder: true, autoImportKnown: true, downloadFolders: true,
   webDownloadFolder: true, webDownloadDrive: true, downloadMappings: true, upscaleOutputFolder: true,
   weeklyBackupFolder: true, upscaleModel: true, autoLookupOnline: true, autoUpdate: true, enhanceWhileReading: true,
-  translator: true, translate: true, upscaleFor: true, lightMode: true, look: true, animeStops: true, keepAhead: true,
+  translator: true, translateInto: true, translate: true, translateEn: true, upscaleFor: true, lightMode: true, look: true, animeStops: true, keepAhead: true,
   anilistClientId: true, anilistUserName: true, anilistUserId: true
 }
 
@@ -275,9 +283,20 @@ export class SettingsStore {
     return this.save(next)
   }
 
-  /** How translated chapters sound and look. */
-  setTranslatePrefs(translate: AppSettings['translate']): AppSettings {
-    return this.save({ ...this.settings, translate })
+  /** How translated chapters sound and look: in this language, or in the one that is chosen. */
+  translatePrefs(language: LanguageId = this.settings.translateInto ?? 'ar'): TranslatePrefs {
+    return readTranslatePrefs({ ...this.settings[PREFS_OF[language]], language })
+  }
+
+  /** Chooses the language of `prefs`, and saves the choices for it. Every other language keeps its own. */
+  setTranslatePrefs(prefs: TranslatePrefs): AppSettings {
+    const next = readTranslatePrefs(prefs), { translateInto: _before, ...others } = this.settings
+    return this.save({ ...others, [PREFS_OF[next.language]]: withoutLanguage(next), ...(next.language === 'ar' ? {} : { translateInto: next.language }) })
+  }
+
+  /** The language of translations in a new app, where nobody has chosen one yet. */
+  startWith(language: LanguageId): void {
+    if (language !== 'ar') this.save({ ...this.settings, translateInto: language })
   }
 
   /** The screen pages are upscaled for; null follows the screen the app is on. */

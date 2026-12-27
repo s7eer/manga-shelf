@@ -39,6 +39,7 @@ describe('what came', () => {
     expect(chaptersAdded([addition(pages(3, 'Volume 3'), chapter(3, 'Volume 3'))])).toBe('volume 3 is in Arabic now.')
     expect(chaptersAdded([addition(pages(3)), addition(pages(4))])).toBe('chapters 3-4 are in Arabic now.')
     expect(chaptersAdded([addition(pages(3), chapter(3, 'Chapter 3'))])).toBe('chapter 3 is in Arabic now.')
+    expect(chaptersAdded([addition(pages(3), chapter(3, 'Chapter 3'))], 'en')).toBe('chapter 3 is in English now.')
   })
   it('says when it is only a part of a chapter', () => {
     const part = (number: number, own: ChapterTranslation | null = null) => addition(pages(number, undefined, doc(1, 2, 3)), undefined, false, own)

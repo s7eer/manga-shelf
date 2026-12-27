@@ -26,7 +26,7 @@ function make(engine: StandIn) {
   const parts = { names, engines: { claude: engine, chatgpt: engine }, choice: { get: () => 'claude' as const, set: () => {} } }
   const pages = new Translator({ ...parts, directory, prefs: { get: () => DEFAULT_TRANSLATE_PREFS, set: () => {} } })
   const novels = new NovelTranslator({ ...parts, directory: join(directory, 'novels'), notes: () => '' })
-  const keyOf = (chapter: number) => ({ sourceUrl: `https://long.test/${chapter}`, pageCount: PAGES })
+  const keyOf = (chapter: number) => ({ language: 'ar' as const, sourceUrl: `https://long.test/${chapter}`, pageCount: PAGES })
   const beside = (chapter: number, doc: ChapterTranslation): Lines => storyPages(chapter, PAGES).flatMap((lines, page) => lines.map((line, at): Lines[number] => [line, doc.pages[page + 1][at].text]))
 
   return {
@@ -36,7 +36,7 @@ function make(engine: StandIn) {
       const story = storyPages(chapter, PAGES)
       const doc: ChapterTranslation = { version: 1, pageCount: PAGES, pages: {} }
       const send = async (from: number): Promise<void> => {
-        const reply = await pages.translate({ translator: 'claude', sourceUrl: keyOf(chapter).sourceUrl, work: WORK, title: `${WORK}, ${chapter}`, tiles: story.slice(from, from + TILES_PER_REQUEST).map(pictureOf), context: contextFor(doc, from + 1) })
+        const reply = await pages.translate({ translator: 'claude', language: 'ar', sourceUrl: keyOf(chapter).sourceUrl, work: WORK, title: `${WORK}, ${chapter}`, tiles: story.slice(from, from + TILES_PER_REQUEST).map(pictureOf), context: contextFor(doc, from + 1) })
         if (!reply.ok) throw new Error(reply.message)
         reply.tiles.forEach((lines, index) => { doc.pages[from + index + 1] = lines })
       }
@@ -50,7 +50,7 @@ function make(engine: StandIn) {
     /** The same chapter of its novel. */
     async tell(chapter: number): Promise<Lines> {
       const lines = storyPages(chapter, PAGES).flat().slice(0, 150)
-      const reply = await novels.translate({ translator: 'claude', work: WORK, chapter: `site:x:https://a/${chapter}`, title: WORK, paragraphs: lines.map(({ original }) => original), before: [] })
+      const reply = await novels.translate({ translator: 'claude', language: 'ar', work: WORK, chapter: `site:x:https://a/${chapter}`, title: WORK, paragraphs: lines.map(({ original }) => original), before: [] })
       if (!reply.ok) throw new Error(reply.message)
       return lines.map((line, at) => [line, reply.paragraphs[at]])
     }

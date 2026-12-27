@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { preparePage, type Placement } from '../src/renderer/src/translate/bubbles'
 import type { Colour, Rect } from '../src/renderer/src/translate/cutout'
+import type { LanguageId } from '../src/shared/languages/index'
 import { canHaveTitle } from '../src/renderer/src/translate/titles'
 import { DrawnPage, WHITE } from './drawn-page'
 
@@ -15,9 +16,9 @@ const SPEECH: Said = { rows: ['I HOLD', 'THE DOOL'], x: 300, y: 900, dot: 3, tex
 const rough = (): DrawnPage => new DrawnPage(1100, 1600).paint([0, 0, 1100, 1600], (x, y) => { const grey = 205 + (x * 7 + y * 13 + ((x * y) >> 5)) % 41; return [grey, grey, grey] })
 
 /** Writes these on a page and has it prepared. What comes back are the places, and whether each of them is as it was. */
-function prepared(page: DrawnPage, said: Said[], hasTitles = true, rim: Colour | undefined = WHITE): { places: Placement[]; isAsItWas: boolean[] } {
+function prepared(page: DrawnPage, said: Said[], hasTitles = true, rim: Colour | undefined = WHITE, language: LanguageId = 'ar'): { places: Placement[]; isAsItWas: boolean[] } {
   const boxes = said.map(({ rows, x, y, dot }) => page.words(rows, x, y, { dot, rim })), before = page.copy()
-  const places = preparePage(page, said.map(({ text, mended }, at) => ({ ...page.line(text, boxes[at]), ...(mended ? { mended } : {}) })), 1, hasTitles)
+  const places = preparePage(page, said.map(({ text, mended }, at) => ({ ...page.line(text, boxes[at]), ...(mended ? { mended } : {}) })), 1, hasTitles, language)
   return { places, isAsItWas: boxes.map((box) => page.unlike(before, box as Rect) === 0) }
 }
 
@@ -115,6 +116,23 @@ describe('a cover', () => {
     const { places, isAsItWas } = prepared(drawing(), [{ ...SPEECH, rows: ['!'], text: '!', mended: true }])
     expect(places[0].stays).toBe(false)
     expect(isAsItWas).toEqual([false])
+  })
+})
+
+describe('a cover of a chapter that is translated into English', () => {
+  const HOLE: Said = { ...TITLE, text: 'The Hole' }, FILO: Said = { ...AUTHOR, text: 'Filo Delta' }
+  const stay = (said: Said[]): boolean[] => prepared(drawing(), said, true, WHITE, 'en').places.map(({ stays }) => stays)
+
+  it('keeps its title, its author and its credits as they were drawn', () => {
+    expect(stay([HOLE, FILO])).toEqual([true, true])
+    for (const text of ['Volume 1', 'Chapter 3: For the sake of my own this night', 'Story and art by Filo Delta', 'Volume III', 'Hiroshi Yamada', 'The Door of Kings', '143']) expect(stay([HOLE, { ...FILO, text }]), text).toEqual([true, true])
+  })
+  it('gives up no word of the story', () => {
+    for (const text of ['Ten years ago', 'The next morning', "He doesn't know", 'I am here', 'Get in', 'The door is open', 'Haaah', '3...']) expect(stay([HOLE, { ...FILO, text }]), text).toEqual([true, false])
+    expect(stay([HOLE, { ...FILO, text: 'Hah' }, { ...SPEECH, text: 'I am holding the door here.' }])).toEqual([true, false, false])
+  })
+  it('is no reason to leave out a loud line, a time or a cry, however large it is', () => {
+    for (const text of ['Wait -', 'The Hole!', 'No… The Hole', '38 months later', 'Baaam', 'Hahaha', 'Ha ha ha', 'No', 'It’s that']) expect(stay([{ ...HOLE, text }]), text).toEqual([false])
   })
 })
 

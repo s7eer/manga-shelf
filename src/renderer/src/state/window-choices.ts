@@ -7,7 +7,7 @@ import { chosenIn } from '../../../shared/chosen'
 import { readNovelPrefs } from '../novel/prefs'
 
 /** For a backup. A name with a dot at its end stands for all that begin with it. */
-export const KEPT_CHOICES: readonly string[] = ['manga-shelf.novel', 'manga-shelf:library', 'manga-shelf:sites-choice', 'manga-shelf.web-work.', 'manga-shelf:volume-checks', 'manga-shelf:translate-anyway', 'manga-shelf:translate-next']
+export const KEPT_CHOICES: readonly string[] = ['manga-shelf.novel', 'manga-shelf:library', 'manga-shelf:sites-choice', 'manga-shelf.web-work.', 'manga-shelf:volume-checks', 'manga-shelf:translate-anyway', 'manga-shelf:translate-anyway:en', 'manga-shelf:translate-next']
 /** Looked at or loaded again by itself. */
 export const PASSING_NOTES: readonly string[] = ['manga-shelf:key-art', 'manga-shelf:site-art', 'manga-shelf:pictures', 'manga-shelf:cover-shapes', 'manga-shelf:sites-visit', 'manga-shelf:site-stories', 'manga-shelf.work-pages', 'manga-shelf:work-places', 'manga-shelf:work-facts', 'manga-shelf.gone-pages', 'manga-shelf:lookups-waiting', 'manga-shelf:work-colour']
 
@@ -17,7 +17,8 @@ const TOGETHER: Record<string, object> = {
   // By work.
   'manga-shelf:volume-checks': {},
   // Names of works.
-  'manga-shelf:translate-anyway': []
+  'manga-shelf:translate-anyway': [],
+  'manga-shelf:translate-anyway:en': []
 }
 
 const isKept = (key: string): boolean => KEPT_CHOICES.some((name) => (name.endsWith('.') ? key.startsWith(name) : key === name))

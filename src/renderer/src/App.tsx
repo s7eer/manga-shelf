@@ -30,6 +30,7 @@ import { onOpenOnlineReview } from './state/online-review'
 import { onOpenAniListPicker } from './state/anilist-picker'
 import { onRequestOpenSeries } from './state/open-series'
 import { TranslationWindow } from './translation-files/TranslationWindow'
+import { translationStore } from './translate/store'
 
 /** How high the lasting notices are (`--notices` in styles/app.css): the page ends above them, and passing ones stand above them. */
 function measureNotices(notices: HTMLDivElement | null): (() => void) | undefined {
@@ -79,6 +80,9 @@ export function App() {
   }, [])
 
   useEffect(() => { if (ready) return fetchViews() }, [ready])
+
+  // The language chosen in the settings, known before any translation or picture of it is shown.
+  useEffect(() => { void translationStore.loadPrefs() }, [])
 
   // Restore scroll and focus, then play the view transition.
   useLayoutEffect(() => {

@@ -2,6 +2,7 @@
  * Where the chapters of a translation file belong here. Looks and changes nothing: what it finds is kept by keep.ts.
  * What lies on the disk is looked at through `Look`, so all of this can be tested without files.
  */
+import type { LanguageId } from '../../../shared/languages/index'
 import { novelRefKey, novelRefOf, type NovelTranslation } from '../../../shared/novel'
 import { chapterSourceUrl } from '../../../shared/source-url'
 import type { ChapterTranslation } from '../../../shared/translate'
@@ -72,11 +73,11 @@ const knownWork = (work: Work): KnownWork => ({ names: namesOf(work), anilist: w
 const isText = ({ chapters }: Work): boolean => chapters.some(({ kind }) => kind === 'text')
 
 /** Under what the translation of this edition of a chapter is kept. */
-export function keyOf(work: Work, chapter: Chapter, variant: string | null, pageCount?: number): KeptKey {
-  if (chapter.kind === 'text') return { kind: 'text', chapter: novelRefKey(novelRefOf(work, chapter)) }
-  if (work.web) return { kind: 'pages', sourceUrl: chapter.file, pageCount }
+export function keyOf(work: Work, chapter: Chapter, variant: string | null, pageCount?: number, language: LanguageId = 'ar'): KeptKey {
+  if (chapter.kind === 'text') return { kind: 'text', language, chapter: novelRefKey(novelRefOf(work, chapter)) }
+  if (work.web) return { kind: 'pages', language, sourceUrl: chapter.file, pageCount }
   const { file, kind, absolutePath } = chapter.variants.find(({ name }) => name === variant) ?? chapter
-  return { kind: 'pages', sourceUrl: chapterSourceUrl(work.rootPath, file, kind, absolutePath), pageCount }
+  return { kind: 'pages', language, sourceUrl: chapterSourceUrl(work.rootPath, file, kind, absolutePath), pageCount }
 }
 
 /** The books of a novel, each of its chapters read once however many are looked for. */
@@ -95,7 +96,7 @@ class Texts {
 interface Found { targets: Target[]; why: Why; here?: number }
 
 /** Compares the pages of a chapter with every chapter of a work that can be meant, in each of its editions. */
-async function findPages(chapter: PagesInFile, work: Work, look: Look): Promise<Found> {
+async function findPages(chapter: PagesInFile, work: Work, look: Look, language: LanguageId): Promise<Found> {
   const found: Found = { targets: [], why: 'chapter' }
   const miss = (why: Why, here?: number): void => { if (TELLING.indexOf(why) > TELLING.indexOf(found.why)) Object.assign(found, { why, here }) }
   for (const candidate of candidatesFor(chapter, work.chapters)) {
@@ -103,7 +104,7 @@ async function findPages(chapter: PagesInFile, work: Work, look: Look): Promise<
       try {
         const here = await look.pages(work, candidate, variant)
         const fits = here ? pagesFit(chapter, here) : 'elsewhere'
-        if (fits === 'fits') found.targets.push({ key: keyOf(work, candidate, variant, here!.count), work, chapter: candidate, variant, shapes: here!.shapes })
+        if (fits === 'fits') found.targets.push({ key: keyOf(work, candidate, variant, here!.count, language), work, chapter: candidate, variant, shapes: here!.shapes })
         // Volume 3 is not chapter 3 with too many pages.
         else if (isVolumeFile(candidate) === isWholeVolume(chapter)) miss(fits, fits === 'count' ? here!.count : undefined)
       } catch {
@@ -119,7 +120,7 @@ const MOST_READ = 1500
 /** With so much of it in a chapter, nobody needs to look at the others. */
 const CERTAIN = 0.95
 /** Books count their chapters in their own way, so all of them are looked through, for the one with the most of it. A site is not asked for its whole novel. */
-async function findText(chapter: TextInFile, work: Work, texts: Texts): Promise<Found> {
+async function findText(chapter: TextInFile, work: Work, texts: Texts, language: LanguageId): Promise<Found> {
   const likely = candidatesFor(chapter, work.chapters)
   // Without marks only the number of paragraphs is left to go by, and many chapters have as many.
   const isMarked = Object.keys(chapter.translation.marks ?? {}).length > 0
@@ -134,7 +135,7 @@ async function findText(chapter: TextInFile, work: Work, texts: Texts): Promise<
     if (!best || share > best.share) best = { candidate, share }
     if (share >= CERTAIN) break
   }
-  if (best) return { targets: [{ key: keyOf(work, best.candidate, null), work, chapter: best.candidate, variant: null }], why: 'text' }
+  if (best) return { targets: [{ key: keyOf(work, best.candidate, null, undefined, language), work, chapter: best.candidate, variant: null }], why: 'text' }
   return { targets: [], why: read ? 'text' : work.web && likely.length ? 'elsewhere' : 'chapter' }
 }
 
@@ -161,18 +162,18 @@ export async function compare(file: TranslationFile, { works, sites, at }: Here,
         const count = chapter.kind === 'pages' ? chapter.translation.pageCount : undefined
         changed = !!count && !!address.pageCount && address.pageCount !== count
         if (changed) miss = { why: 'count', here: address.pageCount }
-        else targets.push({ key: keyOf(work, address, null, count), work, chapter: address, variant: null })
+        else targets.push({ key: keyOf(work, address, null, count, file.language), work, chapter: address, variant: null })
         continue
       }
       if (work.web && work.web.sourceId === file.site?.id && candidatesFor(chapter, work.chapters).length) changed = true
-      const found = chapter.kind === 'pages' ? await findPages(chapter, work, look) : await findText(chapter, work, texts)
+      const found = chapter.kind === 'pages' ? await findPages(chapter, work, look, file.language) : await findText(chapter, work, texts, file.language)
       targets.push(...found.targets)
       if (TELLING.indexOf(found.why) >= TELLING.indexOf(miss.why)) miss = { why: found.why, ...(found.here === undefined ? {} : { here: found.here }) }
     }
     if (chapter.url && file.site && !changed && !targets.some(({ work }) => work?.web?.sourceId === file.site!.id)) {
       if (sites.has(file.site.id)) {
         targets.push({
-          key: chapter.kind === 'pages' ? { kind: 'pages', sourceUrl: chapter.url, pageCount: chapter.translation.pageCount } : { kind: 'text', chapter: novelRefKey({ from: 'site', sourceId: file.site.id, url: chapter.url }) },
+          key: chapter.kind === 'pages' ? { kind: 'pages', language: file.language, sourceUrl: chapter.url, pageCount: chapter.translation.pageCount } : { kind: 'text', language: file.language, chapter: novelRefKey({ from: 'site', sourceId: file.site.id, url: chapter.url }) },
           variant: null
         })
       } else if (!same.length) miss = { why: 'site' }

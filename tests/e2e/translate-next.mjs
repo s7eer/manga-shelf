@@ -63,10 +63,12 @@ async function start(part, { at, whole = [], on = true, ...options }) {
   await shown(at)
   if (on) await turn(true)
 }
-const keep = (sourceUrl, pageCount) => page.evaluate(([sourceUrl, pageCount]) => window.mangaShelf.saveTranslation({ sourceUrl, pageCount },
+const keep = (sourceUrl, pageCount) => page.evaluate(([sourceUrl, pageCount]) => window.mangaShelf.saveTranslation({ language: 'ar', sourceUrl, pageCount },
   { version: 1, pageCount, pages: Object.fromEntries(Array.from({ length: pageCount }, (_, at) => [at + 1, [{ box: [0.3, 0.3, 0.7, 0.4], text: 'مرحبا' }]])) }), [sourceUrl, pageCount])
+const keepIn = (language, sourceUrl, pageCount) => page.evaluate(([language, sourceUrl, pageCount]) => window.mangaShelf.saveTranslation({ language, sourceUrl, pageCount },
+  { version: 1, pageCount, pages: Object.fromEntries(Array.from({ length: pageCount }, (_, at) => [at + 1, [{ box: [0.3, 0.3, 0.7, 0.4], text: 'Hello' }]])) }), [language, sourceUrl, pageCount])
 /** So many pages of a chapter are kept. */
-const kept = (number) => page.evaluate(([sourceUrl, pageCount]) => window.mangaShelf.loadTranslation({ sourceUrl, pageCount }).then((doc) => Object.keys(doc?.pages ?? {}).length), [urlOf(number), COUNTS[number]])
+const kept = (number, language = 'ar') => page.evaluate(([language, sourceUrl, pageCount]) => window.mangaShelf.loadTranslation({ language, sourceUrl, pageCount }).then((doc) => Object.keys(doc?.pages ?? {}).length), [language, urlOf(number), COUNTS[number]])
 const shown = (number) => page.waitForFunction((label) => document.querySelector('#reader-title, #source-reader-title')?.textContent.startsWith(label) && document.querySelectorAll('#spread .page-button[data-page]').length > 0, `Chapter ${number}`)
 const press = (selector) => page.evaluate((selector) => document.querySelector(selector).click(), selector)
 /** The panel, drawn anew: what it says and does goes by what is known now. */
@@ -262,7 +264,7 @@ const parts = {
     // Without a translator that is ready nothing is sent, and it is tried again when the chapter is opened.
     writeFileSync(OUT, '')
     await keep(urlOf(6), COUNTS[6])
-    await page.evaluate(([sourceUrl, pageCount]) => window.mangaShelf.forgetTranslation({ sourceUrl, pageCount }), [urlOf(7), COUNTS[7]])
+    await page.evaluate(([sourceUrl, pageCount]) => window.mangaShelf.forgetTranslation({ language: 'ar', sourceUrl, pageCount }), [urlOf(7), COUNTS[7]])
     await app.close()
     await start('halts', { at: 6 })
     await later(10_000)
@@ -285,6 +287,45 @@ const parts = {
     ok(await isOn() === 'true' && asked().join() === '2x24', `the switch pressed ten times sends nothing again: ${asked()}`)
     await later(10_000)
     ok(await askedFor('2x24', '2x24', '2x6') && await says('Chapter 2 is ready.'), 'ten quiet seconds later it goes on')
+  },
+
+  /** Another language chosen in the middle: every chapter has its translation in each of them by itself. */
+  async language() {
+    const into = () => readFileSync(LOG, 'utf8').trim().split('\n').map((entry) => JSON.parse(entry).into).join()
+    const read = (language) => page.evaluate((language) => window.mangaShelf.setTranslatePrefs({ language }), language)
+    const layers = () => page.locator('.page-translate canvas').count()
+    await start('language', { at: 1, whole: [1], pageMs: 150 })
+    await until(async () => await layers() > 0)
+    await later(10_000)
+    ok(await askedFor('2x24'), 'the next chapter is being made in Arabic')
+    await read('en')
+    ok(await until(async () => await kept(2) === 24), 'what was asked for is kept in Arabic, although English was chosen meanwhile')
+    ok(await until(async () => await layers() === 0) && await kept(2, 'en') === 0 && await kept(1, 'en') === 0, 'and nothing of it shows in English')
+    await later(20_000)
+    await nap(1200)
+    ok(asked().join() === '2x24', `no more of it is asked for, and nothing in English before somebody asks: ${asked()}`)
+
+    await page.keyboard.press('t')
+    ok(await until(async () => await kept(1, 'en') === 6), 'T translates the open chapter into English')
+    await later(20_000)
+    ok(await askedFor('2x24', '1x6', '2x24', '2x6') && await until(async () => await kept(2, 'en') === 30), `then the next one follows in English: ${asked()}`)
+    ok(into() === 'arabic,english,english,english', `each in the language it was asked in: ${into()}`)
+    ok(await kept(2) === 24, 'the Arabic of it is what it was')
+
+    await read('ar')
+    await until(async () => await layers() > 0)
+    await later(20_000)
+    ok(await askedFor('2x24', '1x6', '2x24', '2x6', '2x6') && await until(async () => await kept(2) === 30), 'back in Arabic only the pages that Arabic lacks are asked for')
+    ok(await kept(2, 'en') === 30, 'and the English stays')
+
+    // Chapter 5 is in Arabic as it is. Whoever reads in English has it translated.
+    await pick(4)
+    await read('en')
+    await keepIn('en', urlOf(4), COUNTS[4])
+    await pick(3)
+    await pick(4)
+    await later(20_000)
+    ok(await until(() => asked().at(-1) === '5x4') && await until(async () => await kept(5, 'en') === 4), `a chapter that is in Arabic is translated into English: ${asked().at(-1)}`)
   },
 
   async removed() {

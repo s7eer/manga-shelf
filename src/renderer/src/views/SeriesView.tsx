@@ -38,7 +38,7 @@ import { WayBackButton } from '../reader/WayBackButton'
 import { ChapterRuler } from '../strips/ChapterRuler'
 import type { Room } from '../strips/strip-rows'
 import { useRoom } from '../strips/useRoom'
-import { arabicWords, chapterEntries, useSeriesEntries } from '../translation-files/menu'
+import { markWords, chapterEntries, useSeriesEntries } from '../translation-files/menu'
 import { DownloadMenu } from '../volumes/DownloadMenu'
 import { Elsewhere } from '../volumes/Elsewhere'
 import { OnlyCover } from '../volumes/OnlyCover'
@@ -205,7 +205,7 @@ function SeriesPage({ series, volumeNumber, nextThen }: { series: Series; volume
       <div ref={ref} className="page-room" aria-hidden="true" />
       <WorkHead title={series.title} room={room} cover={only && <OnlyCover series={series} volume={only} onDropCover={onDropCover} />} tall={only && tallCover(room)}>
         <SeriesAbout text={own?.description ?? (story?.text || null)} info={own} waits={waits} wide={room.wide} />
-        <WorkFacts series={series} near={volume?.number ?? 1} author={story?.author} place={lone && ([lonePlace, arabicWords(series, lone)].filter(Boolean).join(' · ') || null)} />
+        <WorkFacts series={series} near={volume?.number ?? 1} author={story?.author} place={lone && ([lonePlace, markWords(series, lone)].filter(Boolean).join(' · ') || null)} />
         <div className="work-does">
           {action && (
             <button type="button" className="button" id="read" data-focus-key="read" data-chapter={lone?.key} onClick={() => openChapter(action.chapter.key, action.page, action.variant, 'read')}>

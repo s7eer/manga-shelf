@@ -56,11 +56,11 @@ describe('an answer that is read while it is written', () => {
 })
 
 describe('the translator', () => {
-  const request: TranslateRequest = { id: 7, translator: 'claude', sourceUrl: 'https://a.test/1', work: 'Road', title: 'Road', tiles: [tile, tile, tile], context: [] }
+  const request: TranslateRequest = { id: 7, translator: 'claude', language: 'ar', sourceUrl: 'https://a.test/1', work: 'Road', title: 'Road', tiles: [tile, tile, tile], context: [] }
   /** An answer that writes a known name its own way, and says so only on the page where it comes first. */
   const written: WrittenPage[] = [
-    { tile: 0, lines: [line('أين طوكيو؟')], names: [{ name: 'Tokio', arabic: 'طوكيو' }] },
-    { tile: 1, lines: [line('استل سيف الشفق!')], names: [{ name: 'Blade of Dusk', arabic: 'سيف الشفق' }] },
+    { tile: 0, lines: [line('أين طوكيو؟')], names: [{ name: 'Tokio', written: 'طوكيو' }] },
+    { tile: 1, lines: [line('استل سيف الشفق!')], names: [{ name: 'Blade of Dusk', written: 'سيف الشفق' }] },
     { tile: 2, lines: [line('طوكيو وسيف الشفق.')], names: [] }
   ]
   const make = (early: boolean, reply?: TranslateReply) => {
@@ -80,7 +80,7 @@ describe('the translator', () => {
     return { translator, names, listened, books }
   }
   const right = [[line('أين توكيو؟')], [line('استل نصل الغسق!')], [line('توكيو ونصل الغسق.')]]
-  const known = [{ name: 'Tokio', arabic: 'توكيو' }, { name: 'Blade of Dusk', arabic: 'نصل الغسق' }]
+  const known = [{ name: 'Tokio', written: 'توكيو' }, { name: 'Blade of Dusk', written: 'نصل الغسق' }]
 
   it('passes every page on with its names put right, before it answers', async () => {
     const { translator, names, books } = make(true)
@@ -91,7 +91,7 @@ describe('the translator', () => {
     expect(reply).toMatchObject({ ok: true, tiles: right })
     // Each name is counted once for the whole answer.
     const file = readdirSync(books).find((name) => name.endsWith('.json'))!
-    expect(JSON.parse(readFileSync(join(books, file), 'utf8')).names).toMatchObject(known.map((entry) => ({ ...entry, times: 1, last: 1 })))
+    expect(JSON.parse(readFileSync(join(books, file), 'utf8')).names).toMatchObject(known.map(({ name, written }) => ({ name, arabic: written, times: 1, last: 1 })))
   })
   it('passes on what was there when the limit came', async () => {
     const { translator } = make(true, { ok: false, reason: 'limit', message: 'x' })
@@ -128,7 +128,7 @@ describe('the page', () => {
     again: Store['translate']
     stop(): void
   }
-  const reader = { sourceUrl: 'https://a.test/1', pageCount: 3 }
+  const reader = { language: 'ar' as const, sourceUrl: 'https://a.test/1', pageCount: 3 }
   let store: Store
   let mends: MendsOfChapter
   let requests: TranslateRequest[]

@@ -10,7 +10,7 @@ import type { MenuPlace } from '../components/PopMenu'
 import { PlaceLeft } from '../reader/WayBackButton'
 import { RedLine } from '../strips/RedLine'
 import { useNear } from '../strips/useNear'
-import { ArabicMark } from '../translation-files/menu'
+import { TranslatedMark } from '../translation-files/menu'
 import { dayOfChapter, type ChapterRow, type GapRow, type ListRow } from './chapter-rows'
 
 export type KeptState = SourceDownloadJobState['status'] | 'ready' | null
@@ -127,7 +127,7 @@ const Row = memo(function Row({ row, state, pagesDone, pagesTotal, error, day, i
         <span className="source-chapter-hold" aria-hidden={isCovered || undefined}>{name && <span className="source-chapter-name" dir="auto" title={!isCovered && name.length >= LONG_NAME ? name : undefined}>{name}</span>}</span>
       </button>
       <span className="source-chapter-end">
-        <ArabicMark id={chapter.url} />
+        <TranslatedMark id={chapter.url} />
         {locked ? <span className="source-chapter-dl is-locked" data-testid="chapter-locked">Locked</span>
           : <Keep label={label} state={state} pagesDone={pagesDone} pagesTotal={pagesTotal} error={error} onClick={() => onDownload(chapter)} />}
         {words && <small className="source-chapter-date" dir="auto">{words}</small>}

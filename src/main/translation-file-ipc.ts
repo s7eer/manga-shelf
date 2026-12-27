@@ -2,6 +2,7 @@
 import { basename, dirname, join, resolve } from 'node:path'
 import { app, BrowserWindow, dialog, shell, type IpcMain, type IpcMainInvokeEvent } from 'electron'
 import { describeError } from '../shared/errors'
+import { readLanguage } from '../shared/languages/index'
 import { safeFolderName } from '../shared/folder-name'
 import { isTranslationFile, TRANSLATION_ENDING } from '../shared/translation-ending'
 import { FILE_LIMITS, translationFileName, type FileRead, type KeepTranslations, type SaveTranslations } from '../shared/translation-file'
@@ -55,6 +56,7 @@ export function registerTranslationFiles(ipcMain: IpcMain, parts: TranslationFil
   ipcMain.handle('translation-file:save', (event, raw: unknown): Promise<string | null> => inWords(async () => {
     const wish = raw as SaveTranslations | null
     if (!wish || typeof wish.title !== 'string' || !Array.isArray(wish.chapters) || !wish.chapters.length || wish.chapters.length > FILE_LIMITS.chapters) throw new Error('No chapters were given.')
+    readLanguage(wish.language)
     const target = await askWhere(event, `${safeFolderName(translationFileName(wish), 'Translation')}${TRANSLATION_ENDING}`)
     if (!target) return null
     await files.write(target, wish)

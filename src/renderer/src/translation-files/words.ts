@@ -1,5 +1,6 @@
 /** Chapters and works of a translation file in the words of the app: what came, what was left alone, and why. */
 import { apart } from '../../../shared/apart'
+import { languageOf, type LanguageId } from '../../../shared/languages/index'
 import { inSentence } from '../../../shared/next-up'
 import { splitNovelFile } from '../../../shared/novel'
 import { nameKey } from '../../../shared/title-key'
@@ -45,10 +46,10 @@ function isInPart({ chapter: { translation }, targets }: Addition): boolean {
   return targets.every(({ own }) => new Set(Object.keys({ ...partsOf(translation), ...(own && partsOf(own)) })).size < all)
 }
 /** "chapters 1-3 are in Arabic now, chapter 2 only in part.", "a part of chapter 1 is in Arabic now." */
-export function chaptersAdded(additions: readonly Addition[]): string {
+export function chaptersAdded(additions: readonly Addition[], language: LanguageId = 'ar'): string {
   const parts = additions.filter(isInPart)
   const isOne = additions.length === 1
-  const what = `${parts.length < additions.length ? '' : isOne ? 'a part of ' : 'parts of '}${chaptersHere(additions)} ${isOne ? 'is' : 'are'} in Arabic now`
+  const what = `${parts.length < additions.length ? '' : isOne ? 'a part of ' : 'parts of '}${chaptersHere(additions)} ${isOne ? 'is' : 'are'} in ${languageOf(language).name} now`
   return parts.length && parts.length < additions.length ? `${what}, ${chaptersHere(parts)} only in part.` : `${what}.`
 }
 

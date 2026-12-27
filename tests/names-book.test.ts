@@ -40,35 +40,35 @@ describe('names that were corrected, in a text', () => {
   })
   it('in Arabic letters are corrected word by word: the first name alone is one, too', () => {
     const kept = { version: 1 as const, count: 2, paragraphs: { 1: 'نظر مارك دوفان إلى دوفان، ومارك لا يدري.', 2: 'عند الشفق رفع سيف الشفق.' }, names: { 'Marek Dovan': 'مارك دوفان', 'Blade of Dusk': 'سيف الشفق' } }
-    const book = [{ name: 'Marek Dovan', arabic: 'ماريك دوفان' }, { name: 'Blade of Dusk', arabic: 'نصل الغسق' }]
+    const book = [{ name: 'Marek Dovan', written: 'ماريك دوفان' }, { name: 'Blade of Dusk', written: 'نصل الغسق' }]
     // What was translated is only the name as a whole.
     expect(respelled(kept, book).paragraphs).toEqual({ 1: 'نظر ماريك دوفان إلى دوفان، وماريك لا يدري.', 2: 'عند الشفق رفع نصل الغسق.' })
     // Somebody else is called Mark.
-    expect(respelled({ ...kept, names: { ...kept.names, Mark: 'مارك' } }, [...book, { name: 'Mark', arabic: 'مارك' }]).paragraphs[1]).toBe('نظر ماريك دوفان إلى دوفان، ومارك لا يدري.')
+    expect(respelled({ ...kept, names: { ...kept.names, Mark: 'مارك' } }, [...book, { name: 'Mark', written: 'مارك' }]).paragraphs[1]).toBe('نظر ماريك دوفان إلى دوفان، ومارك لا يدري.')
   })
   it('are corrected although a longer name still has the old spelling, and not where it is somebody else', () => {
-    const salem = { name: 'Salem', arabic: 'سليم', gender: 'm' as const, ways: ['سليم', 'سالم'] }
-    expect(spellingsOf([salem, { name: 'Salem Vale', arabic: 'سالم فيل', ways: ['سالم فيل'] }])).toEqual([{ from: 'سالم', to: 'سليم', person: true }])
-    expect(spellingsOf([salem, { name: 'Salim Vale', arabic: 'سالم فيل', ways: ['سالم فيل'] }])).toEqual([])
+    const salem = { name: 'Salem', written: 'سليم', gender: 'm' as const, ways: ['سليم', 'سالم'] }
+    expect(spellingsOf([salem, { name: 'Salem Vale', written: 'سالم فيل', ways: ['سالم فيل'] }])).toEqual([{ from: 'سالم', to: 'سليم', person: true }])
+    expect(spellingsOf([salem, { name: 'Salim Vale', written: 'سالم فيل', ways: ['سالم فيل'] }])).toEqual([])
   })
   it('stay as they are in a chapter where another name is written the same way', () => {
     const kept = { version: 1 as const, count: 1, paragraphs: { 1: 'نظر راي إلى راي.' }, names: { Ray: 'راي', Rei: 'راي' } }
-    expect(respelled(kept, [{ name: 'Ray', arabic: 'راي' }, { name: 'Rei', arabic: 'ري' }])).toEqual(kept)
+    expect(respelled(kept, [{ name: 'Ray', written: 'راي' }, { name: 'Rei', written: 'ري' }])).toEqual(kept)
     // Where only the one is meant it is corrected, and where both are now written alike as well.
-    expect(respelled({ ...kept, names: { Rei: 'راي' } }, [{ name: 'Ray', arabic: 'راي' }, { name: 'Rei', arabic: 'ري' }]).paragraphs[1]).toBe('نظر ري إلى ري.')
-    expect(respelled(kept, [{ name: 'Ray', arabic: 'ري' }, { name: 'Rei', arabic: 'ري' }]).paragraphs[1]).toBe('نظر ري إلى ري.')
+    expect(respelled({ ...kept, names: { Rei: 'راي' } }, [{ name: 'Ray', written: 'راي' }, { name: 'Rei', written: 'ري' }]).paragraphs[1]).toBe('نظر ري إلى ري.')
+    expect(respelled(kept, [{ name: 'Ray', written: 'ري' }, { name: 'Rei', written: 'ري' }]).paragraphs[1]).toBe('نظر ري إلى ري.')
   })
 })
 
 describe('the book of a story', () => {
   it('keeps the book to three thousand names across its titles', async () => {
     const names = new WorkNames(folder(), (work) => [work, work === 'A' ? 'B' : 'A'])
-    await names.add('A', 'c1', Array.from({ length: 3000 }, (_, i) => ({ name: `A${i}`, arabic: `ا${i}` })))
-    await names.add('B', 'c1', Array.from({ length: 3000 }, (_, i) => ({ name: `B${i}`, arabic: `ب${i}` })))
+    await names.add('A', 'c1', Array.from({ length: 3000 }, (_, i) => ({ name: `A${i}`, written: `ا${i}` })))
+    await names.add('B', 'c1', Array.from({ length: 3000 }, (_, i) => ({ name: `B${i}`, written: `ب${i}` })))
     await names.set('B', 'B2999', 'بي')
     const book = await names.of('A')
     expect(book).toHaveLength(3000)
-    expect(book).toContainEqual({ name: 'B2999', arabic: 'بي' })
+    expect(book).toContainEqual({ name: 'B2999', written: 'بي' })
     expect(await names.withWays('A')).toHaveLength(3000)
     expect(await names.spellings('A')).toEqual([{ from: 'ب2999', to: 'بي' }])
   })
@@ -79,37 +79,37 @@ describe('the book of a story', () => {
   }
   it('is one for all its titles', async () => {
     const { names } = make()
-    await names.add('Jobless Road: The Novel', 'n1', [{ name: 'Roxy', arabic: 'روكسي', gender: 'f' }, { name: 'Eris', arabic: 'إيريس' }])
+    await names.add('Jobless Road: The Novel', 'n1', [{ name: 'Roxy', written: 'روكسي', gender: 'f' }, { name: 'Eris', written: 'إيريس' }])
     // Its manga brings a name that is known, and one that is not.
-    await names.add('Jobless Road', 'm1', [{ name: 'ROXY', arabic: 'روكزي' }, { name: 'Ghislaine', arabic: 'غيلين' }])
-    expect(await names.of('Jobless Road')).toEqual([{ name: 'Ghislaine', arabic: 'غيلين' }, { name: 'Roxy', arabic: 'روكسي', gender: 'f' }, { name: 'Eris', arabic: 'إيريس' }])
+    await names.add('Jobless Road', 'm1', [{ name: 'ROXY', written: 'روكزي' }, { name: 'Ghislaine', written: 'غيلين' }])
+    expect(await names.of('Jobless Road')).toEqual([{ name: 'Ghislaine', written: 'غيلين' }, { name: 'Roxy', written: 'روكسي', gender: 'f' }, { name: 'Eris', written: 'إيريس' }])
     expect((await names.of('طريق العاطل')).map((entry) => entry.name).sort()).toEqual(['Eris', 'Ghislaine', 'Roxy'])
     expect(await names.of('Another Road')).toEqual([])
   })
   it('is corrected from any of them', async () => {
     const { names } = make()
-    await names.add('Jobless Road: The Novel', 'n1', [{ name: 'Eris', arabic: 'إيريس' }])
+    await names.add('Jobless Road: The Novel', 'n1', [{ name: 'Eris', written: 'إيريس' }])
     await names.set('Jobless Road', 'eris', 'إيرس')
-    for (const title of story) expect(await names.of(title)).toEqual([{ name: 'Eris', arabic: 'إيرس' }])
+    for (const title of story) expect(await names.of(title)).toEqual([{ name: 'Eris', written: 'إيرس' }])
     await names.set('طريق العاطل', 'Eris', null)
     for (const title of story) expect(await names.of(title)).toEqual([])
     // A name that nobody had yet goes into the book of the title it was written for.
     await names.set('Jobless Road', 'Paul', 'بول')
-    expect(await names.of('Jobless Road: The Novel')).toEqual([{ name: 'Paul', arabic: 'بول' }])
+    expect(await names.of('Jobless Road: The Novel')).toEqual([{ name: 'Paul', written: 'بول' }])
   })
   it('where two of its books differed, what a person wrote counts', async () => {
     const directory = folder()
     const apart = new WorkNames(directory)
-    await apart.add('Jobless Road', 'm1', [{ name: 'Eris', arabic: 'ايريس' }])
-    await apart.add('طريق العاطل', 'm1', [{ name: 'Eris', arabic: 'ايرس' }])
+    await apart.add('Jobless Road', 'm1', [{ name: 'Eris', written: 'ايريس' }])
+    await apart.add('طريق العاطل', 'm1', [{ name: 'Eris', written: 'ايرس' }])
     await apart.set('طريق العاطل', 'Eris', 'إيريس')
     const together = new WorkNames(directory, () => ['Jobless Road', 'طريق العاطل'])
-    expect(await together.of('Jobless Road')).toEqual([{ name: 'Eris', arabic: 'إيريس' }])
+    expect(await together.of('Jobless Road')).toEqual([{ name: 'Eris', written: 'إيريس' }])
     expect(await together.spellings('Jobless Road')).toEqual([{ from: 'ايريس', to: 'إيريس' }, { from: 'ايرس', to: 'إيريس' }])
   })
   it('knows how a name was written before, for what was translated then', async () => {
     const names = new WorkNames(folder())
-    await names.add('Road', 'c1', [{ name: 'Tokio', arabic: 'توكيو', gender: 'm' }, { name: 'Ray', arabic: 'راي' }, { name: 'Rei', arabic: 'راي' }])
+    await names.add('Road', 'c1', [{ name: 'Tokio', written: 'توكيو', gender: 'm' }, { name: 'Ray', written: 'راي' }, { name: 'Rei', written: 'راي' }])
     expect(await names.spellings('Road')).toEqual([])
     await names.set('Road', 'Tokio', 'طوكيو')
     await names.set('Road', 'Tokio', 'توكييو')
@@ -133,7 +133,7 @@ describe('the book of a story', () => {
   it('of an older version reads as before, and the older version reads this one', async () => {
     const directory = folder()
     const names = new WorkNames(directory)
-    await names.add('Road', 'c1', [{ name: 'Tokio', arabic: 'توكيو' }])
+    await names.add('Road', 'c1', [{ name: 'Tokio', written: 'توكيو' }])
     const file = join(directory, readdirSync(directory)[0])
     const old = JSON.parse(readFileSync(file, 'utf8'))
     expect(old).toEqual({ version: 1, work: 'Road', names: [{ name: 'Tokio', arabic: 'توكيو', from: 'c1' }] })
@@ -151,10 +151,10 @@ describe('pages that were translated before', () => {
     const directory = folder()
     const names = new WorkNames(join(directory, 'names'))
     const pages = new Translator({ directory, names, engines: { claude: engine, chatgpt: engine } as never, choice: { get: () => null, set: () => {} }, prefs: { get: () => DEFAULT_TRANSLATE_PREFS, set: () => {} } })
-    const key = { sourceUrl: 'https://a.test/c/2', pageCount: 1 }
+    const key = { language: 'ar' as const, sourceUrl: 'https://a.test/c/2', pageCount: 1 }
     await pages.save(key, { version: 1, pageCount: 1, pages: { 1: [{ box: [0, 0, 1, 1], text: 'هو قال إن رين جاء' }] } })
     // Hu is "he", too, and no page says which of them is meant. Rin is only a name.
-    await names.add('Road', 'c', [{ name: 'Hu', arabic: 'هو' }, { name: 'Rin', arabic: 'رين' }])
+    await names.add('Road', 'c', [{ name: 'Hu', written: 'هو' }, { name: 'Rin', written: 'رين' }])
     await names.set('Road', 'Hu', 'هوو')
     await names.set('Road', 'Rin', 'رِن')
     expect((await pages.load(key, 'Road'))?.pages[1][0].text).toBe('هو قال إن رِن جاء')
@@ -163,10 +163,10 @@ describe('pages that were translated before', () => {
     const directory = folder()
     const names = new WorkNames(join(directory, 'names'), (work) => (work === 'Road' ? ['Road', 'Road, the Novel'] : [work]))
     const pages = new Translator({ directory, names, engines: { claude: engine, chatgpt: engine } as never, choice: { get: () => null, set: () => {} }, prefs: { get: () => DEFAULT_TRANSLATE_PREFS, set: () => {} } })
-    const key = { sourceUrl: 'https://site.test/1', pageCount: 2 }
+    const key = { language: 'ar' as const, sourceUrl: 'https://site.test/1', pageCount: 2 }
     const doc: ChapterTranslation = { version: 1, pageCount: 2, pages: { 1: [line('أين توكيو؟'), line('هنا')], 2: [] } }
     await pages.save(key, doc)
-    await names.add('Road', 'c1', [{ name: 'Tokio', arabic: 'توكيو' }])
+    await names.add('Road', 'c1', [{ name: 'Tokio', written: 'توكيو' }])
     expect(await pages.load(key, 'Road')).toEqual(doc)
     // Corrected on the page of its novel: what a person wrote counts for the whole story.
     await names.set('Road, the Novel', 'Tokio', 'طوكيو')
@@ -197,12 +197,12 @@ function pagesWith(answers: Answer[]) {
   }
   const pages = new Translator({ directory, names, engines: { claude: engine, chatgpt: engine }, choice: { get: () => 'claude', set: () => {} }, prefs: { get: () => DEFAULT_TRANSLATE_PREFS, set: () => {} } })
   const translate = async (chapter = 1, context: string[] = []): Promise<string[]> => {
-    const reply = await pages.translate({ translator: 'claude', sourceUrl: `https://a.test/${chapter}`, work: 'Road', title: 'Road', tiles: [{ width: 10, height: 10, jpeg: new Uint8Array([1]) }], context })
+    const reply = await pages.translate({ translator: 'claude', language: 'ar', sourceUrl: `https://a.test/${chapter}`, work: 'Road', title: 'Road', tiles: [{ width: 10, height: 10, jpeg: new Uint8Array([1]) }], context })
     return reply.ok ? reply.tiles[0].map(({ text }) => text) : [reply.message]
   }
   /** What a chapter of one page says that was kept like this. */
   const opened = async (...lines: string[]): Promise<string[]> => {
-    const key = { sourceUrl: 'https://a.test/old', pageCount: 1 }
+    const key = { language: 'ar' as const, sourceUrl: 'https://a.test/old', pageCount: 1 }
     await pages.save(key, { version: 1, pageCount: 1, pages: { 1: lines.map((text): TranslatedLine => ({ box: [0.1, 0.1, 0.4, 0.2], text })) } })
     return (await pages.load(key, 'Road'))!.pages[1].map(({ text }) => text)
   }
@@ -214,9 +214,9 @@ describe('a name that an answer writes otherwise', () => {
     const { names, translate, asked, opened } = pagesWith([
       { lines: ['وقفت رين تحت مطر غزير.'], names: [] },
       { lines: ['نظر مطر من النافذة.'], names: [] },
-      { lines: ['أين مطر؟'], names: [{ name: 'Rain', arabic: 'مطر', gender: 'f' }] }
+      { lines: ['أين مطر؟'], names: [{ name: 'Rain', written: 'مطر', gender: 'f' }] }
     ])
-    await names.add('Road', 'c1', [{ name: 'Rain', arabic: 'مطر', gender: 'f' }])
+    await names.add('Road', 'c1', [{ name: 'Rain', written: 'مطر', gender: 'f' }])
     await names.set('Road', 'Rain', 'رين')
     expect(await translate()).toEqual(['وقفت رين تحت مطر غزير.'])
     expect(await translate(2, ['مطر غزير.'])).toEqual(['نظر مطر من النافذة.'])
@@ -225,13 +225,13 @@ describe('a name that an answer writes otherwise', () => {
     expect(await opened('مطر غزير.')).toEqual(['مطر غزير.'])
   })
   it('leaves the sky alone even when it sounds like a name', async () => {
-    const { names, translate, opened } = pagesWith([{ lines: ['سماء صافية.'], names: [{ name: 'Sama', arabic: 'سماء', gender: 'f' }] }])
-    await names.add('Road', 'c1', [{ name: 'Sama', arabic: 'ساما' }])
+    const { names, translate, opened } = pagesWith([{ lines: ['سماء صافية.'], names: [{ name: 'Sama', written: 'سماء', gender: 'f' }] }])
+    await names.add('Road', 'c1', [{ name: 'Sama', written: 'ساما' }])
     expect(await translate()).toEqual(['سماء صافية.'])
     expect(await opened('سماء صافية.')).toEqual(['سماء صافية.'])
   })
   it('uses the hand correction of a word that sounds like a name only in the answer it came with', async () => {
-    const sama = { name: 'Sama', arabic: 'سماء' }
+    const sama = { name: 'Sama', written: 'سماء' }
     const { names, translate, opened } = pagesWith([{ lines: ['جاءت سماء.'], names: [sama] }])
     await names.add('Road', 'c1', [sama])
     await names.set('Road', 'Sama', 'ساما')
@@ -239,93 +239,93 @@ describe('a name that an answer writes otherwise', () => {
     expect(await opened('سماء صافية.')).toEqual(['سماء صافية.'])
   })
   it('is written as in the book before anybody sees it, and so it is where it stood already', async () => {
-    const { names, translate, opened } = pagesWith([{ lines: ['أين طوكيو؟', 'قل لطوكيو'], names: [{ name: 'TOKIO', arabic: 'طوكيو' }, { name: 'Azuma', arabic: 'أزوما' }] }])
-    await names.add('Road', 'c1', [{ name: 'Tokio', arabic: 'توكيو' }])
+    const { names, translate, opened } = pagesWith([{ lines: ['أين طوكيو؟', 'قل لطوكيو'], names: [{ name: 'TOKIO', written: 'طوكيو' }, { name: 'Azuma', written: 'أزوما' }] }])
+    await names.add('Road', 'c1', [{ name: 'Tokio', written: 'توكيو' }])
     expect(await translate()).toEqual(['أين توكيو؟', 'قل لتوكيو'])
-    expect(await names.of('Road')).toEqual([{ name: 'Tokio', arabic: 'توكيو' }, { name: 'Azuma', arabic: 'أزوما' }])
+    expect(await names.of('Road')).toEqual([{ name: 'Tokio', written: 'توكيو' }, { name: 'Azuma', written: 'أزوما' }])
     expect(await opened('طوكيو وأزوما')).toEqual(['توكيو وأزوما'])
   })
   it('has the spelling of the answer that came first, when two are out at the same time', async () => {
     let first = (): void => {}
     const { translate, names } = pagesWith([
-      { lines: ['هذه كورا.'], names: [{ name: 'Cora', arabic: 'كورا' }], wait: new Promise<void>((done) => { first = done }) },
-      { lines: ['قورا هنا.'], names: [{ name: 'Cora', arabic: 'قورا' }] }
+      { lines: ['هذه كورا.'], names: [{ name: 'Cora', written: 'كورا' }], wait: new Promise<void>((done) => { first = done }) },
+      { lines: ['قورا هنا.'], names: [{ name: 'Cora', written: 'قورا' }] }
     ])
     const late = translate()
     expect(await translate()).toEqual(['قورا هنا.'])
     first()
     expect(await late).toEqual(['هذه قورا.'])
-    expect(await names.of('Road')).toEqual([{ name: 'Cora', arabic: 'قورا' }])
+    expect(await names.of('Road')).toEqual([{ name: 'Cora', written: 'قورا' }])
   })
   it('is written as the person wants it, whatever the answer says and whenever it comes', async () => {
     let answer = (): void => {}
     const { names, asked, translate } = pagesWith([
-      { lines: ['جاء توكيو، وطوكييو أيضا.'], names: [{ name: 'Tokio', arabic: 'طوكييو' }], wait: new Promise<void>((done) => { answer = done }) },
+      { lines: ['جاء توكيو، وطوكييو أيضا.'], names: [{ name: 'Tokio', written: 'طوكييو' }], wait: new Promise<void>((done) => { answer = done }) },
       // Told how it is written, it does as it likes, and does not even say so.
       { lines: ['ذهب توكيو.'] }
     ])
-    await names.add('Road', 'c1', [{ name: 'Tokio', arabic: 'توكيو' }])
+    await names.add('Road', 'c1', [{ name: 'Tokio', written: 'توكيو' }])
     const early = translate()
     await names.set('Road', 'Tokio', 'طوكيو')
     answer()
     expect(await early).toEqual(['جاء طوكيو، وطوكيو أيضا.'])
     expect(await translate(2, ['قال توكيو شيئا.'])).toEqual(['ذهب طوكيو.'])
-    expect(asked[1]).toMatchObject({ names: [{ name: 'Tokio', arabic: 'طوكيو' }], context: ['قال طوكيو شيئا.'] })
+    expect(asked[1]).toMatchObject({ names: [{ name: 'Tokio', written: 'طوكيو' }], context: ['قال طوكيو شيئا.'] })
   })
   it('does not undo what the person corrected in another name', async () => {
-    const { names, translate, opened } = pagesWith([{ lines: ['قالت ميرا: أنا هنا.'], names: [{ name: 'Meera', arabic: 'ميرا' }] }])
-    await names.add('Road', 'c1', [{ name: 'Mira', arabic: 'ميرا' }, { name: 'Meera', arabic: 'ميرة' }])
+    const { names, translate, opened } = pagesWith([{ lines: ['قالت ميرا: أنا هنا.'], names: [{ name: 'Meera', written: 'ميرا' }] }])
+    await names.add('Road', 'c1', [{ name: 'Mira', written: 'ميرا' }, { name: 'Meera', written: 'ميرة' }])
     await names.set('Road', 'Mira', 'مايرا')
     // Mira is told as "مايرا" by now, so this is Meera. In what was translated before it was Mira.
     expect(await translate()).toEqual(['قالت ميرة: أنا هنا.'])
     expect(await opened('قالت ميرا: أنا هنا.')).toEqual(['قالت مايرا: أنا هنا.'])
   })
   it('is left alone where nobody can tell what is meant', async () => {
-    const book: KnownName[] = [{ name: 'Mira', arabic: 'ميرا', gender: 'f' }, { name: 'Meera', arabic: 'ميرة', gender: 'f' }, { name: 'Hu', arabic: 'هوو', gender: 'm' }, { name: 'Ledger', arabic: 'السجل' }, { name: 'Captain', arabic: 'قائد', gender: 'm' }]
+    const book: KnownName[] = [{ name: 'Mira', written: 'ميرا', gender: 'f' }, { name: 'Meera', written: 'ميرة', gender: 'f' }, { name: 'Hu', written: 'هوو', gender: 'm' }, { name: 'Ledger', written: 'السجل' }, { name: 'Captain', written: 'قائد', gender: 'm' }]
     const said = ['قالت ميرا إنه هو من أخذ دفترا، والقائدة تعرف.']
-    const { names, translate } = pagesWith([{ lines: said, names: [{ name: 'Meera', arabic: 'ميرا', gender: 'f' }, { name: 'Hu', arabic: 'هو', gender: 'm' }, { name: 'Ledger', arabic: 'دفترا' }, { name: 'Captain', arabic: 'القائدة', gender: 'f' }] }])
+    const { names, translate } = pagesWith([{ lines: said, names: [{ name: 'Meera', written: 'ميرا', gender: 'f' }, { name: 'Hu', written: 'هو', gender: 'm' }, { name: 'Ledger', written: 'دفترا' }, { name: 'Captain', written: 'القائدة', gender: 'f' }] }])
     await names.add('Road', 'c1', book)
     expect(await translate()).toEqual(said)
-    expect((await names.of('Road')).map(({ arabic }) => arabic)).toEqual(book.map(({ arabic }) => arabic))
+    expect((await names.of('Road')).map(({ written }) => written)).toEqual(book.map(({ written }) => written))
   })
   it('as the person never would is corrected all the same', async () => {
-    const { names, translate } = pagesWith([{ lines: ['أين دفتر الموتى؟', 'هذا دفتر.'], names: [{ name: 'The Ledger', arabic: 'دفتر الموتى' }] }])
+    const { names, translate } = pagesWith([{ lines: ['أين دفتر الموتى؟', 'هذا دفتر.'], names: [{ name: 'The Ledger', written: 'دفتر الموتى' }] }])
     await names.set('Road', 'Ledger', 'السجل')
     expect(await translate()).toEqual(['أين السجل؟', 'هذا دفتر.'])
   })
   it('in other words is corrected in that answer, and not in pages that may mean the words', async () => {
-    const { names, translate, opened } = pagesWith([{ lines: ['استل سيف الشفق!', 'أين مطر؟', 'سل الجماعة.'], names: [{ name: 'Blade of Dusk', arabic: 'سيف الشفق' }, { name: 'Rain', arabic: 'مطر', gender: 'f' }, { name: 'The Order', arabic: 'الجماعة' }] }])
-    await names.add('Road', 'c1', [{ name: 'Blade of Dusk', arabic: 'نصل الغسق' }, { name: 'Rain', arabic: 'رين', gender: 'f' }, { name: 'The Order', arabic: 'الرابطة' }])
+    const { names, translate, opened } = pagesWith([{ lines: ['استل سيف الشفق!', 'أين مطر؟', 'سل الجماعة.'], names: [{ name: 'Blade of Dusk', written: 'سيف الشفق' }, { name: 'Rain', written: 'مطر', gender: 'f' }, { name: 'The Order', written: 'الجماعة' }] }])
+    await names.add('Road', 'c1', [{ name: 'Blade of Dusk', written: 'نصل الغسق' }, { name: 'Rain', written: 'رين', gender: 'f' }, { name: 'The Order', written: 'الرابطة' }])
     expect(await translate()).toEqual(['استل نصل الغسق!', 'أين رين؟', 'سل الرابطة.'])
     expect(await opened('مطر غزير تحت سيف الشفق.', 'أين الجماعة؟')).toEqual(['مطر غزير تحت سيف الشفق.', 'أين الجماعة؟'])
   })
   it('has the words of the names it belongs to', async () => {
     const { names, asked, translate } = pagesWith([
-      { lines: ['مارك!', 'السيد دوفين؟', 'الجنرال كين.'], names: [{ name: 'Marek', arabic: 'مارك', gender: 'm' }, { name: 'Mr. Dovan', arabic: 'السيد دوفين', gender: 'm' }, { name: 'General Kane', arabic: 'الجنرال كين', gender: 'm' }] },
+      { lines: ['مارك!', 'السيد دوفين؟', 'الجنرال كين.'], names: [{ name: 'Marek', written: 'مارك', gender: 'm' }, { name: 'Mr. Dovan', written: 'السيد دوفين', gender: 'm' }, { name: 'General Kane', written: 'الجنرال كين', gender: 'm' }] },
       { lines: ['نعم.'] }
     ])
-    await names.add('Road', 'c1', [{ name: 'Marek Dovan', arabic: 'ماريك دوفان', gender: 'm' }, { name: 'General Marek', arabic: 'جنرال ماريك', gender: 'm' }])
+    await names.add('Road', 'c1', [{ name: 'Marek Dovan', written: 'ماريك دوفان', gender: 'm' }, { name: 'General Marek', written: 'جنرال ماريك', gender: 'm' }])
     // With "the" or without it, both is right.
     expect(await translate()).toEqual(['ماريك!', 'السيد دوفان؟', 'الجنرال كين.'])
     await translate()
-    expect(new Set(asked[1].names.map(({ arabic }) => arabic))).toEqual(new Set(['ماريك دوفان', 'جنرال ماريك', 'ماريك', 'السيد دوفان', 'الجنرال كين']))
+    expect(new Set(asked[1].names.map(({ written }) => written))).toEqual(new Set(['ماريك دوفان', 'جنرال ماريك', 'ماريك', 'السيد دوفان', 'الجنرال كين']))
   })
 })
 
 describe('a name that the person corrects', () => {
-  const others = [{ name: 'Marek Dovan', arabic: 'ماريك دوفان' }, { name: 'Marek', arabic: 'ماريك' }, { name: 'Old Marek', arabic: 'ماريك العجوز' }, { name: 'Marek Stone', arabic: 'ماريك ستون' }]
+  const others = [{ name: 'Marek Dovan', written: 'ماريك دوفان' }, { name: 'Marek', written: 'ماريك' }, { name: 'Old Marek', written: 'ماريك العجوز' }, { name: 'Marek Stone', written: 'ماريك ستون' }]
   it('is corrected in longer names, too, and in what was translated with them', async () => {
     const { names, opened } = pagesWith([])
     await names.add('Road', 'c1', others)
     await names.set('Road', 'Marek Stone', 'ماريك ستوون')
     await names.set('Road', 'Marek', 'ماراك')
     // What they wrote themselves still had the old spelling of this word. A name that has another order in Arabic is left alone.
-    expect((await names.of('Road')).map(({ arabic }) => arabic)).toEqual(['ماراك دوفان', 'ماراك', 'ماريك العجوز', 'ماراك ستوون'])
+    expect((await names.of('Road')).map(({ written }) => written)).toEqual(['ماراك دوفان', 'ماراك', 'ماريك العجوز', 'ماراك ستوون'])
     expect(await opened('ماريك دوفان يعرف ماريك ستون.', 'يا ماريك!')).toEqual(['ماراك دوفان يعرف ماراك ستوون.', 'يا ماراك!'])
   })
   it('in a longer name is corrected in the shorter ones, but not where they wrote it in a way of its own', async () => {
     const { names } = pagesWith([])
-    const written = async (): Promise<string[]> => (await names.of('Road')).map(({ arabic }) => arabic)
+    const written = async (): Promise<string[]> => (await names.of('Road')).map(({ written }) => written)
     await names.set('Road', 'Marek Stone', 'مَرك ستون')
     await names.set('Road', 'Marek', 'مارِك')
     await names.add('Road', 'c1', others)
@@ -338,7 +338,7 @@ describe('a name that the person corrects', () => {
 describe('the names that go along with pages', () => {
   it('are those the person wrote, the main characters, who was in the lines just before, and who was met last', async () => {
     const names = new WorkNames(folder())
-    const called = (index: number): KnownName => ({ name: `Name${index}`, arabic: `اسم${index}` })
+    const called = (index: number): KnownName => ({ name: `Name${index}`, written: `اسم${index}` })
     // Ten names a chapter, for forty chapters. Name13 comes back again and again.
     for (let chapter = 0; chapter < 40; chapter++) await names.add('Road', `c${chapter}`, Array.from({ length: 10 }, (_, index) => called(chapter * 10 + index)), { text: 'قال اسم13 شيئا.' })
     await names.set('Road', 'Name77', 'سبعة')
@@ -354,7 +354,7 @@ describe('the names that go along with pages', () => {
   })
   it('of a book from before anything was counted are its first ones and its last ones', async () => {
     const names = new WorkNames(folder())
-    await names.add('Road', 'c1', Array.from({ length: 400 }, (_, index) => ({ name: `Name${index}`, arabic: `اسم${index}` })))
+    await names.add('Road', 'c1', Array.from({ length: 400 }, (_, index) => ({ name: `Name${index}`, written: `اسم${index}` })))
     const sent = (await names.forPages('Road', [])).map(({ name }) => Number(name.slice(4))).sort((a, b) => a - b)
     expect(sent).toEqual([...Array.from({ length: 50 }, (_, index) => index), ...Array.from({ length: 100 }, (_, index) => 300 + index)])
   })

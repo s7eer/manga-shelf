@@ -13,11 +13,11 @@ import { DEFAULT_TRANSLATE_PREFS } from '../src/shared/translate-prefs'
 const folders: string[] = []
 afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
 
-const KEY = { sourceUrl: 'https://site.com/paper-moon/7/', pageCount: 2 }
+const KEY = { language: 'ar' as const, sourceUrl: 'https://site.com/paper-moon/7/', pageCount: 2 }
 const doc: ChapterTranslation = { version: 1, pageCount: 2, pages: { 1: [{ box: [0.1, 0.1, 0.4, 0.2], text: 'مرحبا يا توكيو' }], 2: [] } }
 const mend = (text: string): Mend => ({ page: 1, over: [[0.1, 0.1, 0.4, 0.2]], lines: [{ box: [0.1, 0.1, 0.4, 0.2], text, by: 'hand', tried: ['مرحبا يا توكيو'] }] })
 const request: MendRequest = {
-  sourceUrl: KEY.sourceUrl, work: 'Paper Moon', title: 'Paper Moon, Chapter 7', piece: { width: 400, height: 200, jpeg: new Uint8Array([1]) },
+  language: 'ar', sourceUrl: KEY.sourceUrl, work: 'Paper Moon', title: 'Paper Moon, Chapter 7', piece: { width: 400, height: 200, jpeg: new Uint8Array([1]) },
   box: [0.25, 0.5, 0.75, 1], lines: ['قبله', 'سيئ', 'بعده'], bad: 1, before: ['الصفحة السابقة'], after: ['الصفحة التالية'], tried: ['محاولة أولى', 'سيئ']
 }
 
@@ -62,7 +62,7 @@ describe('mended lines on the disk', () => {
     expect((await one.mends(KEY)).kept.length).toBeGreaterThan(0)
   })
   it('show a name as it is corrected, and keep what was written', async () => {
-    const { it: one } = translator(async () => ({ ok: true, tiles: [[{ box: [0, 0, 1, 1], text: 'توكيو' }]], names: [{ name: 'Tokio', arabic: 'توكيو' }] }))
+    const { it: one } = translator(async () => ({ ok: true, tiles: [[{ box: [0, 0, 1, 1], text: 'توكيو' }]], names: [{ name: 'Tokio', written: 'توكيو' }] }))
     await one.mend(request)
     await one.saveMends(KEY, [mend('أهلا يا توكيو')])
     // The names book of a translator stands beside its translations.
@@ -76,7 +76,7 @@ describe('mended lines on the disk', () => {
     const first = translator()
     await first.it.save(KEY, doc)
     await first.it.saveMends(KEY, [mend('أهلا')])
-    const there = { sourceUrl: 'https://new-site.com/paper-moon/7/', pageCount: 2 }
+    const there = { language: 'ar' as const, sourceUrl: 'https://new-site.com/paper-moon/7/', pageCount: 2 }
     const text = async (one: Translator, key: TranslationKey): Promise<string | undefined> => (await one.loadMended(key))?.pages[1][0].text
     expect(await text(translator(undefined, { directory: first.directory, earlier: () => [KEY.sourceUrl] }).it, there)).toBe('أهلا')
     await first.it.copy(KEY, { ...KEY, sourceUrl: 'https://third.com/7/' })

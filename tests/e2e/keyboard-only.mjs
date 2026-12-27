@@ -187,7 +187,7 @@ try {
   ok(!afterBack.body, `home: coming back from the reader leaves the focus on the page (${afterBack.desc})`)
 
   /* ---------- A series out of files ---------- */
-  await page.evaluate(() => window.mangaShelf.setWorkName('Copper Gate', 'Silver', 'فضي'))
+  await page.evaluate(() => window.mangaShelf.setWorkName('Copper Gate', 'Silver', 'فضي', 'ar'))
   await clearMarks(page); await focusStart(page)
   await enter(page, '[data-focus-key="series-gate"]')
   await page.waitForSelector('#shelf-title')

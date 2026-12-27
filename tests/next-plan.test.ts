@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { LIMIT_REST_MS, QUIET_MS, REOPENED_MS, nextLine, nextStep, type ChapterFacts, type LineFacts, type NextFacts } from '../src/renderer/src/translate/next-plan'
 
-const chapter = (more: Partial<ChapterFacts> = {}): ChapterFacts => ({ isArabic: false, isWhole: false, isStopped: false, ...more })
+const chapter = (more: Partial<ChapterFacts> = {}): ChapterFacts => ({ already: false, isWhole: false, isStopped: false, ...more })
 const whole = chapter({ isWhole: true })
 /** Somebody reads a translated chapter, and the one after it has nothing yet. */
 const reading: NextFacts = { isOn: true, isShown: true, open: whole, next: chapter(), openMs: QUIET_MS, restMs: Infinity, isBusy: false }
@@ -12,12 +12,12 @@ describe('the next chapter', () => {
   it('begins while a translated one is read', () => expect(nextStep(reading)).toEqual({ begin: 'next' }))
   it.each<[string, Partial<NextFacts>, string]>([
     ['the switch is off', { isOn: false }, 'off'],
-    ['the open chapter is in Arabic as it is', { open: chapter({ isArabic: true }) }, 'arabic'],
+    ['the open chapter is in the language of the reader as it is', { open: chapter({ already: true }) }, 'already'],
     ['the originals are shown', { isShown: false }, 'originals'],
     ['the open chapter is not translated to its end', { open: chapter() }, 'untranslated'],
     ['nobody knows yet which one is next', { next: undefined }, 'unknown'],
     ['there is none, or it is locked', { next: null }, 'last'],
-    ['it is in Arabic as it is', { next: chapter({ isArabic: true }) }, 'arabic'],
+    ['it is in the language of the reader as it is', { next: chapter({ already: true }) }, 'already'],
     ['it has its translation', { next: whole }, 'ready'],
     ['somebody pressed Stop in it', { next: chapter({ isStopped: true }) }, 'stopped'],
     ['it went wrong', { next: chapter({ unfinished: 'failed' }) }, 'failed'],
@@ -57,7 +57,7 @@ describe('a chapter that was begun ahead and is open now', () => {
 })
 
 describe('the line under the switch', () => {
-  const next = { label: 'Chapter 8', isArabic: false, isWhole: false, isWorking: false, donePages: 0, pageCount: 0 }
+  const next = { label: 'Chapter 8', already: false, isWhole: false, isWorking: false, donePages: 0, pageCount: 0 }
   const line = (more: Partial<LineFacts> = {}) => nextLine({ isOn: true, translator: 'claude', limited: null, next, ...more })
   it('says whose plan it uses while it is off', () => {
     expect(line({ isOn: false })).toBe('Uses your Claude plan while you read.')
@@ -71,7 +71,7 @@ describe('the line under the switch', () => {
     expect(line({ next: { ...next, donePages: 12, pageCount: 20 } })).toBe('Chapter 8: 12 of 20 pages are ready.')
     expect(line({ next: { ...next, unfinished: 'partly', donePages: 18, pageCount: 20 } })).toBe('Chapter 8: 18 of 20 pages are ready.')
     expect(line({ next: { ...next, isWhole: true } })).toBe('Chapter 8 is ready.')
-    expect(line({ next: { ...next, isArabic: true } })).toBe('Chapter 8 is ready.')
+    expect(line({ next: { ...next, already: true } })).toBe('Chapter 8 is ready.')
     expect(line({ next: null })).toBe('This is the last chapter.')
   })
   it('says what went wrong', () => {

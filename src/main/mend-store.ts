@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, promises as fsp } from 'node:fs'
 import { join } from 'node:path'
 import { readMends, type Mend } from '../shared/mends'
+import type { LanguageId } from '../shared/languages/index'
 import { copyFlushed, readIfPresent, writeFlushed } from './flushed'
 import { fileOrEarlier } from './earlier-file'
 import { KeptFile } from './kept-file'
@@ -24,8 +25,8 @@ export class MendStore {
     return file
   }
 
-  read(names: readonly string[], pageCount: number): Mend[] {
-    return readMends((this.file(names).read().raw as { mends?: unknown } | undefined)?.mends, pageCount)
+  read(names: readonly string[], pageCount: number, language: LanguageId = 'ar'): Mend[] {
+    return readMends((this.file(names).read().raw as { mends?: unknown } | undefined)?.mends, pageCount, language)
   }
 
   /** Throws when it cannot be written; what was kept stays then. */

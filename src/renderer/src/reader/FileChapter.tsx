@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { turnAt, turnSize } from '../../../shared/turned-pages'
 import type { ImagePage, Series } from '../../../shared/types'
 import type { StripAnime } from '../anime/anime-marks'
@@ -108,7 +108,8 @@ export function FileChapter({ slot, series, variant, reading, enhance, retryToke
   const { id, report, near } = slot
   useLayoutEffect(() => { if (sizes) report(id, sizes) }, [sizes, id, report])
   const reader = useMemo(() => (url ? { sourceUrl: url, pageCount: count } : null), [url, count])
-  useEffect(() => { if (reader) void translationStore.open(reader, series.title) }, [reader, series.title])
+  const language = useSyncExternalStore(translationStore.subscribe, translationStore.language)
+  useEffect(() => { if (reader) void translationStore.open(reader, series.title) }, [reader, series.title, language])
   return (
     <StripChapterFrame slot={slot} label={chapter?.label ?? 'Chapter'} error={error} onRetry={retry} anime={anime} rtl={series.readingDirection === 'rtl'}>
       {(page, box) => pages && reader && (

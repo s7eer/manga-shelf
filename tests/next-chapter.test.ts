@@ -1,6 +1,7 @@
 /** A chapter that is translated ahead: it gives way to whatever a person asks for, is quiet, and remembers what became of it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChapterTranslation, TranslateReply, TranslateRequest, TranslatorId, TranslatorState } from '../src/shared/translate'
+import { DEFAULT_TRANSLATE_PREFS, type TranslatePrefs } from '../src/shared/translate-prefs'
 
 /** Modules of the page: their types belong to the other half of the project. */
 const PAGE = '../src/renderer/src/translate/'
@@ -25,13 +26,15 @@ interface Store {
   again(reader: Reader, title: Title, current: number, translator: TranslatorId): Promise<void>
   first<T>(run: () => Promise<T>): Promise<T>
   chapter(url: string): State
+  chapterIn(language: 'ar' | 'en', url: string): State
+  open(reader: Reader, work: string): Promise<void>
   mustWait(url: string): boolean
   busyElsewhere(url: string | undefined): boolean
   stop(): void
 }
 interface Next {
   begin(chapter: { sourceUrl: string; title: Title; open(): Promise<Reader> }, from: string): Promise<void>
-  facts(url: string, state: State, isArabic: boolean): object
+  facts(url: string, state: State, already: boolean): object
   turn(on: boolean): void
   isOn(): boolean
   opened(url: string, page: number): void
@@ -49,9 +52,15 @@ const title = (number: number): Title => ({ work: 'Paper Moon', chapter: `Chapte
 const reader = (number: number, pageCount = 60, more: Partial<Reader> = {}): Reader => ({ sourceUrl: url(number), pageCount, ...more })
 const rest = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5))
 
+interface Kept { language: string; sourceUrl: string }
+/** Arabic by its address alone. */
+const nameOf = ({ language, sourceUrl }: Kept): string => (language === 'ar' ? sourceUrl : `${language} ${sourceUrl}`)
 interface Asked { request: TranslateRequest; answer(reply?: TranslateReply): void }
 let asked: Asked[], kept: Map<string, ChapterTranslation>, states: Record<TranslatorId, TranslatorState>, stored: Record<string, string>
 let store: Store, next: Next
+/** What the settings say, and who hears of a change. */
+let prefs: TranslatePrefs, tell: (prefs: TranslatePrefs) => void
+const readIn = (language: 'ar' | 'en'): void => { prefs = { ...prefs, language }; tell(prefs) }
 const chapterOf = ({ request }: Asked): string => `${request.sourceUrl.slice(-1)} x${request.tiles.length}`
 const begin = (number: number, from: number, open = async (): Promise<Reader> => reader(number)): Promise<void> => next.begin({ sourceUrl: url(number), title: title(number), open }, url(from))
 const facts = (number: number): object => next.facts(url(number), store.chapter(url(number)), false)
@@ -60,13 +69,15 @@ beforeEach(async () => {
   vi.resetModules()
   book.read.length = book.quiet.length = 0
   book.page = () => {}
+  prefs = { ...DEFAULT_TRANSLATE_PREFS }; tell = () => {}
   asked = []; kept = new Map(); stored = {}; states = { claude: 'ready', chatgpt: 'not-installed' }
   vi.stubGlobal('localStorage', { getItem: (key: string) => stored[key] ?? null, setItem: (key: string, value: string) => { stored[key] = value } })
   vi.stubGlobal('window', { mangaShelf: {
+    getTranslatePrefs: async () => prefs, onTranslatePrefsChanged: (listener: typeof tell) => { tell = listener; return () => {} },
     loadMends: async () => ({ kept: [], shown: [] }), loadTranslationSample: async () => null, onPageArrival: () => () => {},
-    loadTranslation: async ({ sourceUrl }: Reader) => kept.get(sourceUrl) ?? null,
-    saveTranslation: async ({ sourceUrl }: Reader, doc: ChapterTranslation) => { kept.set(sourceUrl, structuredClone(doc)) },
-    forgetTranslation: async ({ sourceUrl }: Reader) => { kept.delete(sourceUrl) },
+    loadTranslation: async (key: Kept) => kept.get(nameOf(key)) ?? null,
+    saveTranslation: async (key: Kept, doc: ChapterTranslation) => { kept.set(nameOf(key), structuredClone(doc)) },
+    forgetTranslation: async (key: Kept) => { kept.delete(nameOf(key)) },
     getTranslatorStatus: async () => ({ chosen: 'claude', states }),
     cancelTranslation: () => { for (const one of asked) one.answer({ ok: false, reason: 'cancelled', message: '' }) },
     translatePages: (request: TranslateRequest) => new Promise<TranslateReply>((resolve) => {
@@ -96,7 +107,7 @@ describe('a chapter that is made ahead', () => {
     expect(asked.map(chapterOf)).toEqual(['8 x24', '8 x24', '8 x12'])
     expect(book.read[0]).toBe('8 1')
     expect(book.quiet.every(Boolean)).toBe(true)
-    expect(facts(8)).toEqual({ isArabic: false, isWhole: true, isStopped: false })
+    expect(facts(8)).toEqual({ already: false, isWhole: true, isStopped: false })
   })
   it('sends only the pages that are missing, and nothing when none is', async () => {
     kept.set(url(8), { version: 1, pageCount: 4, pages: { 1: [], 3: [] } })
@@ -215,7 +226,7 @@ describe('its chapter is opened while it is being made', () => {
     expect(next.isOn()).toBe(true)
     expect(facts(8)).toMatchObject({ isStopped: true })
     next.asked(url(8))
-    expect(facts(8)).toEqual({ isArabic: false, isWhole: false, isStopped: false })
+    expect(facts(8)).toEqual({ already: false, isWhole: false, isStopped: false })
   })
   it('gives way again once it was left', async () => {
     void begin(8, 7)
@@ -285,6 +296,84 @@ describe('what goes wrong', () => {
     await begin(8, 8, async () => reader(8, 3))
     expect([book.read.length, asked.length]).toEqual([6, 1])
     expect(store.chapter(url(8))).toMatchObject({ failure: null, unread: [2] })
+  })
+})
+
+describe('another language', () => {
+  const english = { ok: true as const, names: [] }
+  it('chosen while a chapter is made ahead: what was asked for is kept in the language it was asked in, and no more is asked for', async () => {
+    const made = begin(8, 7)
+    await rest()
+    asked[0].answer()
+    await rest()
+    expect(asked).toHaveLength(2)
+    readIn('en')
+    await rest()
+    expect(store.chapter(url(8)).doc).toBeNull()
+    asked[1].answer()
+    await made
+    expect(asked.map(({ request }) => request.language)).toEqual(['ar', 'ar'])
+    expect([...kept.keys()]).toEqual([url(8)])
+    expect(Object.keys(kept.get(url(8))!.pages)).toHaveLength(48)
+    // Nothing of it shows, and nothing of it holds up what is read now.
+    expect(store.chapter(url(8))).toMatchObject({ doc: null, working: false, failure: null })
+    expect(facts(8)).toEqual({ already: false, isWhole: false, isStopped: false })
+    // Back in Arabic it goes on where it was.
+    readIn('ar')
+    expect(facts(8)).toMatchObject({ unfinished: 'paused' })
+    const again = begin(8, 7)
+    await rest()
+    expect(chapterOf(asked[2])).toBe('8 x12')
+    asked[2].answer()
+    await again
+    expect(facts(8)).toEqual({ already: false, isWhole: true, isStopped: false })
+  })
+  it('has a next chapter of its own, beside the one that is there', async () => {
+    kept.set(url(8), { version: 1, pageCount: 1, pages: { 1: [{ box: [0, 0, 1, 1], text: 'قديم' }] } })
+    await begin(8, 7, async () => reader(8, 1))
+    expect(asked).toHaveLength(0)
+    readIn('en')
+    const made = begin(8, 7, async () => reader(8, 1))
+    await rest()
+    expect(asked[0].request.language).toBe('en')
+    asked[0].answer({ ...english, tiles: [[{ box: [0.1, 0.1, 0.4, 0.2], text: 'Hello' }]] })
+    await made
+    expect(store.chapter(url(8)).doc!.pages[1][0].text).toBe('Hello')
+    expect(kept.get(url(8))!.pages[1][0].text).toBe('قديم')
+    readIn('ar')
+    expect(store.chapter(url(8)).doc!.pages[1][0].text).toBe('قديم')
+  })
+  it('gives way at once to what a person asks for in it, also in the chapter that was opened meanwhile', async () => {
+    const made = begin(8, 7)
+    await rest()
+    next.left(url(7))
+    next.opened(url(8), 1)
+    expect(store.mustWait(url(3))).toBe(true)
+    readIn('en')
+    expect(store.mustWait(url(8))).toBe(false)
+    const own = store.first(() => store.translate(reader(8, 2), title(8), 1, 'claude'))
+    await rest()
+    await made
+    expect(asked.map(({ request }) => request.language)).toEqual(['ar', 'en'])
+    asked[1].answer({ ...english, tiles: [[], []] })
+    await own
+    expect([...kept.keys()]).toEqual([`en ${url(8)}`])
+  })
+  it('chosen while a site is asked for the next chapter: it does not begin', async () => {
+    await begin(8, 7, async () => { readIn('en'); return reader(8) })
+    expect(asked).toHaveLength(0)
+    expect(facts(8)).not.toHaveProperty('unfinished')
+  })
+  it('knows nothing of a Stop or a failure in the other one', async () => {
+    next.stoppedByHand(url(8))
+    const made = begin(9, 7)
+    await rest()
+    asked[0].answer({ ok: false, reason: 'failed', message: 'No answer.' })
+    await made
+    readIn('en')
+    expect([facts(8), facts(9)]).toEqual([{ already: false, isWhole: false, isStopped: false }, { already: false, isWhole: false, isStopped: false }])
+    readIn('ar')
+    expect([facts(8), facts(9)]).toMatchObject([{ isStopped: true }, { unfinished: 'failed' }])
   })
 })
 

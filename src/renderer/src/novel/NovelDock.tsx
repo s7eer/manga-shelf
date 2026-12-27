@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { languageOf } from '../../../shared/languages/index'
 import { Icon } from '../components/icons'
 import { TranslateNote } from '../translate/TranslateNote'
 import type { NovelPanel } from './useBars'
-import type { NovelArabicControls } from './useNovelArabic'
+import type { NovelTranslationControls } from './useNovelTranslation'
 
 interface Props {
   rtl: boolean
@@ -20,7 +21,7 @@ interface Props {
   /** While it is read aloud: the keys of the voice in place of the slider, and what it says in place of the time left. */
   voiceKeys: ReactNode
   voiceNote: ReactNode
-  arabic: NovelArabicControls
+  translation: NovelTranslationControls
   onTranslate(): void
   /** Which panel is open over the bar. */
   panel: NovelPanel | null
@@ -28,9 +29,9 @@ interface Props {
   children: ReactNode
 }
 
-/** The bar at the foot of a novel: chapters, find, the place in the chapter, reading aloud, Arabic, the look of the page. */
+/** The bar at the foot of a novel: chapters, find, the place in the chapter, reading aloud, the translation, the look of the page. */
 export function NovelDock(props: Props) {
-  const { rtl, arabic, panel } = props
+  const { rtl, translation, panel } = props
   const chapter = (step: 1 | -1) => {
     const label = step > 0 ? props.next : props.previous
     const name = step > 0 ? 'Next chapter' : 'Previous chapter'
@@ -41,9 +42,10 @@ export function NovelDock(props: Props) {
       </button>
     )
   }
-  const translate = arabic.already ? 'This chapter is in Arabic already'
-    : arabic.working ? `Translating: ${arabic.progress}` : arabic.visible && arabic.complete ? 'Show original (T)'
-    : arabic.complete ? 'Show translation (T)' : arabic.donePages ? 'Continue translating this chapter (T)' : 'Translate this chapter into Arabic (T)'
+  const target = languageOf(translation.language).name
+  const translate = translation.already ? `This chapter is in ${target} already`
+    : translation.working ? `Translating: ${translation.progress}` : translation.visible && translation.complete ? 'Show original (T)'
+    : translation.complete ? 'Show translation (T)' : translation.donePages ? 'Continue translating this chapter (T)' : `Translate this chapter into ${target} (T)`
   return (
     <div className="reader-bottom novel-dock">
       {chapter(rtl ? 1 : -1)}
@@ -53,13 +55,13 @@ export function NovelDock(props: Props) {
         <p className="reader-counter" id="counter"><b data-testid="novel-percent">{props.percent}%</b> <span data-testid="novel-left">{props.voiceNote ?? props.left}</span></p>
       </div>
       <button type="button" className="dock-button" id="novel-voice" aria-pressed={props.speaking} aria-expanded={panel === 'voice'} title={props.speaking ? 'Speed, voice and timer' : 'Read aloud (R)'} onClick={props.onVoice}><Icon name="voice" /><span className="sr-only">Read aloud</span></button>
-      <button type="button" className={`dock-button translate-button${arabic.working ? ' is-working' : ''}`} id="translate" aria-pressed={arabic.visible} disabled={arabic.already} title={translate} onClick={props.onTranslate}>
+      <button type="button" className={`dock-button translate-button${translation.working ? ' is-working' : ''}`} id="translate" aria-pressed={translation.visible} disabled={translation.already} title={translate} onClick={props.onTranslate}>
         <Icon name="translate" /><span className="sr-only">Translate</span>
       </button>
       <button type="button" className="dock-button" id="reader-view" aria-expanded={panel === 'look'} aria-controls="reader-tools" title="Page view" onClick={props.onLook}><Icon name="settings" /><span className="sr-only">Page view</span></button>
       {chapter(rtl ? -1 : 1)}
       {props.children}
-      {!panel && <TranslateNote translation={arabic} />}
+      {!panel && <TranslateNote translation={translation} />}
     </div>
   )
 }

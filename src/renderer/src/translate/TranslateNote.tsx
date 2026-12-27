@@ -1,3 +1,4 @@
+import { languageOf } from '../../../shared/languages/index'
 import { TRANSLATOR_NAMES } from '../../../shared/translate'
 import { wishFor } from '../translation-files/wishes'
 import { TranslatorPicker } from './TranslatorPicker'
@@ -10,15 +11,16 @@ export function TranslateNote({ translation: t }: { translation: TranslationCont
   const working = t.note === 'working'
   const chosen = t.status?.chosen ?? 'claude'
   const state = t.status?.states[chosen] ?? 'not-installed'
+  const target = languageOf(t.language).name
   return (
     <div className="translate-note" id="translate-note" data-note={t.note} role={t.note === 'failed' ? 'alert' : 'status'}>
       {working && <>
-        <p><strong>Translating into Arabic</strong></p>
+        <p><strong>Translating into {target}</strong></p>
         <p>{t.progress ?? (t.donePages ? `${t.donePages} of ${t.pageCount} pages are ready.` : 'Pages appear as they are ready.')}</p>
         <span className="translate-progress" aria-hidden="true"><span style={{ width: `${t.pageCount ? Math.max(4, (t.donePages / t.pageCount) * 100) : 4}%` }} /></span>
       </>}
       {t.note === 'already' && <>
-        <p><strong>This chapter seems to be in Arabic already</strong></p>
+        <p><strong>This chapter seems to be in {target} already</strong></p>
         <p>It would still count toward your usage.</p>
       </>}
       {t.note === 'busy' && <p>Another chapter is still being translated. This one can start when it is done.</p>}

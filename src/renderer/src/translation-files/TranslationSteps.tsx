@@ -96,7 +96,7 @@ export function Clash({ additions, onChoose }: StepAt<'clash'> & { onChoose(repl
 
 export const Result = ({ file, added, leftAlone, way, onRead, onUndo, onClose }: StepAt<'result'> & { way: Route | null; onRead(way: Route): void; onUndo(): void; onClose(): void }) => (
   <>
-    <p className="translation-says" role="alert" data-testid="translation-result">{added.length ? asStart(chaptersAdded(added)) : 'Nothing was changed.'}</p>
+    <p className="translation-says" role="alert" data-testid="translation-result">{added.length ? asStart(chaptersAdded(added, file.language)) : 'Nothing was changed.'}</p>
     <ul className="translation-misfits" data-testid="translation-misfits">
       {linesOf(leftAlone, file).map(({ chapters, reason }) => <li key={reason}><b>{chapters}</b><span>{reason}</span></li>)}
     </ul>

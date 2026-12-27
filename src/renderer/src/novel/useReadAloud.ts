@@ -28,11 +28,11 @@ interface Options {
   /** Changes when a chapter or a part of a translation came: their paragraphs are drawn anew. */
   version: string
   /** Which language is shown. */
-  arabic: boolean
+  translation: boolean
 }
 
 /** The page and the voice: the sentence being read is lit, and the page goes along with it. */
-export function useReadAloud({ voice, column, viewport, named, version, arabic }: Options): ReadAloud {
+export function useReadAloud({ voice, column, viewport, named, version, translation }: Options): ReadAloud {
   const [away, setAway] = useState(false)
   const { at, on, state } = voice
   const silent = voice.trouble?.reason === 'no-voice'
@@ -76,12 +76,12 @@ export function useReadAloud({ voice, column, viewport, named, version, arabic }
     return () => { reader.removeEventListener('wheel', onWheel); root.removeEventListener('touchmove', leave) }
   }, [viewport, on])
   // The other language: the voice goes on with the same paragraph in it.
-  const shown = useRef(arabic)
+  const shown = useRef(translation)
   useEffect(() => {
-    if (shown.current === arabic) return
-    shown.current = arabic
+    if (shown.current === translation) return
+    shown.current = translation
     if (at && state === 'playing') voice.start(at.key, at.n)
-  }, [arabic]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [translation]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     away: on && away,

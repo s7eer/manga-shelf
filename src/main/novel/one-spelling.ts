@@ -1,3 +1,4 @@
+import type { LanguageId } from '../../shared/languages/index'
 import { shielded, unshielded } from '../../shared/name-places'
 import type { NovelTranslation } from '../../shared/novel'
 import { respelled, says, type Named } from '../../shared/respell'
@@ -17,21 +18,21 @@ export interface TranslatedPart {
  * The part with its names as the names book has them now. A short name can be a word as well ("هو" is Hu, and "he"): the
  * original says where the name is meant (shared/name-places.ts). `names`: how each of them is written in it.
  */
-export function inOneSpelling({ paragraphs, originals, told, said, wrong }: TranslatedPart, book: readonly Named[]): { paragraphs: string[]; names: KnownName[] } {
+export function inOneSpelling({ paragraphs, originals, told, said, wrong }: TranslatedPart, book: readonly Named[], language: LanguageId = 'ar'): { paragraphs: string[]; names: KnownName[] } {
   const text = paragraphs.join('\n')
   const now = new Map(book.map((entry) => [entry.name, entry]))
   /** Told how to write a name, an answer may still write it as it was before the person corrected it. */
   const asWritten = (entry: KnownName): KnownName => {
-    const { arabic, ways } = now.get(entry.name) ?? { ...entry, ways: [] }
-    return { ...entry, arabic: entry.arabic === arabic ? ways.find((way) => says(text, way)) ?? arabic : entry.arabic }
+    const { written, ways } = now.get(entry.name) ?? { ...entry, ways: [] }
+    return { ...entry, written: entry.written === written ? ways.find((way) => says(text, way, language)) ?? written : entry.written }
   }
   /** "قائدة" beside "قائد" in the book is right in its sentence, and nothing to be corrected. */
-  const isForm = ({ name, arabic }: KnownName): boolean => (now.get(name)?.arabic ?? arabic) !== arabic && !wrong.some((entry) => entry.name === name)
-  const written = [...told.map(asWritten), ...said.filter((entry) => !isForm(entry))]
+  const isForm = ({ name, written }: KnownName): boolean => (now.get(name)?.written ?? written) !== written && !wrong.some((entry) => entry.name === name)
+  const chosen = [...told.map(asWritten), ...said.filter((entry) => !isForm(entry))]
   const part: NovelTranslation = {
-    version: 1, count: originals.length, paragraphs: Object.fromEntries(paragraphs.map((line, at) => [at + 1, line])), names: Object.fromEntries(written.map(({ name, arabic }) => [name, arabic]))
+    version: 1, count: originals.length, paragraphs: Object.fromEntries(paragraphs.map((line, at) => [at + 1, line])), names: Object.fromEntries(chosen.map(({ name, written }) => [name, written]))
   }
   const right = [...book, ...wrong]
-  const { paragraphs: lines, names = {} } = unshielded(respelled(shielded(part, right, ['', ...originals]), right))
-  return { paragraphs: paragraphs.map((_line, at) => lines[at + 1]), names: written.map((entry) => ({ ...entry, arabic: names[entry.name] })) }
+  const { paragraphs: lines, names = {} } = unshielded(respelled(shielded(part, right, ['', ...originals], language), right, language))
+  return { paragraphs: paragraphs.map((_line, at) => lines[at + 1]), names: chosen.map((entry) => ({ ...entry, written: names[entry.name] })) }
 }

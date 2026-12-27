@@ -17,7 +17,7 @@ const text = (more: Partial<TextInFile> = {}): TextInFile => ({
   kind: 'text', number: 12, name: 'Chapter 12: Home',
   translation: { version: 1, count: 3, paragraphs: { 0: 'الفصل 12', 1: 'سطر أول\nوسطر تحته', 3: 'النهاية' }, marks: { 0: 'a1', 1: 'b2', 3: 'c3' }, names: { Salem: 'سالم' } }, ...more
 })
-const file = (chapters: TranslationFile['chapters'], more: Partial<TranslationFile> = {}): TranslationFile => ({ title: 'Berserk', also: [], names: [], chapters, ...more })
+const file = (chapters: TranslationFile['chapters'], more: Partial<TranslationFile> = {}): TranslationFile => ({ language: 'ar', title: 'Berserk', also: [], names: [], chapters, ...more })
 const again = (value: TranslationFile): TranslationFile => {
   const read = readTranslationFile(writeTranslationFile(value))
   if (!read.ok) throw new Error(read.problem)
@@ -34,13 +34,28 @@ const first = (read: ReturnType<typeof readTranslationFile>): PagesInFile => (re
 describe('a translation as a file', () => {
   it('comes back as it was, chapters of pages and of text', () => {
     const whole = file([pages(3, { url: 'https://site.com/berserk/307/' }), text({ url: 'https://novels.com/a/12' })], {
-      also: ['Beruseruku'], anilist: 30002, site: { id: 'custom:site.com', url: 'https://site.com/berserk/' }, names: [{ name: 'Guts', arabic: 'غاتس', gender: 'm' }]
+      also: ['Beruseruku'], anilist: 30002, site: { id: 'custom:site.com', url: 'https://site.com/berserk/' }, names: [{ name: 'Guts', written: 'غاتس', gender: 'm' }]
     })
     expect(again(whole)).toEqual(whole)
   })
 
   it('keeps pages without a word: they are finished, too', () => {
     expect(Object.keys((again(file([pages(3)])).chapters[0] as PagesInFile).translation.pages)).toEqual(['1', '2', '3'])
+  })
+
+  it('comes back as it was in English too: header, name key and file name say which language it is', () => {
+    const english: TranslationFile = {
+      language: 'en', title: 'Berserk', also: ['Beruseruku'], names: [{ name: 'Guts', written: 'Guts' }],
+      chapters: [
+        { kind: 'pages', number: 307, name: 'Chapter 307', shapes: [0.7], translation: { version: 1, pageCount: 1, pages: { 1: [line('Hello there')] } } },
+        { kind: 'text', number: 12, name: 'Chapter 12', translation: { version: 1, count: 2, paragraphs: { 0: 'Chapter 12', 1: 'Hello.' }, marks: { 1: 'a1' }, names: { Salem: 'Salem' } } }
+      ]
+    }
+    const text = writeTranslationFile(english)
+    const raw = JSON.parse(text)
+    expect([raw.language, raw.names]).toEqual(['en', [{ name: 'Guts', english: 'Guts' }]])
+    expect(readTranslationFile(text)).toEqual({ ok: true, file: english })
+    expect(translationFileName({ language: 'en', title: 'Berserk', chapters: [pages(3)] })).toBe('Berserk 307 English')
   })
 
   it('has its own ending', () => {
@@ -70,7 +85,7 @@ const FIRST = `{"format":"manga-shelf-translation","version":1,"language":"ar","
 ]}
 `
 const FIRST_READ: TranslationFile = {
-  title: 'Paper Moon', also: ['Kami no Tsuki'], anilist: 42, site: { id: 'inkwell', url: 'https://inkwell.example/title/moon' }, names: [{ name: 'Salem', arabic: 'سالم', gender: 'm' }],
+  language: 'ar', title: 'Paper Moon', also: ['Kami no Tsuki'], anilist: 42, site: { id: 'inkwell', url: 'https://inkwell.example/title/moon' }, names: [{ name: 'Salem', written: 'سالم', gender: 'm' }],
   chapters: [
     { kind: 'pages', number: 4.5, name: 'Chapter 4.5', url: 'https://inkwell.example/chapter/45', shapes: [0.7031, 0, 1.41], translation: { version: 1, pageCount: 3, pages: { 1: [line('مرحبا يا سالم', [0.12346, 0.2, 0.7, 0.3])], 2: [] } } },
     { kind: 'text', number: null, name: 'Extra: Rain', translation: { version: 1, count: 2, paragraphs: { 0: 'مطر', 2: 'كان المطر\nيهطل.' }, marks: { 0: 'a1b2', 2: 'c3d4' }, names: { Salem: 'سالم' } } }
@@ -120,7 +135,7 @@ describe('a file from somebody else', () => {
     expect(problem('null')).toBe('other')
     expect(problem(whole.slice(0, whole.length - 40))).toBe('damaged')
     expect(problem(`\ufeff${whole}`)).toBeNull()
-    for (const change of [{ version: 2 }, { language: 'en' }]) expect(problem(JSON.stringify({ ...JSON.parse(whole), ...change }))).toBe('newer')
+    for (const change of [{ version: 2 }, { language: 'zz' }, { language: undefined }]) expect(problem(JSON.stringify({ ...JSON.parse(whole), ...change }))).toBe('newer')
     for (const version of ['1', 0, 1.5, null]) expect(problem(JSON.stringify({ ...JSON.parse(whole), version }))).toBe('other')
   })
 
@@ -193,6 +208,6 @@ describe('a file from somebody else', () => {
       Object.assign(raw, { names: [{ name: 'Guts', arabic: 'غاتس' }, { name: 5, arabic: 'x' }, 'x'], anilist: '30002', also: ['A', 7, ''], site: { id: 'No Site', url: 'https://site.com/' } })
       raw.chapters[0].url = 'file:///C:/Windows'
     })
-    expect(read.ok && [read.file.names, read.file.anilist, read.file.also, read.file.site, read.file.chapters[0].url]).toEqual([[{ name: 'Guts', arabic: 'غاتس' }], undefined, ['A'], undefined, undefined])
+    expect(read.ok && [read.file.names, read.file.anilist, read.file.also, read.file.site, read.file.chapters[0].url]).toEqual([[{ name: 'Guts', written: 'غاتس' }], undefined, ['A'], undefined, undefined])
   })
 })

@@ -1,6 +1,8 @@
+import type { LanguageId } from './languages/index'
+import { languageOf } from './languages/index'
 import type { NovelTranslation } from './novel'
 import { isInLetters } from './name-spelling'
-import { THE, bareWord, isAlsoWord, isMeant } from './ordinary-words'
+import { THE, bareWord } from './ordinary-words'
 import { textHash } from './text-hash'
 import type { KnownName } from './translate'
 
@@ -48,8 +50,9 @@ function nearest(said: Places, found: Places): Set<number> {
 }
 
 /** The kept translation, ready to have these names corrected (respell.ts): words that only look like one of them are shielded. `texts` = the chapter as the book writes it. */
-export function shielded(kept: NovelTranslation, book: readonly KnownName[], texts: readonly string[]): NovelTranslation {
-  const corrected = book.filter(({ name, arabic }) => kept.names?.[name] && kept.names[name] !== arabic)
+export function shielded(kept: NovelTranslation, book: readonly KnownName[], texts: readonly string[], language: LanguageId = 'ar'): NovelTranslation {
+  const { isAlsoWord, isMeant } = languageOf(language).ordinary
+  const corrected = book.filter(({ name, written }) => kept.names?.[name] && kept.names[name] !== written)
   if (!corrected.length) return kept
   const byMark = new Map(texts.map((text) => [textHash(text), text]))
   /** What the book says in this paragraph; undefined when it says something else by now. */
@@ -59,7 +62,7 @@ export function shielded(kept: NovelTranslation, book: readonly KnownName[], tex
     return kept.count === texts.length - 1 ? texts[Number(n)] : undefined
   }
   const paragraphs = { ...kept.paragraphs }
-  for (const { name, arabic, gender } of corrected) {
+  for (const { name, written, gender } of corrected) {
     const was = kept.names![name]
     const [says, writes] = [inBook(name), inArabic(was)]
     const lines = Object.entries(paragraphs).flatMap(([n, line]) => {
@@ -72,7 +75,7 @@ export function shielded(kept: NovelTranslation, book: readonly KnownName[], tex
     const isWord = isAlsoWord(was) || (bareWord(was).length <= SHORT && without > times && !isInLetters(name, was)) || (!gender && THE.test(was) && /^the\s/i.test(name))
     if (!isWord) continue
     // A name already written right can stand beside the ordinary word in the same sentence.
-    const right = isMeant(was) ? inArabic(arabic) : null
+    const right = isMeant(was) ? inArabic(written) : null
     for (const { n, line, found, said } of lines) {
       const choices = right && said.length ? [...found, ...placesOf(line, right)] : found
       if (said.length >= choices.length) continue

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import type { SourceId } from '../../../shared/sources'
 import { turnAt, turnSize } from '../../../shared/turned-pages'
 import type { StripAnime } from '../anime/anime-marks'
@@ -53,7 +53,8 @@ export function SiteChapter({ slot, sourceId, work, label, elsewhere, anime, rtl
     onSizes(sure)
   }, [sizes, sure, chapterUrl, report, onSizes])
   const reader = useMemo(() => images && { sourceUrl: chapterUrl, pageCount: images.length, webImages: images }, [images, chapterUrl])
-  useEffect(() => { if (reader) void translationStore.open(reader, work) }, [reader, work])
+  const language = useSyncExternalStore(translationStore.subscribe, translationStore.language)
+  useEffect(() => { if (reader) void translationStore.open(reader, work) }, [reader, work, language])
 
   // The pages in the window first (their number goes along), then the ones below them, then the one before.
   const reaches = ({ top, bottom }: typeof near): [first: number, last: number] => [

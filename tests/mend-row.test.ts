@@ -23,20 +23,22 @@ interface Store {
   chapter(sourceUrl: string): { doc: ChapterTranslation | null }
 }
 let store: Store, mending: Row
+let savedIn: string[], tell: (prefs: object) => void
 let kept: Mend[], doc: ChapterTranslation | null, asked: MendRequest[]
 let give: (reply: TranslateReply) => void, save: () => Promise<void>, load: () => Promise<void>
-const bubble = (one: TranslatedLine): object => ({ reader, page: 1, line: one, title })
+const bubble = (one: TranslatedLine): object => ({ reader, page: 1, line: one, title, language: 'ar' })
 const shown = (): string[] => store.chapter(reader.sourceUrl).doc!.pages[1].map(({ text }) => text)
 const words = (): string[] => kept.flatMap(({ lines }) => lines.map(({ text }) => text)).sort()
 
 beforeEach(async () => {
   vi.resetModules()
-  notices.length = 0; kept = []; asked = []; save = load = async () => {}
+  notices.length = 0; kept = []; savedIn = []; asked = []; save = load = async () => {}
   doc = { version: 1, pageCount: 2, pages: { 1: [ONE, TWO] } }
   vi.stubGlobal('window', { setTimeout, clearTimeout, mangaShelf: {
-    loadTranslation: async () => doc, loadTranslationSample: async () => ({}), getTranslatePrefs: async () => ({}),
+    loadTranslation: async () => doc, loadTranslationSample: async () => ({}), getTranslatePrefs: async () => ({ language: 'ar', font: 'baloo', size: 'medium' }),
     loadMends: async (): Promise<MendsOfChapter> => { const read = kept; await load(); return { kept: read, shown: read } },
-    saveMends: async (_key: unknown, mends: Mend[]): Promise<MendsOfChapter> => { await save(); kept = structuredClone(mends); return { kept, shown: kept } },
+    saveMends: async ({ language }: { language: string }, mends: Mend[]): Promise<MendsOfChapter> => { await save(); savedIn.push(language); kept = structuredClone(mends); return { kept, shown: kept } },
+    onTranslatePrefsChanged: (listener: typeof tell) => { tell = listener; return () => {} },
     mendBubble: (request: MendRequest) => { asked.push(request); return new Promise<TranslateReply>((done) => { give = done }) }
   } })
   const at = '../src/renderer/src/translate/'
@@ -66,6 +68,23 @@ it('keeps words that are written while the chapter is read again', async () => {
   expect(shown()).toEqual(['بيدي', 'الثاني'])
   await mending.write(bubble(TWO), 'وهذه')
   expect(words()).toEqual(['بيدي', 'وهذه'])
+})
+
+it('keeps an answer in the language it was asked in, also when another one was chosen meanwhile', async () => {
+  mending.fix(bubble(ONE), bubble(TWO))
+  await nap()
+  tell({ language: 'en', font: 'playpen', size: 'medium' })
+  expect(mending.marks(reader.sourceUrl, 1)).toEqual([])
+  give(answer({ ...ONE, text: 'جديد' }))
+  await nap(60)
+  // The one that waited is asked for with the lines of its own language.
+  expect(asked.map(({ language, lines, bad }) => [language, lines[bad]])).toEqual([['ar', 'الأول'], ['ar', 'الثاني']])
+  give(answer({ ...TWO, text: 'وهذا' }))
+  await nap(60)
+  expect(savedIn).toEqual(['ar', 'ar'])
+  expect(words()).toEqual(['جديد', 'وهذا'])
+  tell({ language: 'ar', font: 'baloo', size: 'medium' })
+  expect(shown()).toEqual(['جديد', 'وهذا'])
 })
 
 it('saves an answer that could not be written, without asking for it again', async () => {

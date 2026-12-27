@@ -39,7 +39,7 @@ describe('reading the answer', () => {
   it('says why there is no translation', () => {
     const request = { tiles: [tile] }
     expect(readClaudeRun(run([{ type: 'result', is_error: false, structured_output: { ...answer, names: [{ name: 'Tokio', arabic: 'توكيو' }] } }]), request))
-      .toEqual({ ok: true, tiles: [[{ box: [0.1, 0.1, 0.3, 0.2], text: 'مرحبا' }]], names: [{ name: 'Tokio', arabic: 'توكيو' }] })
+      .toEqual({ ok: true, tiles: [[{ box: [0.1, 0.1, 0.3, 0.2], text: 'مرحبا' }]], names: [{ name: 'Tokio', written: 'توكيو' }] })
     expect(readClaudeRun(run([{ type: 'result', is_error: false, result: JSON.stringify(answer) }]), request).ok).toBe(true)
     expect(readClaudeRun(run([{ type: 'result', is_error: true, result: 'Not logged in · Please run /login' }]), request)).toMatchObject({ reason: 'signed-out' })
     expect(readClaudeRun(run([{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }, { type: 'result', is_error: true, result: 'no' }]), request)).toMatchObject({ reason: 'limit' })
@@ -63,7 +63,7 @@ describe('Claude Code', () => {
     expect(args[args.indexOf('--tools') + 1]).toBe('')
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
     expect(args).toEqual(expect.arrayContaining(['--no-session-persistence', '--strict-mcp-config']))
-    const message = JSON.parse(claudeMessage({ title: 'A', tiles: [tile], context: ['سطر'], names: [{ name: 'Azuma', arabic: 'أزوما' }], ...wording }))
+    const message = JSON.parse(claudeMessage({ title: 'A', tiles: [tile], context: ['سطر'], names: [{ name: 'Azuma', written: 'أزوما' }], ...wording }))
     expect(message.message.content).toHaveLength(3)
     expect(message.message.content[0].text).toBe('Page 1 (1000 x 1600 pixels):')
     expect(message.message.content[2].text).toContain('سطر')
@@ -71,13 +71,13 @@ describe('Claude Code', () => {
   })
   it('is told who is a woman and who is a man, and asked for it', () => {
     const last = (names: Question['names']): string => JSON.parse(claudeMessage({ title: 'A', tiles: [tile], context: [], names, ...wording })).message.content[2].text
-    const names: Question['names'] = [{ name: 'Mira', arabic: 'ميرا', gender: 'f' }, { name: 'Tokio', arabic: 'توكيو', gender: 'm' }, { name: 'Karrowgate', arabic: 'كاروغيت' }]
+    const names: Question['names'] = [{ name: 'Mira', written: 'ميرا', gender: 'f' }, { name: 'Tokio', written: 'توكيو', gender: 'm' }, { name: 'Karrowgate', written: 'كاروغيت' }]
     expect(last(names)).toContain('{"Mira":"ميرا","Tokio":"توكيو","Karrowgate":"كاروغيت"}')
     expect(last(names)).toContain('{"women":["Mira"],"men":["Tokio"]}')
     expect(last(names.slice(2))).not.toContain('a woman')
     expect(ANSWER_SCHEMA.properties.names.items.required).toContain('gender')
     expect(replyFrom({ pages: [], names: [{ name: 'Mira', arabic: 'ميرا', gender: 'f' }, { name: 'Karrowgate', arabic: 'كاروغيت', gender: '-' }, { name: 'Iskel', arabic: 'إيسكل', gender: '?' }] }, [tile]))
-      .toEqual({ ok: true, tiles: [[]], names: [{ name: 'Mira', arabic: 'ميرا', gender: 'f' }, { name: 'Karrowgate', arabic: 'كاروغيت' }, { name: 'Iskel', arabic: 'إيسكل' }] })
+      .toEqual({ ok: true, tiles: [[]], names: [{ name: 'Mira', written: 'ميرا', gender: 'f' }, { name: 'Karrowgate', written: 'كاروغيت' }, { name: 'Iskel', written: 'إيسكل' }] })
   })
 })
 
@@ -154,10 +154,10 @@ describe('names of a work', () => {
     const directory = mkdtempSync(join(tmpdir(), 'manga-names-'))
     folders.push(directory)
     const names = new WorkNames(directory)
-    const [tokio, palma, azuma] = [{ name: 'Tokio', arabic: 'توكيو' }, { name: 'Palma', arabic: 'بالما' }, { name: 'Azuma', arabic: 'أزوما' }]
+    const [tokio, palma, azuma] = [{ name: 'Tokio', written: 'توكيو' }, { name: 'Palma', written: 'بالما' }, { name: 'Azuma', written: 'أزوما' }]
     await Promise.all([
       names.add('Choujin X', 'a', [tokio, palma], { text: '' }),
-      names.add('Choujin X', 'b', [{ name: 'TOKIO', arabic: 'طوكيو' }, azuma], { text: '' })
+      names.add('Choujin X', 'b', [{ name: 'TOKIO', written: 'طوكيو' }, azuma], { text: '' })
     ])
     expect(await names.of('choujin-x')).toEqual([tokio, palma, azuma])
     expect(await names.of('Another')).toEqual([])
@@ -173,14 +173,14 @@ describe('names of a work', () => {
     await names.add('Choujin X', 'b', [azuma])
     await names.drop('Choujin X', 'a')
     expect(await names.of('Choujin X')).toEqual([tokio, azuma])
-    await names.add('', 'a', [{ name: 'x', arabic: 'س' }])
+    await names.add('', 'a', [{ name: 'x', written: 'س' }])
     expect(readdirSync(directory).filter((name) => name.endsWith('.json'))).toHaveLength(1)
   })
   it('keeps a name that a third chapter still has when two are made again', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'manga-names-'))
     folders.push(directory)
     const names = new WorkNames(directory)
-    const tokio = { name: 'Tokio', arabic: 'توكيو' }
+    const tokio = { name: 'Tokio', written: 'توكيو' }
     for (const chapter of ['a', 'b', 'c']) await names.add('Choujin X', chapter, [tokio], { text: '' })
     await names.drop('Choujin X', 'a')
     await names.drop('Choujin X', 'c')
@@ -190,8 +190,8 @@ describe('names of a work', () => {
     const directory = mkdtempSync(join(tmpdir(), 'manga-names-'))
     folders.push(directory)
     const names = new WorkNames(directory)
-    const tokio = { name: 'Tokio', arabic: 'توكيو' }
-    await names.bringIn({ work: 'Road', names: [{ ...tokio, from: 'a', more: 'b', times: 2 }] })
+    const tokio = { name: 'Tokio', written: 'توكيو' }
+    await names.bringIn({ work: 'Road', names: [{ name: 'Tokio', arabic: 'توكيو', from: 'a', more: 'b', times: 2 }] })
     for (const chapter of ['c', 'd', 'd']) await names.add('Road', chapter, [tokio], { text: '' })
     for (const chapter of ['c', 'a', 'd']) await names.drop('Road', chapter)
     expect(await names.of('Road')).toEqual([tokio])
@@ -199,7 +199,7 @@ describe('names of a work', () => {
     expect(await names.of('Road')).toEqual([])
   })
   it('drops what is not a name', () => {
-    expect(readNames([{ name: 'A', arabic: 'أ' }, { name: '', arabic: 'ب' }, 'x', { name: 'y'.repeat(61), arabic: 'ج' }])).toEqual([{ name: 'A', arabic: 'أ' }])
+    expect(readNames([{ name: 'A', arabic: 'أ' }, { name: '', arabic: 'ب' }, 'x', { name: 'y'.repeat(61), arabic: 'ج' }])).toEqual([{ name: 'A', written: 'أ' }])
     expect(readNames(undefined)).toEqual([])
   })
 })
@@ -216,8 +216,8 @@ describe('Translator', () => {
     const translator = new Translator({ directory, engines: { claude: engine(engines.claude), chatgpt: engine(engines.chatgpt) }, choice, prefs: { get: () => prefs, set: (next) => { prefs = next } }, fileStamp: async () => 'a', rules })
     return { directory, translator, choice }
   }
-  const request = { translator: 'chatgpt' as const, sourceUrl: 'manga://zip/x', work: 'Work', title: 'Work, 1', tiles: [tile], context: [] }
-  const key = { sourceUrl: 'manga://zip/x', pageCount: 2 }
+  const request = { translator: 'chatgpt' as const, language: 'ar' as const, sourceUrl: 'manga://zip/x', work: 'Work', title: 'Work, 1', tiles: [tile], context: [] }
+  const key = { language: 'ar' as const, sourceUrl: 'manga://zip/x', pageCount: 2 }
   const doc = { version: 1 as const, pageCount: 2, pages: { 1: [{ box: [0.1, 0.1, 0.3, 0.2] as [number, number, number, number], text: 'مرحبا' }], 2: [] } }
 
   it('saves, reads back and forgets a chapter', async () => {
@@ -228,7 +228,7 @@ describe('Translator', () => {
     expect(await translator.load({ ...key, pageCount: 3 })).toBeNull()
     await translator.forget(key)
     expect(readdirSync(directory)).toEqual([])
-    await expect(translator.save({ sourceUrl: 'C:\\x', pageCount: 2 }, doc)).rejects.toThrow()
+    await expect(translator.save({ language: 'ar', sourceUrl: 'C:\\x', pageCount: 2 }, doc)).rejects.toThrow()
   })
   it('keeps only sound saved lines', () => {
     expect(readTranslation({ ...doc, pages: { 1: [{ box: [0, 0, 2, 1], text: 'x' }, doc.pages[1][0]], 9: [] } }, 2)?.pages).toEqual({ 1: [doc.pages[1][0]] })
@@ -267,12 +267,12 @@ describe('Translator', () => {
   })
   it('sends the names of earlier chapters along, and drops those that only a chapter made again had', async () => {
     const asked: Question[] = []
-    const [tokio, palma] = [{ name: 'Tokio', arabic: 'توكيو' }, { name: 'Palma', arabic: 'بالما' }]
+    const [tokio, palma] = [{ name: 'Tokio', written: 'توكيو' }, { name: 'Palma', written: 'بالما' }]
     const { translator } = make({ chatgpt: { ask: async (question) => { asked.push(question); return { ok: true, tiles: [[]], names: asked.length === 1 ? [tokio, palma] : [tokio] } } } })
     await translator.translate(request)
     await translator.translate({ ...request, sourceUrl: 'https://site/2' })
     expect(asked.map((question) => question.names)).toEqual([[], [tokio, palma]])
-    await translator.forget({ sourceUrl: request.sourceUrl, pageCount: 2 }, 'Work')
+    await translator.forget({ language: 'ar', sourceUrl: request.sourceUrl, pageCount: 2 }, 'Work')
     await translator.translate(request)
     // The second chapter has it as well, and would keep the old spelling.
     expect(asked[2].names).toEqual([tokio])

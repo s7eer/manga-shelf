@@ -53,7 +53,7 @@ it('a backup of the first kind comes back as it was made', async () => {
   expect(settings.get()).toMatchObject({ gpuAcceleration: true, autoLookupOnline: false, lightMode: 'on', translator: 'claude', anilistClientId: '77', downloadFolders: [{ path: 'F:\\Manga', layout: 'series' }], downloadMappings: { harbouroffog: 'harbour-1a2b3c' } })
   expect(sites.get()).toMatchObject({ sites: [{ name: 'موقع', recipe: { render: ['work'], search: 'https://one.com/?s={q}' } }] })
   expect(reminders.list()).toMatchObject([{ id: 5, title: 'Five', told: ['2026-12-20'] }])
-  expect(await names.of('ميناء الضباب')).toEqual([{ name: 'Ana', arabic: 'آنا' }])
+  expect(await names.of('ميناء الضباب')).toEqual([{ name: 'Ana', written: 'آنا' }])
   expect(saved.get('https://hazelwood.example/manga/silver-road/1/')?.folder).toBe('F:\\Manga\\Silver Road\\Chapter 1')
   expect(choices).toEqual({ 'manga-shelf.novel': '{"paper":"sepia","size":24}', 'manga-shelf.web-work.https://hazelwood.example/manga/silver-road/': '{"direction":"ltr"}' })
   expect([readdirSync(join(userData, 'covers')), readdirSync(join(userData, 'translations')).sort(), readdirSync(join(userData, 'translations', 'novels'))]).toEqual([

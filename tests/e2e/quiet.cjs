@@ -144,6 +144,8 @@ app.on('quit', () => {
   const link = join(app.getPath('appData'), 'Microsoft/Windows/Start Menu/Programs', `${basename(process.execPath, '.exe')}.lnk`)
   try { if (shell.readShortcutLink(link).target.toLowerCase() === process.execPath.toLowerCase()) unlinkSync(link) } catch { /* There is none. */ }
 })
+// A new app translates into a language the person reads. Here it is always the same one, whatever computer the tests run on.
+app.getPreferredSystemLanguages = () => (process.env.MANGA_SHELF_TEST_LANGUAGES ?? 'ar-SA').split(',')
 // A page in the browser, a folder in Explorer or a menu of Windows would stand in front of that person just the same.
 const outside = (name, answer) => { shell[name] = async (target) => { console.error(`[outside] ${name} | ${target}`); return answer } }
 outside('openExternal')

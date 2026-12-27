@@ -64,10 +64,10 @@ const lettering = async () => {
 }
 const names = () => page.evaluate(() => [...document.querySelectorAll('[data-testid=names-book] .novel-name:not(.is-new)')].map((row) => [row.querySelector('bdi').textContent, row.querySelector('input').value].join(' ')))
 /** Written, and saved: the list of the main process says it too. */
-const correct = async (name, arabic, work) => {
-  await page.fill(`[data-testid=names-book] input[aria-label="${name} in Arabic"]`, arabic)
+const correct = async (name, written, work, language = 'ar') => {
+  await page.fill(`[data-testid=names-book] input[aria-label="${name} in ${language === 'en' ? 'English' : 'Arabic'}"]`, written)
   await page.keyboard.press('Enter')
-  for (let tries = 0; tries < 100 && !(await page.evaluate((title) => window.mangaShelf.getWorkNames(title), work)).some((entry) => entry.name === name && entry.arabic === arabic); tries++) await page.waitForTimeout(100)
+  for (let tries = 0; tries < 100 && !(await page.evaluate(([title, lang]) => window.mangaShelf.getWorkNames(title, lang), [work, language])).some((entry) => entry.name === name && entry.written === written); tries++) await page.waitForTimeout(100)
   await page.waitForTimeout(200)
 }
 /** The lines of a chapter as the window had them when it was done: what somebody saw. */
@@ -80,7 +80,7 @@ const translateNext = async (chapter) => {
   await page.click('#translate')
   await page.waitForFunction(() => document.querySelector('#translate')?.getAttribute('aria-pressed') === 'true' && !document.querySelector('#translate-note'), null, { timeout: 60_000 })
 }
-const saidOn = (chapter, work) => page.evaluate(async ([sourceUrl, title]) => (await window.mangaShelf.loadTranslation({ sourceUrl, pageCount: 8 }, title))?.pages[1]?.[0]?.text ?? null, [road.urlOf(chapter), work])
+const saidOn = (chapter, work, language = 'ar') => page.evaluate(async ([language, sourceUrl, title]) => (await window.mangaShelf.loadTranslation({ language, sourceUrl, pageCount: 8 }, title))?.pages[1]?.[0]?.text ?? null, [language, road.urlOf(chapter), work])
 
 await open()
 try {
@@ -111,7 +111,7 @@ try {
 
   // One bubble of a page of the site is mended, with the name as it is written now.
   writeFileSync(MEND, JSON.stringify({ ms: 300, items: [{ box: [0, 0, 1, 1], arabic: 'وصل توكيو' }] }))
-  const layer = await page.locator('.page-translate[data-page="1"]').boundingBox(), mends = () => page.evaluate((sourceUrl) => window.mangaShelf.loadMends({ sourceUrl, pageCount: 8 }, 'My Road').then(({ shown }) => shown.flatMap(({ lines }) => lines.map(({ text }) => text)).join()), road.urlOf(3))
+  const layer = await page.locator('.page-translate[data-page="1"]').boundingBox(), mends = () => page.evaluate((sourceUrl) => window.mangaShelf.loadMends({ language: 'ar', sourceUrl, pageCount: 8 }, 'My Road').then(({ shown }) => shown.flatMap(({ lines }) => lines.map(({ text }) => text)).join()), road.urlOf(3))
   await page.mouse.click(layer.x + layer.width / 2, layer.y + layer.height * 0.4, { button: 'right' })
   await page.click('[data-testid=bubble-fix]')
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=notice]')].some((one) => one.textContent.includes('Fixed.')))
@@ -130,7 +130,7 @@ try {
   writeFileSync(STORY, JSON.stringify({ line: 'أين طوقيو مع كورا؟', names: [{ name: 'TOKIO', arabic: 'طوقيو', gender: 'm' }, { name: 'Cora', arabic: 'كورا', gender: 'f' }] }))
   await translateNext(5)
   ok(keptOf('أين طوكيو مع كورا؟') === 1 && keptOf('طوقيو') === 0, 'an answer that has a spelling of its own for a known name is corrected before it is shown')
-  await page.evaluate(() => window.mangaShelf.setWorkName('My Road', 'Cora', null))
+  await page.evaluate(() => window.mangaShelf.setWorkName('My Road', 'Cora', null, 'ar'))
   rmSync(STORY)
 
   // Its novel has another title.
@@ -162,7 +162,7 @@ try {
   ok((await names()).join() === 'Azuma أزوما', 'a name that is forgotten is forgotten in both')
 
   // A work that is only read on its site has no other page than the one there.
-  await page.evaluate(() => window.mangaShelf.setWorkName('البوابة النحاسية', 'Hatem', 'حاتم'))
+  await page.evaluate(() => window.mangaShelf.setWorkName('البوابة النحاسية', 'Hatem', 'حاتم', 'ar'))
   await goHome(page)
   await page.click('[data-testid=topbar-browse]')
   await chooseSite(page, 'Hazelwood')
@@ -172,6 +172,56 @@ try {
   await page.locator('[data-testid=names-book]').scrollIntoViewIfNeeded()
   await page.waitForTimeout(300)
   await shot(page, 'names-site')
+
+  /* ---------- English ---------- */
+  const translationFiles = () => readdirSync(join(USER_DATA, 'translations')).filter((name) => /^[a-f0-9]{40}\.json$/.test(name)).map((name) => [name, readFileSync(join(USER_DATA, 'translations', name), 'utf8')])
+  const arabicFiles = translationFiles()
+  const arabicNames = await page.evaluate(() => window.mangaShelf.getWorkNames('My Road', 'ar'))
+  const arabicWord = await saidOn(3, 'My Road')
+  const beforeEnglish = asked()
+  await page.evaluate(() => window.mangaShelf.setTranslatePrefs({ language: 'en' }))
+  writeFileSync(STORY, JSON.stringify({ line: 'Where is Tokio? Tell Tokio', names: [{ name: 'Tokio', english: 'Tokio', gender: 'm' }] }))
+  await read('My Road', 3)
+  await page.evaluate(() => {
+    window.__drawn = []
+    const fill = CanvasRenderingContext2D.prototype.fillText
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) { window.__drawn.push({ text: String(text), direction: this.direction }); return fill.call(this, text, x, y, ...rest) }
+  })
+  await page.click('#translate')
+  await page.waitForFunction(() => document.querySelector('#translate')?.getAttribute('aria-pressed') === 'true' && !document.querySelector('#translate-note'), null, { timeout: 60_000 })
+  await page.waitForTimeout(300)
+  const enDrawn = await page.evaluate(() => window.__drawn)
+  ok(enDrawn.some((entry) => entry.direction === 'ltr' && /TOKIO/.test(entry.text) && entry.text === entry.text.toUpperCase()) && enDrawn.filter((entry) => /[A-Za-z]/.test(entry.text)).every((entry) => entry.direction === 'ltr'), `an English chapter is lettered left to right, and drawn in capitals (${enDrawn.map((entry) => entry.text).join('|')})`)
+  ok(await saidOn(3, 'My Road', 'en') === 'Where is Tokio? Tell Tokio' && asked() === beforeEnglish + 1, `chapter 3 is translated into English from its site: ${await saidOn(3, 'My Road', 'en')}`)
+
+  await workPage('My Road')
+  await page.waitForSelector('[data-testid=names-book] .novel-name')
+  ok((await names()).join() === 'Tokio Tokio', `the English names book shows the English spelling: ${(await names()).join(', ')}`)
+  ok((await page.textContent('#names-title')) === 'Names in English' && await page.locator('[data-testid=names-why]').count() === 1, 'under its heading in English, with the line that explains the book')
+  await correct('Tokio', 'Tokyo', 'My Road', 'en')
+  ok((await names()).join() === 'Tokio Tokyo', 'and an English name is corrected there')
+  const arabicNamesAfter = await page.evaluate(() => window.mangaShelf.getWorkNames('My Road', 'ar'))
+  ok(JSON.stringify(arabicNamesAfter) === JSON.stringify(arabicNames), `the names of the Arabic book are left alone (${JSON.stringify(arabicNamesAfter)})`)
+  await read('My Road', 3)
+  await lettering()
+  ok(await saidOn(3, 'My Road', 'en') === 'Where is Tokyo? Tell Tokyo' && asked() === beforeEnglish + 1, 'the English chapter that was translated before has it corrected, without asking again')
+  await translateNext(4)
+  const { last: englishAsked } = JSON.parse(readFileSync(LOG, 'utf8').trim().split('\n').at(-1))
+  ok(asked() === beforeEnglish + 2 && /"Tokio":"Tokyo"/.test(englishAsked), 'the next English chapter is asked for with the corrected name')
+  ok(await saidOn(4, 'My Road', 'en') === 'Where is Tokyo? Tell Tokyo' && keptOf('Where is Tokyo? Tell Tokyo') === 1, 'and the answer, which writes it the old way, is corrected before it is shown')
+
+  await page.evaluate(() => window.mangaShelf.setTranslatePrefs({ language: 'ar' }))
+  await workPage('My Road')
+  await page.waitForFunction(() => document.querySelector('#names-title')?.textContent === 'Names in Arabic')
+  await page.waitForSelector('[data-testid=names-book] .novel-name')
+  ok((await names()).join() === 'Azuma أزوما', 'back in Arabic the book of names is the Arabic one again')
+  await read('My Road', 3)
+  await lettering()
+  ok(await saidOn(3, 'My Road') === arabicWord, `in Arabic the chapter's Arabic translation is there untouched: ${await saidOn(3, 'My Road')}`)
+  ok(asked() === beforeEnglish + 2, 'and nothing was asked for')
+  ok(arabicFiles.every(([name, text]) => existsSync(join(USER_DATA, 'translations', name)) && readFileSync(join(USER_DATA, 'translations', name), 'utf8') === text), 'every Arabic translation on disk is as it was')
+  ok(await saidOn(4, 'My Road', 'en') === 'Where is Tokyo? Tell Tokyo', 'while the English translation is still there too')
+  rmSync(STORY)
 } catch (error) {
   ok(false, error.message.split('\n')[0])
   await shot(page, 'names-failed').catch(() => {})

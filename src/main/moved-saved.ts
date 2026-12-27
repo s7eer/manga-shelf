@@ -1,9 +1,10 @@
 /**
  * A work goes to another site (shared/move-work.ts): what this computer has of its chapters goes along. Saved chapters
- * are found under their new address, with their translation, and a novel's saved text and its Arabic as well. No file in
+ * are found under their new address, with their translation, and a novel's saved text and its translation as well. No file in
  * a download folder is touched, and what is copied stays where it was: an older library may still name it.
  */
 import type { IpcMain } from 'electron'
+import { LANGUAGE_IDS } from '../shared/languages/index'
 import { novelRefKey } from '../shared/novel'
 import { isSourceId, type SavedMove } from '../shared/sources'
 import type { NovelTranslator } from './novel/translate'
@@ -52,7 +53,7 @@ export async function moveSaved({ from, to, novel, chapters }: SavedMove, { save
   // The same files, so the same pages: what was translated of them is still right.
   if (!novel) for (const [there, here] of back) {
     const count = there === here ? undefined : (await saved.pages(there))?.length
-    if (count) await pages.copy({ sourceUrl: here, pageCount: count }, { sourceUrl: there, pageCount: count })
+    if (count) for (const language of LANGUAGE_IDS) await pages.copy({ language, sourceUrl: here, pageCount: count }, { language, sourceUrl: there, pageCount: count })
   }
   return back
 }

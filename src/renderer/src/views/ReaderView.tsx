@@ -66,7 +66,7 @@ import { EndCard, endCardWords } from '../reader/EndCard'
 import { TranslatedLayer } from '../translate/TranslatedLayer'
 import { translationStore } from '../translate/store'
 import { useAwayDrive } from '../library/away'
-import { isArabicFile } from '../translate/already-arabic'
+import { isFileAlready } from '../translate/already-there'
 import { NextChapterSwitch } from '../translate/NextChapterSwitch'
 import { nextFile } from '../translate/next-of'
 import { asksSomething, useTranslation } from '../translate/useTranslation'
@@ -313,7 +313,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
   const enhance = useEnhance({ info, active: !error, view, steps, stepIndex, pos, layoutFor, available, sizeTick })
   const pageReader = useMemo(() => (info ? { sourceUrl: info.url, pageCount: info.pageCount } : null), [info?.url, info?.pageCount]) // eslint-disable-line react-hooks/exhaustive-deps
   const readingPage = !downwards && step?.pages.length ? Math.min(...step.pages) : Math.max(1, pos)
-  const translation = useTranslation(error ? null : pageReader, series?.title ?? '', chapter?.label ?? '', readingPage, !!series && !!chapter && isArabicFile(series, chapter, variant))
+  const translation = useTranslation(error ? null : pageReader, series?.title ?? '', chapter?.label ?? '', readingPage, (language) => !!series && !!chapter && isFileAlready(series, chapter, variant, language))
   useTranslationAhead(error || downwards ? null : pageReader, [steps[stepIndex + 1], steps[stepIndex + 2], steps[stepIndex - 1]].flatMap((s) => s?.pages ?? []))
   const translatedFor = useCallback((url: string) => (page: number) => (translationStore.showing() ? translationStore.overlay(url, page) : undefined), [])
   /** What a page shows right now: its enhanced copy when one is on screen. */
@@ -853,7 +853,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           </>}
         >
           <NextChapterSwitch isOpen={chrome.panel === 'view'} reader={error ? null : pageReader} title={{ work: series.title, chapter: shownChapter.label }} page={readingPage} translation={translation}
-            next={nextChapter && nextChapter.kind !== 'text' ? nextFile(series, nextChapter, editionOf(nextChapter.key)) : null} />
+            next={nextChapter && nextChapter.kind !== 'text' ? nextFile(series, nextChapter, editionOf(nextChapter.key), translation.language) : null} />
         </ReaderTools>
       </ReaderDock>
 

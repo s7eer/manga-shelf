@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { languageOf, type LanguageId } from '../../../shared/languages/index'
 import { DEFAULT_TRANSLATE_PREFS, type Lettering } from '../../../shared/translate-prefs'
 import { cleanLine, LINE_MAX } from '../../../shared/translate'
 import { showNotice } from '../components/Notices'
 import { friendlyMessage } from '../pdf/sources'
-import { FACES, fontOf } from './fit'
+import { faceOf, fontFamilyOf, fontOf } from './fit'
 import { mending, type Bubble } from './mending'
 import { openBubble, type OpenBubble } from './open-bubble'
 import { translationStore } from './store'
@@ -67,15 +68,17 @@ export function WriteBubble({ bubble, frame, draft, onClose, onAgain }: Props) {
   useEffect(() => {
     let gone = false
     void (async () => {
-      const lettering = await window.mangaShelf.getTranslatePrefs().catch(() => DEFAULT_TRANSLATE_PREFS)
-      const lines = translationStore.chapter(reader.sourceUrl).doc?.pages[page] ?? [line]
-      const it = await openBubble(reader, page, lines.find((one) => isLineAt(one, line.box)) ?? line, lines, lettering)
+      const lettering = await window.mangaShelf.getTranslatePrefs(bubble.language).catch(() => DEFAULT_TRANSLATE_PREFS)
+      const names = await translationStore.namesOf(bubble.title.work, bubble.language)
+      const lines = translationStore.chapterIn(bubble.language, reader.sourceUrl).doc?.pages[page] ?? [line]
+      const it = await openBubble(reader, page, lines.find((one) => isLineAt(one, line.box)) ?? line, lines, lettering, names)
       if (!gone) setOpened({ it, lettering })
     })().catch((error) => { if (!gone) { showNotice(friendlyMessage(error)); onClose() } })
     return () => { gone = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = opened && opened.it.set(flat(typed) || 'ا')
+  const placeholder = languageOf(opened?.lettering.language).capitals ? 'A' : 'ا'
+  const set = opened && opened.it.set(flat(typed) || placeholder)
   const value = set ? brokenLike(typed, set.rows.map(({ text }) => text)) : typed
   useLayoutEffect(() => {
     if (caret.current !== null) field.current?.setSelectionRange(caret.current, caret.current)
@@ -118,19 +121,22 @@ export function WriteBubble({ bubble, frame, draft, onClose, onAgain }: Props) {
   }
 
   const shown = opened && set && rect && (() => {
-    const { it: { page: whole, piece: [l, t, r, b], light, small }, lettering: { font } } = opened, scale = rect.width / whole.width
+    const { it: { page: whole, piece: [l, t, r, b], light, small }, lettering } = opened
+    const font = lettering.font, language = lettering.language ?? 'ar', row = languageOf(language), face = faceOf(font, language)
+    const scale = rect.width / whole.width
     const { times, own, original } = placesFor({ left: rect.left + l * scale, top: rect.top + t * scale, width: (r - l) * scale, height: (b - t) * scale }, small * scale, window.innerWidth, window.innerHeight)
-    const large = scale * times, size = set.size * large, step = size * FACES[font].line, [first] = set.rows
+    const large = scale * times, size = set.size * large, step = size * face.line, [first] = set.rows
     const ink = document.createElement('canvas').getContext('2d')!
-    ink.font = fontOf(font, size)
+    ink.direction = row.direction
+    ink.font = fontOf(font, size, language)
     ink.textBaseline = 'middle'
     // The page is lettered from the middle of the letters, a text field from the middle of the row.
-    const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = ink.measureText('ا')
+    const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = ink.measureText(row.capitals ? 'H' : 'ا')
     const width = own.width * 2, style: CSSProperties = {
       left: first.x * large - width / 2, top: first.y * large + (down - up) / 2 - step / 2, width, height: step * (set.rows.length + 1),
-      fontFamily: `"${FACES[font].family}", "Readex Pro", "Segoe UI", sans-serif`, fontWeight: FACES[font].weight, fontSize: size, lineHeight: `${step}px`, ...(set.rim ? { WebkitTextStrokeWidth: set.rim * 2 * large } : {})
+      fontFamily: fontFamilyOf(font, language), fontWeight: face.weight, fontSize: size, lineHeight: `${step}px`, ...(set.rim ? { WebkitTextStrokeWidth: set.rim * 2 * large } : {})
     }
-    return { own, original, style, tone: light ? 'light' : 'dark' }
+    return { own, original, style, tone: light ? 'light' : 'dark', row }
   })()
 
   return (
@@ -142,7 +148,7 @@ export function WriteBubble({ bubble, frame, draft, onClose, onAgain }: Props) {
         <Piece canvas={opened.it.original} place={shown.original} name="original" />
         <Piece canvas={opened.it.empty} place={shown.own} name="own" />
         <div className="write-words" style={asStyle(shown.own)} data-tone={shown.tone} data-rim={!!set?.rim}>
-          <textarea ref={field} value={value} style={shown.style} dir="rtl" lang="ar" spellCheck={false} maxLength={LINE_MAX} aria-label="The words of this bubble" data-testid="write-field"
+          <textarea ref={field} value={value} style={shown.style} dir={shown.row.direction} lang={shown.row.id as LanguageId} spellCheck={false} maxLength={LINE_MAX} aria-label="The words of this bubble" data-testid="write-field"
             onChange={(event) => { undone.current.push(typed); change(event.target.value, event.target.selectionStart) }} onKeyDown={onKeyDown} />
         </div>
       </>}

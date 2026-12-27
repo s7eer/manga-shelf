@@ -7,6 +7,7 @@
 import { promises as fsp } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { BackupPlaces, BackupProgress, BackupSummary, WindowChoices } from '../../shared/backup'
+import { LANGUAGE_IDS, type LanguageId } from '../../shared/languages/index'
 import { isLoose } from '../../shared/loose-files'
 import type { AppSettings, Library } from '../../shared/types'
 import { workKey } from '../../shared/download-folders'
@@ -262,7 +263,8 @@ export class BringBack {
 
   private async bringNames({ library, ids }: JoinedLibrary, taken: (path: string) => void): Promise<void> {
     const { names } = this.stores
-    await this.texts(TEXT_FOLDERS[0], (raw) => names.bringIn(raw), taken)
+    const folderOf = (language: LanguageId): string => (language === 'ar' ? TEXT_FOLDERS[0] : `${TEXT_FOLDERS[0]}/${language}`)
+    for (const language of LANGUAGE_IDS) await this.texts(folderOf(language), (raw) => names.bringIn(raw, language), taken)
     // The names of a work stand under its title: one that is called differently here gets them too.
     const works = new Map(library.series.map((series) => [series.id, series]))
     for (const theirs of this.backup.library.stored.library.series) {
@@ -273,7 +275,8 @@ export class BringBack {
 
   private async bringTranslations(taken: (path: string) => void): Promise<void> {
     const { userData, translated } = this.stores
-    for (const folder of TEXT_FOLDERS.slice(1)) await this.texts(folder, (raw, name) => keepText(join(userData, folder), name, raw), taken)
+    const folders = TEXT_FOLDERS.filter((folder) => folder !== TEXT_FOLDERS[0] && !folder.startsWith(`${TEXT_FOLDERS[0]}/`))
+    for (const folder of folders) await this.texts(folder, (raw, name) => keepText(join(userData, folder), name, raw), taken)
     await translated.bringIn(await this.json(TRANSLATED))
   }
 

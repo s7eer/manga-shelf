@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { languageOf, type LanguageId } from '../../../shared/languages/index'
 import { Option } from '../reader/ReaderTools'
 import { COLUMNS, LINES, PAPERS, SIZES, type NovelPrefs, type Paper } from './prefs'
 
@@ -7,24 +8,26 @@ const PAPER_NAMES: Record<Paper, string> = { black: 'Black', dark: 'Dark', sepia
 interface Props {
   open: boolean
   prefs: NovelPrefs
+  /** The language the translation is in. */
+  language: LanguageId
   onChange(change: Partial<NovelPrefs>): void
   onSize(step: 1 | -1 | 0): void
   /** The chapter has a translation: which of the two is shown. */
-  arabic: boolean | null
-  onArabic(on: boolean): void
+  translation: boolean | null
+  onTranslation(on: boolean): void
   /** Rarer actions, at the foot. */
   more?: ReactNode
 }
 
 /** How the page looks: paper, letters, lines and column. Everything changes at once and is kept for every novel. */
-export function NovelLook({ open, prefs, onChange, onSize, arabic, onArabic, more }: Props) {
+export function NovelLook({ open, prefs, language, onChange, onSize, translation, onTranslation, more }: Props) {
   const { paper, size, line, column } = prefs
   return (
     <div className="reader-tools" id="reader-tools" role="group" aria-label="Page view" hidden={!open}>
-      {arabic !== null && (
+      {translation !== null && (
         <Option label="Language">
-          <button type="button" aria-pressed={arabic} onClick={() => onArabic(true)}>Arabic</button>
-          <button type="button" aria-pressed={!arabic} onClick={() => onArabic(false)}>Original</button>
+          <button type="button" aria-pressed={translation} onClick={() => onTranslation(true)}>{languageOf(language).name}</button>
+          <button type="button" aria-pressed={!translation} onClick={() => onTranslation(false)}>Original</button>
         </Option>
       )}
       <Option label="Paper">
