@@ -86,7 +86,7 @@ export function useNovelKeys(actions: NovelKeyActions): void {
       const a = latest.current
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return
       const target = event.target instanceof Element ? event.target : null
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && event.key !== 'Escape') return
       if (event.altKey || event.metaKey) return
       const act = (run: () => void): void => { event.preventDefault(); run() }
       /** However long the key is held. (Its repeats are not left to the browser, which would scroll with some of them.) */

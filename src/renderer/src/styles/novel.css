@@ -114,6 +114,7 @@
 .novel-drawer .chapter-row.is-read .chapter-label { color: var(--muted); }
 .novel-drawer .chapter-row.is-active { background: var(--text); }
 .novel-drawer .chapter-row.is-active :is(.chapter-button, .chapter-label) { color: var(--on-light); }
+.novel-drawer .chapter-row.is-active .chapter-button:focus-visible { outline-color: var(--on-light); }
 .novel-drawer .chapter-row.is-active .chapter-pages { color: var(--on-light); }
 .novel-sections .chapter-label { min-width: 0; overflow-wrap: anywhere; }
 .novel-section > summary { display: flex; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s2) var(--s2); border-radius: var(--r-press); color: var(--text); font: 600 var(--t-name)/1.35 var(--font); cursor: pointer; }

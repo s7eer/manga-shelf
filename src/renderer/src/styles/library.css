@@ -96,7 +96,7 @@
 .pop-menu { inset: auto; margin: 0; min-width: 190px; max-width: 300px; max-height: calc(100dvh - 16px); padding: var(--s1); background: var(--surface); border: 1px solid var(--edge); border-radius: var(--r-hold); box-shadow: 0 10px 30px var(--shadow); color: var(--text); }
 .pop-menu button { display: flex; align-items: center; gap: var(--s2); width: 100%; min-height: 38px; padding: var(--s2) var(--s3); background: none; border: 0; border-radius: var(--r-press); color: var(--soft); font: 600 var(--t-plate)/1.2 var(--font); text-align: start; }
 .pop-menu button:hover, .pop-menu button:focus-visible { background: var(--raised); color: var(--text); }
-.pop-menu button:focus-visible { outline: 0; }
+.pop-menu button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .pop-menu button:disabled { background: none; color: var(--dim); }
 .pop-menu .is-apart { position: relative; margin-block-start: calc(var(--s2) + 1px); }
 .pop-menu .is-apart::after { content: ''; position: absolute; inset: calc(var(--s1) * -1 - 1px) var(--s3) auto; border-block-start: 1px solid var(--edge); }

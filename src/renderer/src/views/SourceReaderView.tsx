@@ -33,6 +33,7 @@ import { WebPageImage } from '../reader/WebPageImage'
 import { enhanceStore } from '../reader/enhance'
 import { useSwipe } from '../reader/useSwipe'
 import { useWheelTurn } from '../reader/useWheelTurn'
+import { usePageFocus } from '../reader/usePageFocus'
 import { usePageMenu } from '../reader/usePageMenu'
 import { usePairs } from '../reader/usePairs'
 import { useSpreadWindow } from '../reader/useSpreadWindow'
@@ -401,7 +402,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
   const chrome = useReaderChrome(!!error || asksSomething(translation))
   const { hide: hideChrome, stay: keepChrome, setPanel } = chrome
   const spreadWindow = useSpreadWindow({ viewport: viewportRef, layout: downwards ? null : layout, available, rtl, spread: `${chapterUrl}|${step?.pages.join()}|${mode}` })
+  const leavePage = usePageFocus(pos, chapterUrl)
   const turn = useCallback(async (delta: 1 | -1, keepControls = false, atEnd = false) => {
+    leavePage()
     if (busy()) { keep((now) => void now.turn(delta, keepControls, atEnd)); return }
     if (!keepControls) hideChrome()
     // A chapter that could not be opened still lets the reader move to a good one, or back to where they came from.
@@ -442,7 +445,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
     } finally {
       wait.end(made)
     }
-  }, [busy, keep, startWaiting, error, images, downwards, begin, spreadWindow, stepIndex, steps, goBy, pageCount, goOn, openChapter, previous, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome, mark, flag, note])
+  }, [busy, keep, startWaiting, leavePage, error, images, downwards, begin, spreadWindow, stepIndex, steps, goBy, pageCount, goOn, openChapter, previous, sizes, layout, layoutFor, rtl, enhancedFor, translatedFor, imageFor, pageReader, hideChrome, keepChrome, mark, flag, note])
   /** Space and the wheel: the rest of a spread larger than the window first, then the next one. */
   const advance = useCallback((delta: 1 | -1) => {
     if (busy()) { keep((now) => now.advance(delta)); return }
@@ -688,7 +691,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
                   <button key={box.page} type="button" data-page={box.page} className={`page-button source-reader-page${solo}${edge}`}
                     style={boxStyle(box)}
                     aria-label={`${label}, ${action}`}
-                    onClick={(event) => onPageClick(event, count > 1 && index > 0 ? 'right' : 'left')}>
+                    onClick={(event) => onPageClick(event, (count > 1 ? index === 0 : rtl) ? 'left' : 'right')}>
                     {pageImage(box.page!)}
                     <span className="folio" aria-hidden="true">{label}</span>
                   </button>

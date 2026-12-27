@@ -13,6 +13,7 @@ import { SitesLeft } from './sites/SitesLeft'
 import { OpenedReader } from './opened/OpenedReader'
 import { clearMotion, DOOR, play, prefersReducedMotion, scrollBehavior } from './state/motion'
 import { goBackTo, isInView } from './state/whole-page'
+import { watchTab } from './state/tab-focus'
 import { LibraryView } from './views/LibraryView'
 import { CalendarView, fetchViews, NovelView, ReaderView, SeriesView, SettingsView, SourceMangaView, SourceReaderView, SourcesView } from './views/later'
 import { AddDialog, OnlineReviewDialog, AniListPickerDialog } from './components/Dialogs'
@@ -122,6 +123,8 @@ export function App() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [entry.route.name, stack.length, back])
+
+  useEffect(watchTab, [])
 
   // So does the back button of the mouse, on every page and in the reader.
   useEffect(() => {

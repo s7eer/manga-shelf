@@ -60,7 +60,7 @@ export function useReaderKeys(actions: ReaderKeyActions): void {
       const a = latest.current
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return
       const target = event.target as HTMLElement | null
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && event.key !== 'Escape') return
       if (event.altKey || event.metaKey) return
       if (event.ctrlKey) {
         if (event.key === '=' || event.key === '+') { event.preventDefault(); a.zoomBy(1.1) }
