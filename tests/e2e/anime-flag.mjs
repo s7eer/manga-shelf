@@ -73,13 +73,15 @@ async function part(name, steps, prefs = {}, kept = null) {
   const { app, page } = await launchApp({ userData, env: { MANGA_SHELF_FAKE_SITE: world.address, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_CALENDAR_OFF: '1', MANGA_SHELF_SOURCES_MIN_INTERVAL_MS: '0', MANGA_SHELF_SOURCES_BACKOFF_MS: '0', MANGA_SHELF_WATCH: 'off' } })
   page.setDefaultTimeout(15_000)
   page.on('pageerror', (error) => errors.push(error.message))
-  /** Who answers the window where an anime stopped, and after how long. `second`: only the question that follows once a site has answered takes so long. */
+  /** Who answers the window where an anime stopped, and after how long; null: not before `now()`. `second`: only the question that follows once a site has answered takes so long. */
   const tell = (after = 0, second = false) => app.evaluate(({ ipcMain }, [stops, wait, second]) => {
     ipcMain.removeHandler('anime:stop')
-    ipcMain.handle('anime:stop', async (_event, { title, names, kind }) => { if (wait && (!second || kind === null)) await new Promise((done) => setTimeout(done, wait)); return [title, ...names].map((one) => stops[one]).find(Boolean) ?? null })
+    const said = new Promise((done) => { globalThis.sayNow = done })
+    ipcMain.handle('anime:stop', async (_event, { title, names, kind }) => { if (wait === null) await said; else if (wait && (!second || kind === null)) await new Promise((done) => setTimeout(done, wait)); return [title, ...names].map((one) => stops[one]).find(Boolean) ?? null })
   }, [STOPS, after, second])
   const run = {
     app, page, tell,
+    now: () => app.evaluate(() => globalThis.sayNow()),
     size: async (wide, high) => { await app.evaluate(({ BrowserWindow }, [w, h]) => { const window = BrowserWindow.getAllWindows()[0]; window.unmaximize(); window.setMinimumSize(300, 300); window.setContentSize(w, h) }, [wide, high]); await page.waitForFunction((w) => Math.abs(innerWidth - w) < 20, wide); await nap(300) },
     /** The page of a work in the library, at one of its volumes. */
     open: async (id, volume) => {
@@ -312,7 +314,7 @@ await part('strip', async ({ page, open, text }) => {
 
 /* ---------- a work on a site ---------- */
 await part('site', async (run) => {
-  const { page, app, size, open, openOnSite, text, texts, boxes, tell, still, away } = run
+  const { page, app, size, open, openOnSite, text, texts, boxes, tell, now, still, away } = run
   await openOnSite('site')
   const rows = () => page.evaluate(() => [...document.querySelectorAll('.source-chapter-lists li')].map((row) => (row.matches('.red-across') ? '|' : row.matches('.flag-line') ? `<${row.textContent}>` : row.querySelector('b[aria-hidden]')?.textContent ?? `(${row.querySelector('b').textContent})`)))
   same(await rows(), ['74', '75', '76', '|', '77', '78', '79', '80', '<The anime stops hereSeason 2>', '81', '82', '83'], 'the list has a line behind the last chapter of the anime')
@@ -347,10 +349,11 @@ await part('site', async (run) => {
   ok((await rows()).join().includes('1150,<The anime has come this farEpisode 1180>,1151'), 'and a press on it finds that chapter among them')
 
   // What is known a moment later moves nothing.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload()); await page.waitForSelector('#collection .series-card'); await tell(2500); await size(1600, 1000)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload()); await page.waitForSelector('#collection .series-card'); await tell(null); await size(1600, 1000)
   await openOnSite('site'); await page.waitForFunction(() => /^(?:Also on|None)/.test(document.querySelector('.site-work-places [role=status]')?.textContent ?? ''), null, { timeout: 30_000 })
   const places = () => page.evaluate(() => [...document.querySelectorAll('.site-work-does > *, .site-work-ruler, .source-chapter, .red-across')].map((one) => { const { left, top } = one.getBoundingClientRect(); return [Math.round(left), Math.round(top + scrollY)] }))
   const early = await page.locator('.flag').count() ? null : await places()
+  await now()
   await page.waitForSelector('.site-work-ruler .ruler-flag'); await nap(400)
   same(await places(), early, 'when it is known late the flag comes, and nothing moves for it')
   same([await page.locator('.source-chapter-lists .flag-line').count(), await page.locator('[data-testid=after-anime]').count()], [0, 0], 'the line and the plate would push others aside, and wait')
