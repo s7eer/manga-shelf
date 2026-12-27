@@ -1,4 +1,6 @@
 import type { Pixels } from './cutout'
+import { drawLines } from './fill-lines'
+import { goOnInRaster } from './fill-raster'
 
 /**
  * Fills a hole in a drawing from what lies around it: hatching goes on as hatching, bricks as bricks. Every small square over the hole looks for the
@@ -11,10 +13,10 @@ const REACH = 3
 const SQUARE = (2 * REACH + 1) ** 2
 /** How much the restlessness of the drawing counts beside its pixels: otherwise smooth grey would win everywhere. */
 const TEXTURE = 6 * SQUARE
-/** How much the smooth guess counts beside the pixels of a square. */
-const GUIDED = 0.4 * SQUARE
+/** How much the edge of the hole counts beside the pixels of a square. */
+const GUIDED = 0.25 * SQUARE
 /** The first guess compares each pixel with no more places than this. */
-const GUESSES = 300
+const GUESSES = 200
 
 interface Level {
   width: number
@@ -30,7 +32,7 @@ interface Level {
 /** The same numbers every time, so a page looks the same whenever it is made. */
 function chance(): () => number {
   let seed = 20_011
-  return () => { seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296; return seed / 4_294_967_296 }
+  return () => { seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) | 0; return (seed >>> 0) / 4_294_967_296 }
 }
 
 /** Half as large in both directions. A pixel is unknown only when all that it is made of is: so the hole gets no larger. */
@@ -132,13 +134,53 @@ export function smooth(layer: Float32Array, hole: Uint8Array, width: number, hei
   return out
 }
 
+/** What is seen from a place in the hole when one looks for its edge that way. */
+const WAYS = [[1, 0], [2, 1], [1, 1], [1, 2], [0, 1], [-1, 2], [-1, 1], [-2, 1], [-1, 0], [-2, -1], [-1, -1], [-1, -2], [0, -1], [1, -2], [1, -1], [2, -1]]
+/** A part of the edge that is twice as far as the nearest one counts as so much less alike. */
+const FARTHER = 1500
+/** What is taken from as far away as the picture is large costs so much: beside the drawing there can be another one, with another tone. */
+const AWAY = 4000
+
+/** For each place in the hole the drawing at its edge, in sixteen directions: its place, and what it costs because it is farther away than another. */
+function edgesAround({ width, height, hole, banned }: Level): (number[] | undefined)[] {
+  const out: (number[] | undefined)[] = []
+  for (let at = 0; at < hole.length; at++) {
+    if (!hole[at]) continue
+    const y = (at / width) | 0, x = at - y * width, found: number[] = []
+    let nearest = Infinity
+    for (const [dx, dy] of WAYS) for (let px = x + dx, py = y + dy, far = Math.hypot(dx, dy); px >= 0 && py >= 0 && px < width && py < height; px += dx, py += dy, far += Math.hypot(dx, dy)) {
+      const there = py * width + px
+      if (hole[there] || banned[there]) continue
+      found.push(there, far)
+      nearest = Math.min(nearest, far)
+      break
+    }
+    for (let one = 1; one < found.length; one += 2) found[one] = FARTHER * (found[one] / nearest - 1)
+    // The nearest ones first: beyond the best so far no other has to be looked at.
+    out[at] = found.flatMap((_, one) => (one % 2 ? [] : [one])).sort((a, b) => found[a + 1] - found[b + 1]).flatMap((one) => [found[one], found[one + 1]])
+  }
+  return out
+}
+
+/** How unlike a place of the drawing is to what is most like it at the edge of the hole: there is black hair or a white wall, and no grey between them. */
+function unlikeEdges({ layers }: Level, place: number, edges: number[] = []): number {
+  let least = edges.length ? Infinity : 0
+  for (let one = 0; one < edges.length; one += 2) {
+    let sum = edges[one + 1]
+    if (sum >= least) break
+    for (let part = 0; part < layers.length && sum < least; part++) sum += (layers[part][place] - layers[part][edges[one]]) ** 2 * (part === 1 || part === 2 ? 4 : 1)
+    if (sum < least) least = sum
+  }
+  return least
+}
+
 /**
  * The first guess, in the smallest copy: the hole is closed from its edge inwards, each pixel by the square that fits what is known around it. It
- * may not be far from what a smooth run from edge to edge gives there: otherwise one colour could run through the whole hole.
+ * has to be like something at the edge of the hole as well: otherwise one colour could run through the whole hole.
  */
 function closeUp(level: Level, places: Int32Array, best: Int32Array): void {
   const { width, height, layers } = level, left = new Uint8Array(level.hole), step = Math.max(1, places.length / GUESSES)
-  const seen = layers.filter((_, part) => part !== 1 && part !== 2), guides = seen.map((layer) => smooth(layer, level.hole, width, height))
+  const edges = edgesAround(level), size = width * width + height * height
   let open: number[] = []
   for (let at = 0; at < left.length; at++) if (left[at]) open.push(at)
   while (open.length) {
@@ -151,8 +193,9 @@ function closeUp(level: Level, places: Int32Array, best: Int32Array): void {
       let least = Infinity, found = places[0]
       for (let i = 0; i < places.length; i += step) {
         const place = places[i | 0]
-        let cost = 0
-        for (let part = 0; part < seen.length; part++) cost += (seen[part][place] - guides[part][at]) ** 2 * GUIDED
+        const py = (place / width) | 0, px = place - py * width, y = (at / width) | 0, x = at - y * width
+        let cost = (AWAY * ((px - x) ** 2 + (py - y) ** 2) / size) * GUIDED
+        if (cost < least) cost += unlikeEdges(level, place, edges[at]) * GUIDED
         if (cost < least) cost += unlikeKnown(level, at, place, least - cost, left)
         if (cost < least) { least = cost; found = place }
       }
@@ -230,17 +273,19 @@ function targetsOf({ width, height, hole }: Level, grid: number): Int32Array {
 }
 
 /**
- * `hole` is 1 on every pixel to fill, `banned` on those that are no part of the drawing, like other lettering. False when there is too little
+ * `whole` is 1 on every pixel to fill, `banned` on those that are no part of the drawing, like other lettering. False when there is too little
  * drawing around to take from: then the picture is as it was.
  */
-export function fillLike(picture: Pixels, hole: Uint8Array, banned: Uint8Array): boolean {
-  const { data, width, height } = picture, size = width * height, next = chance(), grey = new Float32Array(size), red = new Float32Array(size), blue = new Float32Array(size)
+export function fillLike(picture: Pixels, whole: Uint8Array, banned: Uint8Array): boolean {
+  const { data, width, height } = picture, size = width * height, hole = Uint8Array.from(whole), next = chance(), grey = new Float32Array(size), red = new Float32Array(size), blue = new Float32Array(size)
   let tint = 0
   for (let at = 0, from = 0; at < size; at++, from += 4) {
     const light = data[from] * 0.3 + data[from + 1] * 0.59 + data[from + 2] * 0.11
     grey[at] = light; red[at] = data[from] - light; blue[at] = data[from + 2] - light
     tint += Math.abs(red[at]) + Math.abs(blue[at])
   }
+  if (goOnInRaster(picture, grey, hole, banned)) return true
+  if (drawLines(picture, grey, hole, banned) && !hole.includes(1)) return true
   let steps = 0
   while (steps < 4 && Math.min(width, height) >> (steps + 1) >= 32) steps++
   const around = Math.max(1, 1 << steps >> 1), layers = [grey, texture(grey, hole, width, height, 1, around), texture(grey, hole, width, height, width, around)]
@@ -261,7 +306,13 @@ export function fillLike(picture: Pixels, hole: Uint8Array, banned: Uint8Array):
       }
       best[at] = from >= 0 && from < ok.length && ok[from] ? from : places[(next() * places.length) | 0]
     }
-    if (above) vote(level, targets, best, null)
+    if (above && grid > 1) {
+      // Here a first look is enough: each pixel from where the copy before found its square.
+      for (let y = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++, at++) if (level.hole[at]) {
+        const there = above.best[Math.min(above.height - 1, y >> 1) * above.width + Math.min(above.width - 1, x >> 1)], from = there < 0 ? -1 : (((there / above.width) | 0) * 2 + (y & 1)) * width + (there % above.width) * 2 + (x & 1)
+        if (from >= 0 && from < size && !level.hole[from]) for (const layer of level.layers) layer[at] = layer[from]
+      }
+    } else if (above) vote(level, targets, best, null)
     for (let pass = above ? number ? 2 : 1 : 3; pass > 0; pass--) {
       const cost = search(level, ok, targets, grid, best, 2, above ? 16 : Math.max(level.width, level.height), next)
       if (number || pass > 1) vote(level, targets, best, cost)

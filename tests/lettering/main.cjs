@@ -25,7 +25,7 @@ app.whenReady().then(async () => {
   const pages = []
   for (const [index, { chapter, page, lines, madeUp }] of wanted.entries()) {
     try {
-      const { look, ...facts } = await ask(`measure(${JSON.stringify({ picture: `/${index}`, lines, madeUp, lettering })})`)
+      const { look, ...facts } = await ask(`measure(${JSON.stringify({ picture: `/${index}`, page, lines, madeUp, lettering })})`)
       if (look) writeFileSync(join(OUT, `${chapter}-${String(page).padStart(3, '0')}-look.png`), Buffer.from(look.split(',')[1], 'base64'))
       pages.push({ chapter, page, ...facts })
     } catch (error) {

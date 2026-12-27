@@ -40,6 +40,14 @@ describe('the old lettering of a bubble', () => {
     preparePage(drawn, [drawn.line('أنا', box)], UNIT)
     expect(drawn.at(x | 0, y | 0)).toEqual(WHITE)
   })
+  it('is not the thin line of a drawing that a corner of the box reaches over', () => {
+    // As tall as a letter, below the first word of the second row and left of the third.
+    const drawn = page(WHITE, BLACK), box = drawn.copy().words(['HELLO', 'THE FOOL', 'ID'], 300, 290, { dot: 3 }), [l, , , b] = box
+    drawn.paint([l, b - 6, l + 20, b + 10], (x, y) => (Math.abs(y - b - 8 + (x - l) * 0.45) < 1 ? BLACK : null))
+    const empty = drawn.copy(), [place] = (drawn.words(['HELLO', 'THE FOOL', 'ID'], 300, 290, { dot: 3 }), preparePage(drawn, [drawn.line('مرحبا بكم هنا', [box[0], box[1], box[2], b + 11])], UNIT))
+    expect(drawn.unlike(empty)).toBe(0)
+    expect(place.rim).toBe(false)
+  })
   it('leaves the outline alone when the box reaches over it', () => {
     const { page: cleaned, empty } = takenOff(page(WHITE, BLACK), ['HELLO', 'IT DID'], 300, 290, {}, [-120, -70, 110, 60])
     expect(cleaned.unlike(empty)).toBe(0)

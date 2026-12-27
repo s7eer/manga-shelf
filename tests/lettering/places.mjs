@@ -34,6 +34,26 @@ const halves = (ctx, x, y, w, h, next) => {
   for (let at = 0; at <= h; at += 14) ctx.lineTo(x + w * 0.5 + next() * 34 + Math.sin(at / 40) * 22, y + at)
   ctx.lineTo(x + w, y + h); ctx.fill()
 }
+const speed = (ctx, x, y, w, h, next) => {
+  ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h)
+  ctx.fillStyle = '#111'
+  for (let at = 0; at < h; at += 3 + next() * 9) ctx.fillRect(x, Math.round(y + at), w, 1 + Math.round(next() * 1.6))
+}
+const hair = (ctx, x, y, w, h, next) => {
+  ctx.fillStyle = '#101010'; ctx.fillRect(x, y, w, h)
+  for (let at = -40; at < w + 40; at += 9) { ctx.strokeStyle = `rgba(255,255,255,${0.25 + next() * 0.6})`; ctx.lineWidth = 0.8 + next() * 1.6; ctx.beginPath(); ctx.moveTo(x + at, y - 4); ctx.bezierCurveTo(x + at + 40, y + h * 0.3, x + at - 34, y + h * 0.65, x + at + 26 + next() * 10, y + h + 4); ctx.stroke() }
+}
+const leaves = (ctx, x, y, w, h, next) => {
+  ctx.fillStyle = '#2c5b33'; ctx.fillRect(x, y, w, h)
+  for (let one = 0; one < w * h / 90; one++) { ctx.fillStyle = `hsl(${95 + next() * 45} ${35 + next() * 25}% ${22 + next() * 32}%)`; ctx.beginPath(); ctx.ellipse(x + next() * w, y + next() * h, 5 + next() * 8, 2.5 + next() * 3, next() * 3.1, 0, 7); ctx.fill() }
+}
+const face = (ctx, x, y, w, h) => {
+  ctx.fillStyle = '#9cc4e8'; ctx.fillRect(x, y, w, h)
+  ctx.fillStyle = '#f7d9c4'; ctx.strokeStyle = '#2a1a18'; ctx.lineWidth = 3
+  ctx.beginPath(); ctx.moveTo(x + w * 0.16, y); ctx.bezierCurveTo(x + w * 0.14, y + h * 0.7, x + w * 0.38, y + h * 0.95, x + w * 0.5, y + h * 0.97); ctx.bezierCurveTo(x + w * 0.62, y + h * 0.95, x + w * 0.86, y + h * 0.7, x + w * 0.84, y); ctx.fill(); ctx.stroke()
+  for (const side of [0.33, 0.67]) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(x + w * side, y + h * 0.2, w * 0.09, h * 0.05, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#3a2418'; ctx.beginPath(); ctx.arc(x + w * side, y + h * 0.2, h * 0.04, 0, 7); ctx.fill() }
+  ctx.beginPath(); ctx.moveTo(x + w * 0.42, y + h * 0.87); ctx.quadraticCurveTo(x + w * 0.5, y + h * 0.9, x + w * 0.58, y + h * 0.87); ctx.stroke()
+}
 const plain = (colour) => (ctx, x, y, w, h) => { ctx.fillStyle = colour; ctx.fillRect(x, y, w, h) }
 
 /* ---------- bubbles ---------- */
@@ -85,6 +105,15 @@ const COLOUR = [
   { name: 'a bubble from dark to light', ground: hills, bubble: round(160, 112), fill: ['#14284e', '#c65f8e'], words: ['EVERY NIGHT', 'IN THE TOWN', 'IT IS THE SAME'], arabic: 'في كل ليلة في المدينة يتكرر الأمر نفسه', size: 28, ink: '#fff', off: [0, 0, 0, 0] },
   { name: 'letters that glow over a drawing', ground: hills, words: ['DO NOT', 'LOOK BACK'], arabic: 'لا تنظر إلى الوراء', size: 34, ink: '#fff', glow: '#7a1030', off: [2, 2, 2, 2] }
 ]
+/** Drawings of other kinds, each with letters straight on it. */
+const DRAWN = [
+  { name: 'letters over speed lines', ground: speed, words: ['HE RAN FASTER', 'THAN THE RAIN'], arabic: 'ركض أسرع من المطر', size: 28, rim: '#fff', off: [2, 2, 2, 2] },
+  { name: 'letters over hair', ground: hair, words: ['SHE NEVER', 'TURNED AROUND'], arabic: 'لم تلتفت قط', size: 28, rim: '#fff', off: [2, 2, 2, 2] },
+  { name: 'letters over screentone', ground: dots, words: ['THE HARBOUR', 'WAS EMPTY'], arabic: 'كان الميناء خاليًا', size: 28, rim: '#fff', off: [2, 2, 2, 2] },
+  { name: 'letters over leaves', ground: leaves, words: ['SOMETHING', 'MOVED THERE'], arabic: 'شيء ما تحرك هناك', size: 30, ink: '#fff', rim: '#10200f', off: [2, 2, 2, 2] },
+  { name: 'letters over a face', ground: face, words: ['WHY DID', 'YOU SMILE?'], arabic: 'لماذا ابتسمت؟', size: 28, rim: '#fff', off: [2, 2, 2, 2] },
+  { name: 'letters on one light colour', ground: plain('#cfe3d2'), words: ['THE NEXT', 'MORNING'], arabic: 'في الصباح التالي', size: 30, rim: '#fff', off: [2, 2, 2, 2] }
+]
 
 /** One place on a page: draws it, with or without its old letters, and says what a translator gives for it. */
 function draw(ctx, place, [x, y, w, h], letters, next) {
@@ -135,5 +164,6 @@ function pageOf(places, width, height, across, seed) {
 export const madeUpPages = () => [
   { page: 'paper', ...pageOf(PAPER, 1100, 1600, 3, 5) },
   { page: 'colour', ...pageOf(COLOUR, 1000, 1600, 2, 7) },
+  { page: 'drawn', ...pageOf(DRAWN, 1000, 1400, 2, 11) },
   { page: 'strip', ...pageOf([...COLOUR, PAPER[0], PAPER[6], PAPER[8], PAPER[10]], 760, 11_000, 1, 9) }
 ]

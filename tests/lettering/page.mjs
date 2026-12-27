@@ -69,15 +69,16 @@ function fromTruth(now, real, [l, t, r, b], width, height) {
   return { off: Number((sum / count).toFixed(1)), wrong: Number((wrong / count).toFixed(3)) }
 }
 
-async function measure({ picture, lines, lettering, truth }) {
-  const reader = { sourceUrl: 'x', pageCount: 1, webImages: [picture] }
-  const open = await openPage(reader, 1), { width, height } = open, unit = pageUnit(width, height), before = open.part(0, height)
+/** `page`: its number in the chapter. The first ones can be covers, and their titles stay. */
+async function measure({ picture, page = 9, lines, lettering, truth }) {
+  const reader = { sourceUrl: 'x', pageCount: page, webImages: Array(page).fill(picture) }
+  const open = await openPage(reader, page), { width, height } = open, unit = pageUnit(width, height), before = open.part(0, height)
   open.close()
   const laid = (patches) => { const canvas = canvasOf(width, height), ctx = canvas.getContext('2d', { willReadFrequently: true }); ctx.drawImage(before, 0, 0); drawPatches(ctx, patches, 0, 0, width, height); return canvas }
   written = []; silent = true
-  const bare = await makeOverlay(reader, 1, lines, lettering), clean = laid(bare)
+  const bare = await makeOverlay(reader, page, lines, lettering), clean = laid(bare)
   written = []; silent = false
-  const from = performance.now(), patches = await makeOverlay(reader, 1, lines, lettering), ms = Math.round(performance.now() - from), done = laid(patches)
+  const from = performance.now(), patches = await makeOverlay(reader, page, lines, lettering), ms = Math.round(performance.now() - from), done = laid(patches)
   const placed = wordsOf(patches, width).map((one) => ({ ...one, top: one.patch.top * height })), was = dataOf(before), now = dataOf(clean)
   let real = null
   if (truth) { const canvas = canvasOf(width, height); canvas.getContext('2d', { willReadFrequently: true }).drawImage(truth, 0, 0, width, height); real = dataOf(canvas) }
@@ -116,10 +117,10 @@ async function measure({ picture, lines, lettering, truth }) {
 
 let pages
 /** A page from outside, by its address, or one of the made-up ones, by its number. */
-window.measure = async ({ picture, madeUp, lines, lettering }) => {
-  if (madeUp === undefined) return measure({ picture, lines, lettering })
+window.measure = async ({ picture, page, madeUp, lines, lettering }) => {
+  if (madeUp === undefined) return measure({ picture, page, lines, lettering })
   pages ??= madeUpPages()
-  const page = pages[madeUp]
-  return measure({ picture: page.picture.toDataURL('image/png'), lines: page.lines, lettering, truth: page.truth })
+  const made = pages[madeUp]
+  return measure({ picture: made.picture.toDataURL('image/png'), lines: made.lines, lettering, truth: made.truth })
 }
 window.madeUp = () => (pages ??= madeUpPages()).map(({ page }) => page)

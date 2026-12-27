@@ -11,7 +11,7 @@ export interface OpenBookPages {
 }
 
 /** Raised when pages are lettered in another way: what was kept before is out of date then. */
-const LETTERED = 5
+const LETTERED = 6
 
 /** The place of the page read last comes first, then whatever else the pictures depend on. */
 export const openBookKeyFor = (chapterKey: string, source: string, page: number, ...rest: unknown[]): string =>

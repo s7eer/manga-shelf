@@ -188,3 +188,30 @@ export function distances(set: Uint8Array, width: number, height: number): Uint8
   }
   return far
 }
+
+/** The same as the crow flies, in pixels. */
+export function straightDistances(set: Uint8Array, width: number, height: number): Float32Array {
+  const far = new Float32Array(width * height), ACROSS = 1.36, STEP = 0.96
+  for (let y = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++, at++) {
+    if (set[at]) continue
+    let least = x ? far[at - 1] + STEP : 1e6
+    if (y) {
+      least = Math.min(least, far[at - width] + STEP)
+      if (x) least = Math.min(least, far[at - width - 1] + ACROSS)
+      if (x < width - 1) least = Math.min(least, far[at - width + 1] + ACROSS)
+    }
+    far[at] = least
+  }
+  for (let y = height - 1, at = width * height - 1; y >= 0; y--) for (let x = width - 1; x >= 0; x--, at--) {
+    let least = far[at]
+    if (!least) continue
+    if (x < width - 1) least = Math.min(least, far[at + 1] + STEP)
+    if (y < height - 1) {
+      least = Math.min(least, far[at + width] + STEP)
+      if (x) least = Math.min(least, far[at + width - 1] + ACROSS)
+      if (x < width - 1) least = Math.min(least, far[at + width + 1] + ACROSS)
+    }
+    far[at] = least
+  }
+  return far
+}
