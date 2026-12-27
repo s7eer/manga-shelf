@@ -129,6 +129,26 @@ it('takes the first of two translations a file has for the same chapter', async 
   expect([await undo(), await here(1)]).toEqual([0, null])
 })
 
+it('does not come back from a reading that began before it was taken out', async () => {
+  await own(1, 'mine')
+  const store = translationStore as unknown as { open(reader: { sourceUrl: string; pageCount: number }, work: string): Promise<void>; chapter(sourceUrl: string): Pick<ChapterState, 'doc'> }
+  // Whoever opens the chapter has its translation from the disk by then, and waits for its mended lines.
+  const { mangaShelf } = (globalThis as unknown as { window: { mangaShelf: Record<string, (...of: unknown[]) => Promise<unknown>> } }).window, asked = vi.fn()
+  let come = (): void => {}
+  const waits = new Promise<void>((done) => { come = done })
+  vi.stubGlobal('window', { mangaShelf: { ...mangaShelf, loadTranslationSample: async () => new Uint8Array(1), loadMends: async (...of: unknown[]) => {
+    asked()
+    if (asked.mock.calls.length === 1) await waits
+    return mangaShelf.loadMends(...of)
+  } } })
+  const opening = store.open({ sourceUrl: url(1), pageCount: 3 }, 'Berserk')
+  await vi.waitFor(() => expect(asked).toHaveBeenCalled())
+  await removeTranslation(work, chapter(1))
+  come()
+  await opening
+  expect([await here(1), store.chapter(url(1)).doc]).toEqual([null, null])
+})
+
 it('leaves the names other chapters have when one is taken out, so the next chapter is written like them', async () => {
   const names1 = [{ name: 'Guts', written: 'غاتس' }, { name: 'Casca', written: 'كاسكا' }]
   const from = file([inFile(1, doc('غاتس وكاسكا')), inFile(2, doc('غاتس'))], names1)

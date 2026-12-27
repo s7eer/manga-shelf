@@ -2,13 +2,16 @@
  * A row of leaning strips: each is a work, with its picture in it, its number cut out under it, and what is said about it. The row
  * is laid out in strip-rows.ts and knows nothing of where the works come from.
  */
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type SyntheticEvent } from 'react'
 import { cssVars } from '../components/common'
 import { widthOf } from '../home/day-page'
 import { scrollBehavior } from '../state/motion'
+import { movesFor } from '../state/page-moves'
+import { forWidth } from '../state/web-image'
 import { CutNumber } from './CutNumber'
 import { LINE, numberSize } from './cut-number'
-import { useFirstPicture } from './look-once'
+import { cameWide, useFirstPicture } from './look-once'
+import { watchPointing } from './pointed'
 import { RedLine } from './RedLine'
 import { moveAmongStrips } from './strip-keys'
 import { opensOf, pictureInStrip } from './strip-picture'
@@ -22,8 +25,8 @@ const UNDER = 12
 const LEADER_NAME = 24
 /** A number as most works have them. */
 const USUAL = '888'
-/** Slivers on the plate of what few know. */
-const SLIVERS = 9
+/** Slivers on the plate of what few know, and how wide the cover behind each of them is at most, px. */
+const SLIVERS = 9, SLIVER = 200
 
 interface Calls {
   onOpen(work: StripWork, event: MouseEvent<HTMLElement>): void
@@ -55,6 +58,8 @@ interface Props extends Calls {
 const px = (value: number): string => `${value.toFixed(2)}px`
 const saysOf = ({ name, number, lines }: StripWork): string => [name, number && `chapter ${number}`, ...(lines ?? []).map(({ text }) => text)].filter(Boolean).join(', ')
 
+const cameIn = ({ currentTarget }: SyntheticEvent<HTMLImageElement>): void => cameWide(currentTarget.src, currentTarget.naturalWidth)
+
 interface StripProps {
   work: StripWork; wide: number; high: number; digits: number; leads: boolean
   /** Its picture may be the one that lies across. */
@@ -69,14 +74,16 @@ interface StripProps {
   calls: Calls
 }
 /** Pointed at, a strip says its whole name. One of five lines and more leaves no room for what stands under it. */
-const longNames = (event: { currentTarget: HTMLElement }): void => {
-  const name = event.currentTarget.querySelector('strong')!
-  event.currentTarget.classList.toggle('is-long-name', name.scrollHeight > parseFloat(getComputedStyle(name).lineHeight) * 4.5)
+const longNames = (strip: HTMLElement): void => {
+  const name = strip.querySelector('strong')!
+  strip.classList.toggle('is-long-name', name.scrollHeight > parseFloat(getComputedStyle(name).lineHeight) * 4.5)
 }
 
 const Strip = memo(function Strip({ work, wide, high: row, digits, leads, large, numbered, near, opensLeft, opensRight, further, calls }: StripProps) {
   const ref = useRef<HTMLButtonElement>(null), { src, facts, gone } = useFirstPicture(near && large ? work.art ?? null : null, near ? work.cover : null, ref)
   const number = useChapterNumber(ref, work)
+  // One that comes while the page scrolls stands there at once: a row of them that fade in would have the window drawn anew in every frame.
+  const atOnce = useMemo(() => !!src && movesFor() > 0, [src])
   const size = number ? numberSize(number, wide, digits, leads) : 0, isLonger = !size && further > 0, high = isLonger ? row + further : row
   const { box, vars } = useMemo(() => {
     if (!facts) return { box: null, vars: undefined }
@@ -86,14 +93,15 @@ const Strip = memo(function Strip({ work, wide, high: row, digits, leads, large,
       vars: cssVars({ '--px': px(picture.left), '--py': px(picture.top), '--bw': px(picture.wide), '--bh': px(picture.high), '--l': px(opensLeft ? left : 0), '--r': px(opensRight ? right : 0) })
     }
   }, [facts, wide, high, size, opensLeft, opensRight])
+  const shown = src && box ? forWidth(src, box.wide * window.devicePixelRatio) : src
   return (
     <button
       ref={ref} type="button" className={`lean${leads ? ' is-wide' : ''}${work.seen ? ' is-seen' : ''}${work.away ? ' is-away' : ''}${box ? ' is-there' : ''}${isLonger ? ' is-longer' : ''}`} style={isLonger ? { ...vars, ...cssVars({ '--h': px(high) }) } : vars}
-      data-focus-key={work.key} data-testid="lean-work" aria-label={saysOf({ ...work, number })} onClick={(event) => calls.onOpen(work, event)} onPointerEnter={longNames} onFocus={longNames}
+      data-focus-key={work.key} data-testid="lean-work" aria-label={saysOf({ ...work, number })} onClick={(event) => calls.onOpen(work, event)} onFocus={(event) => longNames(event.currentTarget)}
       onContextMenu={calls.onMenu && ((event) => { event.preventDefault(); calls.onMenu!(work, event) })}
     >
-      <span className="lean-art">{src ? <img key={src} src={src} alt="" draggable={false} decoding="async" /> : gone && <b className="lean-blank" dir="auto">{work.name.trim().charAt(0).toUpperCase()}</b>}</span>
-      {(number || numbered) && <span className="lean-no">{number && <CutNumber text={number} size={size} src={work.seen || work.away ? null : src} box={box} />}</span>}
+      <span className="lean-art">{src ? <img key={src} className={atOnce ? 'is-at-once' : undefined} src={shown!} alt="" draggable={false} decoding="async" onLoad={cameIn} /> : gone && <b className="lean-blank" dir="auto">{work.name.trim().charAt(0).toUpperCase()}</b>}</span>
+      {(number || numbered) && <span className="lean-no">{number && <CutNumber text={number} size={size} src={work.seen || work.away ? null : src} shown={shown} box={box} />}</span>}
       <span className="lean-words">
         <strong dir="auto">{work.name}</strong>
         {work.lines?.map(({ text, mark }, at) => <small key={at} className={mark && `is-${mark}`}>{text}</small>)}
@@ -107,7 +115,7 @@ function Rest({ slot, digits, near, open, onRest }: { slot: Slot & { kind: 'rest
   const words = slot.words ?? 'lesser known'
   return (
     <button type="button" className="lean is-rest" data-focus-key={slot.key} data-testid="lean-rest" aria-expanded={open} aria-label={`${slot.count} ${words}`} onClick={() => onRest?.(slot.key)}>
-      <span className="lean-art">{slot.covers.slice(0, SLIVERS).map((src) => <i key={src}>{near && <img src={src} alt="" draggable={false} decoding="async" />}</i>)}</span>
+      <span className="lean-art">{slot.covers.slice(0, SLIVERS).map((src) => <i key={src}>{near && <img src={forWidth(src, SLIVER * window.devicePixelRatio)} alt="" draggable={false} decoding="async" onLoad={cameIn} />}</i>)}</span>
       <span className="lean-no"><CutNumber text={String(slot.count)} size={digits} src={null} /></span>
       <span className="lean-words"><strong>{words}</strong></span>
     </button>
@@ -124,6 +132,7 @@ export const LeanStrip = memo(function LeanStrip({ slots, room, size = 'low', op
   latest.current = { onOpen, onMenu, onRest }
   const hasMenu = !!onMenu
   useLayoutEffect(() => { if (drawn) onDrawn?.(slots) }, [drawn, slots, onDrawn])
+  useLayoutEffect(() => watchPointing(longNames), [])
   const calls = useMemo<Calls>(() => ({ onOpen: (work, event) => latest.current.onOpen(work, event), ...(hasMenu ? { onMenu: (work, event) => latest.current.onMenu?.(work, event) } : {}) }), [hasMenu])
 
   // A row that goes on past the edge of the window: which way there is more.

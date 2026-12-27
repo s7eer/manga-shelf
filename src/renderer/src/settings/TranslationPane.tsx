@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { LANGUAGES, languageOf, type LanguageId } from '../../../shared/languages/index'
 import { TRANSLATORS, TRANSLATOR_NAMES, type TranslatorStatus } from '../../../shared/translate'
 import { DEFAULT_TRANSLATE_PREFS, LETTERING_SIZES, NOTES_MAX, type LetteringFont, type TranslatePrefs } from '../../../shared/translate-prefs'
+import { firstReading } from '../state/first-reading'
 import { beforeLastSave } from '../state/last-words'
 import { hasBackend } from '../state/library'
 import { faceOf } from '../translate/fit'
@@ -38,10 +39,10 @@ export function TranslationPane() {
   useEffect(() => {
     check()
     if (!hasBackend()) return
-    let live = true
-    void window.mangaShelf.getTranslatePrefs().then((prefs) => { if (live) setPrefs(prefs) }).catch(() => { if (live) setPrefs(DEFAULT_TRANSLATE_PREFS) })
-    const stop = window.mangaShelf.onTranslatePrefsChanged((prefs) => { if (live) setPrefs(prefs) })
-    return () => { live = false; stop() }
+    const reading = firstReading<TranslatePrefs>((prefs) => setPrefs(prefs))
+    void window.mangaShelf.getTranslatePrefs().then((prefs) => { reading.answered(prefs) }).catch(() => { reading.answered(DEFAULT_TRANSLATE_PREFS) })
+    const stop = window.mangaShelf.onTranslatePrefsChanged((prefs) => { reading.heard(prefs) })
+    return () => { reading.stop(); stop() }
   }, [check])
 
   const change = (part: Partial<TranslatePrefs>): void => {

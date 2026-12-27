@@ -8,6 +8,9 @@ const visible = new Map<Element, Card>()
 let observer: IntersectionObserver | undefined
 let unsubscribe: (() => void) | undefined
 let last = ''
+/** Numbers that came, for a strip that is drawn again: a row far from the screen is taken away. */
+const came = new Map<string, string>()
+const MOST = 3000
 
 function report(): void {
   const urls = document.hidden ? [] : [...new Set([...visible.values()].map(({ url }) => url))]
@@ -19,6 +22,9 @@ function report(): void {
 
 function watch(): IntersectionObserver {
   unsubscribe = window.mangaShelf.onChapterNumber((url, number) => {
+    came.delete(url)
+    came.set(url, number)
+    if (came.size > MOST) came.delete(came.keys().next().value!)
     for (const card of visible.values()) if (card.url === url) card.show(number)
   })
   document.addEventListener('visibilitychange', report)
@@ -52,5 +58,5 @@ export function useChapterNumber(ref: RefObject<HTMLElement | null>, { workUrl, 
       document.removeEventListener('visibilitychange', report)
     }
   }, [ref, workUrl, number])
-  return number ?? (kept && kept.url === workUrl ? kept.number : null)
+  return number ?? (kept && kept.url === workUrl ? kept.number : (workUrl && came.get(workUrl)) || null)
 }

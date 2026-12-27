@@ -7,6 +7,7 @@ import {
 } from '../../../shared/translate'
 import { DEFAULT_TRANSLATE_PREFS, type Lettering, type TranslatePrefs } from '../../../shared/translate-prefs'
 import { SiteAsksToWait, friendlyMessage } from '../pdf/sources'
+import { firstReading, type FirstReading } from '../state/first-reading'
 import { hasBackend } from '../state/library'
 import { pageTurns } from '../state/page-turns'
 import { makeOverlay, type Patch } from './overlay'
@@ -128,11 +129,14 @@ class TranslationStore {
   private requests = 0
   /** The title each chapter's names were read for, and whether one was corrected while a chapter is being translated. */
   private readFor = new Map<string, string>()
+  /** How often the translation of a chapter was put in or taken out from outside. */
+  private readonly changes = new Map<string, number>()
   private outdated = false
   private shown = true
   private languageNow: LanguageId = 'ar'
   private prefs: TranslatePrefs | null = null
   private prefsWaiting: Promise<TranslatePrefs> | null = null
+  private prefsReading: FirstReading<TranslatePrefs> | null = null
   private listening = false
   /** The keys that already have a sample page. */
   private samplesKept = new Set<LanguageId>()
@@ -172,19 +176,21 @@ class TranslationStore {
     if (!this.listening) {
       this.listening = true
       if (typeof window.mangaShelf?.onTranslatePrefsChanged === 'function') {
-        window.mangaShelf.onTranslatePrefsChanged((prefs) => this.applyPrefs(prefs))
+        this.prefsReading = firstReading<TranslatePrefs>((prefs) => this.applyPrefs(prefs))
+        window.mangaShelf.onTranslatePrefsChanged((prefs) => this.prefsReading?.heard(prefs))
       }
     }
     if (this.prefs) return Promise.resolve(this.prefs)
     if (!this.prefsWaiting) {
+      const reading = this.prefsReading
       this.prefsWaiting = (typeof window.mangaShelf?.getTranslatePrefs === 'function'
         ? window.mangaShelf.getTranslatePrefs()
         : Promise.resolve(DEFAULT_TRANSLATE_PREFS)).then((prefs) => {
-        this.applyPrefs(prefs)
-        return this.prefs ?? DEFAULT_TRANSLATE_PREFS
+        if (reading) reading.answered(prefs); else this.applyPrefs(prefs)
+        return this.prefs ?? prefs
       }).catch(() => {
-        this.applyPrefs(DEFAULT_TRANSLATE_PREFS)
-        return DEFAULT_TRANSLATE_PREFS
+        if (!this.prefs) this.applyPrefs(DEFAULT_TRANSLATE_PREFS)
+        return this.prefs ?? DEFAULT_TRANSLATE_PREFS
       })
     }
     return this.prefsWaiting
@@ -264,10 +270,12 @@ class TranslationStore {
     const key = chapterKey(language, sourceUrl)
     const isKnown = (): boolean => !!this.chapters.get(key)?.doc && this.readFor.get(key) === work
     if (!hasBackend() || isKnown() || this.job === key) return
+    // Taken out or replaced while it is read: what comes from the disk then is what was there before.
+    const since = this.changes.get(key)
     const doc = await window.mangaShelf.loadTranslation({ language, sourceUrl, pageCount }, work).catch(() => null)
     // Also when there is no translation: the next one is shown with what was mended in the last.
     await this.renewMends({ language, sourceUrl, pageCount }, work)
-    if (doc && !isKnown() && this.job !== key) {
+    if (doc && !isKnown() && this.job !== key && this.changes.get(key) === since) {
       this.readFor.set(key, work)
       this.update(language, sourceUrl, { doc })
     }
@@ -614,6 +622,7 @@ class TranslationStore {
     this.dropKey(chapterKey(language, sourceUrl))
   }
   private dropKey(key: string): void {
+    this.changes.set(key, (this.changes.get(key) ?? 0) + 1)
     this.chapters.delete(key)
     this.bases.delete(key)
   }
@@ -645,6 +654,7 @@ class TranslationStore {
   /** The translation of a chapter came out of a file, or was taken out (null). The one being made now is not touched. */
   put(sourceUrl: string, doc: ChapterTranslation | null, work = '', language: LanguageId = this.languageNow): void {
     if (this.job === chapterKey(language, sourceUrl)) return
+    this.changes.set(chapterKey(language, sourceUrl), (this.changes.get(chapterKey(language, sourceUrl)) ?? 0) + 1)
     for (const key of [...this.overlays.keys()]) if (key.startsWith(`${language}|${sourceUrl}#`)) this.overlays.delete(key)
     if (doc && work) this.readFor.set(chapterKey(language, sourceUrl), work)
     else this.readFor.delete(chapterKey(language, sourceUrl))

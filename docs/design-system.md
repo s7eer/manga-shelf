@@ -222,12 +222,20 @@ the library: whoever uses them says in plain words and numbers what is there. `n
 
 | Part | Where | What to know |
 |---|---|---|
-| A row | `LeanStrip.tsx` | `tall` is the first row of a page, `low` a row of the wall, `few` what is opened under one. Its height follows from the window alone, so nothing moves when a picture comes. Pointed at, a strip opens as far as its picture goes, over its neighbours but never over the red line. |
+| A row | `LeanStrip.tsx` | `tall` is the first row of a page, `low` a row of the wall, `few` what is opened under one. Its height follows from the window alone, so nothing moves when a picture comes. Pointed at, a strip opens as far as its picture goes, over its neighbours but never over the red line. It opens where the mouse rests (`pointed.ts`, `data-pointed`), not while the page scrolls under it. |
 | How rows are filled | `strip-rows.ts` | `rowPlan` gives the widths of one row. A first row that has no room for its strips goes on past the edge of the window instead of making them thin. `wallRows` puts groups, such as days, into rows: the first work of a group is the best known one and stands nearly twice as wide, works few know fill the last row, and the rest of them wait behind one plate. |
-| The picture in a strip | `strip-picture.ts`, `look-once.ts` | A picture is looked at once, as on Home (`home/faces.ts`, `home/looks.ts`), and what was seen is kept. It fills the strip and goes on behind the number, set so that as much as possible of its faces shows. Key art is taken where a strip is large, a cover everywhere else. Only rows near the screen ask for pictures. |
+| The picture in a strip | `strip-picture.ts`, `look-once.ts` | A picture is looked at once, as on Home (`home/faces.ts`, `home/looks.ts`), and what was seen is kept. It fills the strip and goes on behind the number, set so that as much as possible of its faces shows. Key art is taken where a strip is large, a cover everywhere else. Only rows near the screen ask for pictures, and give them back when they are far away again (`useNear.ts`). |
 | A number cut out | `CutNumber.tsx`, `cut-number.ts` | One looks through it into the picture. Its light is worked out from what lies under it, so its darkest corner stands out from the black by at least 3 : 1, and its lightest one from a light page. It is grey without a picture, and for what was there before. |
 | The red line | `RedLine.tsx` | "You were here". Upright between strips or books, or `across` a list. Its words stand on a page once; the second line stands alone. |
 | The ruler | `ChapterRuler.tsx`, `chapter-ruler.ts`, `stroke-words.ts` | Bright is what was read, dim what lies ahead, an outline what is missing. A stroke is one chapter, or a few where a work has many (below). Half a stroke means that some of its chapters are missing, in a `line` a slimmer one: a single one never vanishes. When another site turns out to have more chapters, the picture glides to its new place. `large` holds the key art of the work, `bar` belongs over its volumes, `line` is one site among others. |
+
+**A wall of covers stays light.** It can hold hundreds of covers, and is scrolled on screens that draw up to 240 times a second. So that this costs little:
+
+- A cover is opened once, beside the window (`look-at.ts`, `look-worker.ts`). What is seen in it is kept, and with it a copy of 240 px, which strips show from then on. On a
+  screen of twice the density, and where a strip is wide, it is the one of 480 px (`forWidth` in `state/web-image.ts`).
+- Nothing opens, fades in or changes its colour while the page scrolls (`state/page-moves.ts`). Pictures that come meanwhile are shown a few at a time.
+- No rule asks with `:has()` what is inside the whole page: `html:has(...)` may set something on `html` itself, but nothing below it, and `.shell` has classes instead.
+  Otherwise every strip that comes has all others worked out anew.
 
 **A stroke of the ruler is always the same number of whole chapters:** 1, 2, 5, 10, 20, 50 or 100, the smallest with which a stroke and its gap are at least 7 px wide
 (`rulingOf`; 200, 500 and 1000 are there for thousands of chapters in a narrow line). The last stroke may hold fewer. 1855 px have room for one stroke a chapter up to 265,

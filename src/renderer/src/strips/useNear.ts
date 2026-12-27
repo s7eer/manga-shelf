@@ -1,21 +1,29 @@
 import { useEffect, useState, type RefObject } from 'react'
 
-/** One observer for all rows. What came near once stays: its pictures are here. */
-let observer: IntersectionObserver | null = null
-const waiting = new WeakMap<Element, () => void>()
-const watch = (): IntersectionObserver => (observer ??= new IntersectionObserver((entries) => {
-  for (const { isIntersecting, target } of entries) if (isIntersecting) { waiting.get(target)?.(); observer!.unobserve(target) }
-}, { rootMargin: '75% 0px' }))
+/**
+ * Two observers for all rows. One comes near within three quarters of a window's height, and has gone far again only beyond twice
+ * that height, so that somebody who scrolls back and forth does not have it drawn each time.
+ */
+const NEAR = '75% 0px', FAR = '200% 0px'
+const told = new WeakMap<Element, (near: boolean) => void>()
+const watching = (margin: string, hears: (entry: IntersectionObserverEntry) => void): (() => IntersectionObserver) => {
+  let observer: IntersectionObserver | undefined
+  return () => (observer ??= new IntersectionObserver((entries) => entries.forEach(hears), { rootMargin: margin }))
+}
+const near = watching(NEAR, ({ isIntersecting, target }) => { if (isIntersecting) told.get(target)?.(true) })
+// Where the keyboard is stays: without it the next key would begin at the head of the page.
+const far = watching(FAR, ({ isIntersecting, target }) => { if (!isIntersecting && !target.contains(document.activeElement)) told.get(target)?.(false) })
 
-/** Has this come within three quarters of a window's height of the screen? Pictures are only asked for then. */
-export function useNear(ref: RefObject<Element | null>): boolean {
-  const [near, setNear] = useState(false)
+/** Is this near the screen? Pictures are only asked for then, and given back when it is far away again: a wall has hundreds. `stays`: it never goes again. */
+export function useNear(ref: RefObject<Element | null>, stays = false): boolean {
+  const [isNear, setNear] = useState(false)
   useEffect(() => {
     const element = ref.current
-    if (near || !element) return
-    waiting.set(element, () => setNear(true))
-    watch().observe(element)
-    return () => { waiting.delete(element); observer?.unobserve(element) }
-  }, [near, ref])
-  return near
+    if (!element || (stays && isNear)) return
+    told.set(element, setNear)
+    near().observe(element)
+    if (!stays) far().observe(element)
+    return () => { told.delete(element); near().unobserve(element); far().unobserve(element) }
+  }, [ref, stays, stays && isNear])
+  return isNear
 }

@@ -21,7 +21,8 @@ for (const name of ['fillText', 'strokeText']) {
 
 const canvasOf = (width, height) => { const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height; return canvas }
 /** A word can go on in the next row, so spaces do not count. */
-const flat = (text) => text.replace(/\s/g, '')
+/** English is lettered in capitals, and a long word can be parted with a hyphen. */
+const flat = (text) => text.replace(/\s/g, '').replace(/-/g, '').toLowerCase()
 const sizeOf = (font) => Number(/([\d.]+)px/.exec(font)[1])
 const dataOf = (canvas) => canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height)
 

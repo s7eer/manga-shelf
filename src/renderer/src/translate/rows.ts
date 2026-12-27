@@ -26,10 +26,8 @@ const LOOSE = 'اأإآدذرزوؤةى'
 /** What a cry is made of: one such letter again and again, or a laugh. English draws any letter or two out. */
 const DRAWN_OUT = [new RegExp(`([${LOOSE}])\\1{2,}`, 'gu'), /([هحخ][او])\1{2,}/gu]
 const DRAWN_OUT_EN = [/(\p{L})\1{2,}/gu, /(\p{L}{2})\1{2,}/gu]
-/** A word and the dots or the question mark behind it. */
+/** A word and the dots or the question mark behind it. In Arabic they may stand below their word; in English a row of marks alone looks like a fault. */
 const WITH_MARKS = /^(.*\p{L}[^\p{L}]*?)((?:…|\.{3}|؟)[…؟!.]*)$/u
-const WITH_MARKS_EN = /^(.*\p{L}[^\p{L}]*?)((?:…|\.{3}|[?!])[….?!]*)$/u
-const marksIn = (language: LanguageId): RegExp => (language === 'ar' ? WITH_MARKS : WITH_MARKS_EN)
 /** What it costs to go on with a cry in the next row, and to give the marks behind a word a row of their own. */
 const CRY_ON = 0.04
 const HYPHEN_ON = 0.03
@@ -80,22 +78,21 @@ export class Measured {
 
   constructor(text: string, width: (words: string) => number, parted: Parted = 'none', options: { language?: LanguageId; names?: readonly string[]; hyphenate?: boolean } = {}) {
     const language = options.language ?? 'ar'
-    const space = width(' '), said = numberedIn(text, language).split(' '), marks = marksIn(language)
+    const space = width(' '), said = numberedIn(text, language).split(' ')
     this.hyphenWidth = width('-')
     const chosen: { index: number; cut: Cut | null } = { index: -1, cut: null }
     if (options.hyphenate && parted !== 'none' && language !== 'ar') {
       let longest = 0
       said.forEach((word, at) => {
         if (word.includes('\u00a0')) return
-        const [, before] = ((at === said.length - 1 ? marks.exec(word) : null) || [word, word, '']) as RegExpExecArray | string[]
-        const cut = cutOf(before, options.names)
+        const cut = cutOf(word, options.names)
         if (!cut) return
-        const count = (before.match(/\p{L}/gu) ?? []).length
+        const count = (word.match(/\p{L}/gu) ?? []).length
         if (count > longest) { longest = count; chosen.index = at; chosen.cut = cut }
       })
     }
     this.words = said.flatMap((word, at) => {
-      const [, before, trailing] = ((parted !== 'none' && at === said.length - 1 && marks.exec(word)) || [word, word, '']) as RegExpExecArray | string[]
+      const [, before, trailing] = ((parted !== 'none' && language === 'ar' && at === said.length - 1 && WITH_MARKS.exec(word)) || [word, word, '']) as RegExpExecArray | string[]
       let pieces = parted === 'cry' ? piecesOf(before, language) : [before]
       const first = this.spaces.length - 1, cut = at === chosen.index ? chosen.cut : null
       if (cut && pieces.length === 1) {
@@ -106,7 +103,7 @@ export class Measured {
         if (!piece) return
         this.parting[first + piece] = cut && piece === 1 ? HYPHEN_ON : CRY_ON
       })
-      if (trailing) { this.parting[first + pieces.length] = at && trailing.startsWith(language === 'ar' ? '؟' : '?') ? MARK_BELOW : MARKS_BELOW; pieces.push(trailing) }
+      if (trailing) { this.parting[first + pieces.length] = at && trailing.startsWith('؟') ? MARK_BELOW : MARKS_BELOW; pieces.push(trailing) }
       for (let piece = 0; piece < pieces.length; piece++) this.spaces.push(this.spaces[this.spaces.length - 1] + (piece ? 0 : space))
       return pieces
     })

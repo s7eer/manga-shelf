@@ -4,7 +4,7 @@
  * while somebody scrolls on; the page is only put in order anew when the sites have answered and nobody has scrolled yet,
  * when it is opened again later, or when somebody asks for it. No Electron here.
  */
-import type { Feed, FeedAsk, FeedSite } from '../../shared/feed'
+import type { Feed, FeedAsk, FeedSite, FeedWork } from '../../shared/feed'
 import type { LookupErrorCode, LookupResult } from '../../shared/online'
 import { hasNovels, type SourceId, type SourceInfo, type SourceListing } from '../../shared/sources'
 import type { Library } from '../../shared/types'
@@ -83,6 +83,9 @@ interface View {
   dry: number
 }
 
+/** `said`: works as the window was given them, by their numbers. */
+interface Arranged { works: readonly Judged[]; key: string; own: Own; at: number; all: readonly Shown[]; byId: ReadonlyMap<string, Shown>; said: Map<string, { time: number; work: FeedWork }> }
+
 const EVERYTHING: FeedAsk = { order: 'popular', kind: null, language: null, sites: null }
 
 /** The first page is the newest works, and the ones after it a catalog in another order: it says nothing about time. On some sites the first page is that already. */
@@ -99,6 +102,7 @@ export class FeedService {
   /** Counts what came: works are joined and judged anew only then. */
   private version = 0
   private works: { version: number; list: Judged[] } | null = null
+  private inOrder: Arranged | null = null
   private infos = new Map<SourceId, SourceInfo>()
   private own: { library: Pick<Library, 'followed' | 'series' | 'progress'> | null; is: Own } = { library: null, is: nobody }
   /** Counts how often the page may be put in order anew. */
@@ -126,14 +130,19 @@ export class FeedService {
     const shelves = this.shelvesFor(ask)
     for (const shelf of shelves) if (this.isDue(shelf, now)) this.askFirst(shelf)
     const own = this.ownWorks()
-    const all = arrange(this.judged(), ask, this, now, own)
+    const { all, byId, said } = this.arranged(ask, now, own)
     const view = this.viewOf(ask, count, now)
-    const byId = new Map(all.map((shown) => [shown.one.work.id, shown]))
     const isHeld = this.round?.isBare === true && this.round.answers < this.round.asked / 2 && now - this.round.began < HOLD_MS
     if (!isHeld) this.give(view, ask, count, all, byId)
     const more = this.askFurther(view, shelves, ask, count, all, until)
     if (!this.round) this.learner!.look(all.map(({ one }) => one))
-    const works = [...view.given].slice(0, count).map(([id, time]) => shownAs({ ...byId.get(id)!, time }, ask, this, own))
+    const works = [...view.given].slice(0, count).map(([id, time]) => {
+      const old = said.get(id)
+      if (old?.time === time) return old.work
+      const work = shownAs({ ...byId.get(id)!, time }, ask, this, own)
+      said.set(id, { time, work })
+      return work
+    })
     const others = this.shelvesFor(EVERYTHING).filter((shelf) => !shelves.some(({ site }) => site.id === shelf.site.id) && this.stateOf(shelf).failedAt > this.listOf(shelf).at)
     const known = works.filter((work) => work.known).length
     return {
@@ -271,6 +280,14 @@ export class FeedService {
     const list = joinWorks(sites, this.read!, this.learner!.byLists).map((work) => judge(work, this.learner!, own))
     this.works = { version: this.version, list }
     return list
+  }
+
+  /** All works in their order. Somebody who scrolls asks for more of the same page every second: it is put in order anew only when something came, or after a minute. */
+  private arranged(ask: FeedAsk, now: number, own: Own): Arranged {
+    const works = this.judged(), key = viewKey(ask), old = this.inOrder
+    if (old && old.works === works && old.key === key && old.own === own && now >= old.at && now - old.at < MINUTE) return old
+    const all = arrange(works, ask, this, now, own)
+    return (this.inOrder = { works, key, own, at: now, all, byId: new Map(all.map((shown) => [shown.one.work.id, shown])), said: new Map() })
   }
 
   /* ---------- the order that was given ---------- */

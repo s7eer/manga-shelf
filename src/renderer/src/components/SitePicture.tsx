@@ -18,7 +18,7 @@ async function makeSmaller(url: string, width: number): Promise<void> {
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
   canvas.getContext('bitmaprenderer')!.transferFromImageBitmap(bitmap)
   const small = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
-  window.mangaShelf.keepSmallerPicture(url, width, new Uint8Array(await small.arrayBuffer()))
+  await window.mangaShelf.keepSmallerPicture(url, width, new Uint8Array(await small.arrayBuffer()))
 }
 
 /** Copies are made when no enormous cover has come for this long. */

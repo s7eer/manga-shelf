@@ -31,8 +31,7 @@
 :root[data-whole] .tomes.is-rest { content-visibility: visible; }
 /* Only the books themselves are pressed: the edge lies over what stands above it. */
 .tomes.is-rest { pointer-events: none; }
-.tomes.is-rest > .tome { pointer-events: auto; content-visibility: auto; contain-intrinsic-size: auto 320px; }
-:root[data-whole] .tomes.is-rest > .tome { content-visibility: visible; }
+.tomes.is-rest > .tome { pointer-events: auto; }
 .tomes + .tomes.is-rest { margin-block-start: calc(var(--s7) * -1 + var(--s5)); }
 .tomes.is-all { grid-template-columns: repeat(auto-fill, minmax(max(11.4cqw, 132px), 1fr)); }
 .is-rest .tome { max-width: none; }

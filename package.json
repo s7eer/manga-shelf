@@ -1,7 +1,7 @@
 {
   "name": "manga-shelf",
   "productName": "Manga Shelf",
-  "version": "1.9.12",
+  "version": "1.9.13",
   "description": "A desktop reader for manga, manhwa, manhua and novels, with your files on one shelf",
   "main": "out/main/index.js",
   "author": "Manga Shelf",

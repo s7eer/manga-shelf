@@ -6,7 +6,7 @@
 //   --app=<copy>    letters with another copy of the project, to compare two versions
 //   --out=<folder>  writes somewhere else than to .tmp/lettering, which git leaves alone
 //   --only=a/12     one chapter, or one page of it
-//   --font=playpen --size=medium
+//   --font=playpen --size=medium --language=ar   (en for a translation into English)
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -35,7 +35,7 @@ await build({
   plugins: [{ name: 'plain-pictures', enforce: 'pre', resolveId: (id, from) => (/page-image\.ts$/.test(from ?? '') && /(pdf\/sources|pdf\/renderer|state\/sources|state\/page-turns)$/.test(id) ? stubs : null) }],
   build: { outDir: join(OUT, 'app'), emptyOutDir: true, target: 'esnext', minify: false, assetsInlineLimit: (file) => file.endsWith('.woff2'), lib: { entry: join(import.meta.dirname, 'page.mjs'), formats: ['es'], fileName: () => 'page.js', cssFileName: 'page' } }
 })
-writeFileSync(join(OUT, 'jobs.json'), JSON.stringify({ jobs, lettering: { font: option('font', 'playpen'), size: option('size', 'medium') } }))
+writeFileSync(join(OUT, 'jobs.json'), JSON.stringify({ jobs, lettering: { language: option('language', 'ar'), font: option('font', 'playpen'), size: option('size', 'medium') } }))
 const code = await new Promise((done) => {
   spawn(electronPath, [...QUIET, join(import.meta.dirname, 'main.cjs'), `--user-data-dir=${join(OUT, 'data')}`], { env: cleanEnv({ LETTERING_OUT: OUT }), stdio: ['ignore', 'inherit', process.env.VERBOSE ? 'inherit' : 'ignore'] }).on('close', done)
 })

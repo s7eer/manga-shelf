@@ -136,7 +136,7 @@ if (!await widthOf('Bravo') || !await widthOf('Charlie') || !await widthOf('Delt
 ok(pictures('bravo-480').length === 1 && !pictures('6400').length, 'of several sizes of a cover the fitting one is fetched, not the original')
 ok(pictures('charlie-huge').length === 1 && await widthOf('Charlie') <= 720, `a cover that only comes enormous is shown as a small copy (${await widthOf('Charlie')} wide, the original has 3000)`)
 const delta = [await widthOf('Delta'), pictures('delta-huge').length]
-ok(delta[0] >= 480 && delta[1] === 1, `one of a kind that only the window can open comes as it is the first time, and is fetched once (${delta.join(', ')})`)
+ok(delta[0] === 240 && delta[1] === 1, `one of a kind that only the window can open is shown small from the first time on, and is fetched once (${delta.join(', ')})`)
 ok(await widthOf('Echo') === 0, 'a cover that is not there leaves its place to the title')
 trouble.clear()
 await page.evaluate(() => window.dispatchEvent(new Event('online')))
@@ -314,7 +314,7 @@ asked = []
 page.on('pageerror', (error) => errors.push(error.message))
 await openSite()
 await covers()
-ok(await widthOf('Delta') === 480, `the enormous WebP is shown from the copy made last time (${await widthOf('Delta')} wide)`)
+ok(await widthOf('Delta') === 240 && !pictures('delta-huge').length, `the enormous WebP is shown from the copy made last time (${await widthOf('Delta')} wide)`)
 await openSiteWork(page, 'Silver Alpha')
 await openChapter(4)
 const later = await whole('1,2')

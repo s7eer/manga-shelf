@@ -64,7 +64,7 @@ export function ChapterRows({ rows, facts, drawn }: { rows: readonly ListRow[]; 
 }
 
 function Block({ rows, facts, once }: { rows: readonly ListRow[]; facts: RowFacts; once: boolean }) {
-  const ref = useRef<HTMLOListElement>(null), near = useNear(ref as RefObject<Element | null>)
+  const ref = useRef<HTMLOListElement>(null), near = useNear(ref as RefObject<Element | null>, true)
   if (!near && !once) return <ol ref={ref} className="source-chapter-list" style={{ height: heightOf(rows) }} />
   return (
     <ol ref={ref} className="source-chapter-list">

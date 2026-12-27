@@ -7,6 +7,7 @@ import { DEFAULT_TRANSLATE_PREFS, type TranslatePrefs } from '../../../shared/tr
 import { friendlyMessage } from '../pdf/sources'
 import { shielded, unshielded } from '../../../shared/name-places'
 import { translationsCarried } from '../state/carry-there'
+import { firstReading, type FirstReading } from '../state/first-reading'
 import { hasBackend } from '../state/library'
 import { after, before, match, numbered, sent } from './translated-text'
 import type { Laid } from './laid'
@@ -67,6 +68,7 @@ class NovelTranslations {
   private languageNow: LanguageId = 'ar'
   private prefs: TranslatePrefs | null = null
   private prefsWaiting: Promise<TranslatePrefs> | null = null
+  private prefsReading: FirstReading<TranslatePrefs> | null = null
   private listening = false
 
   subscribe = (listener: () => void): (() => void) => {
@@ -82,19 +84,21 @@ class NovelTranslations {
     if (!this.listening) {
       this.listening = true
       if (typeof window.mangaShelf?.onTranslatePrefsChanged === 'function') {
-        window.mangaShelf.onTranslatePrefsChanged((prefs) => this.applyPrefs(prefs))
+        this.prefsReading = firstReading<TranslatePrefs>((prefs) => this.applyPrefs(prefs))
+        window.mangaShelf.onTranslatePrefsChanged((prefs) => this.prefsReading?.heard(prefs))
       }
     }
     if (this.prefs) return Promise.resolve(this.prefs)
     if (!this.prefsWaiting) {
+      const reading = this.prefsReading
       this.prefsWaiting = (typeof window.mangaShelf?.getTranslatePrefs === 'function'
         ? window.mangaShelf.getTranslatePrefs()
         : Promise.resolve(DEFAULT_TRANSLATE_PREFS)).then((prefs) => {
-        this.applyPrefs(prefs)
-        return this.prefs ?? DEFAULT_TRANSLATE_PREFS
+        if (reading) reading.answered(prefs); else this.applyPrefs(prefs)
+        return this.prefs ?? prefs
       }).catch(() => {
-        this.applyPrefs(DEFAULT_TRANSLATE_PREFS)
-        return DEFAULT_TRANSLATE_PREFS
+        if (!this.prefs) this.applyPrefs(DEFAULT_TRANSLATE_PREFS)
+        return this.prefs ?? DEFAULT_TRANSLATE_PREFS
       })
     }
     return this.prefsWaiting

@@ -15,8 +15,10 @@ extraResources:
   # Real-ESRGAN ncnn Vulkan build fetched by `npm run fetch-tools` (never committed).
   - from: vendor/realesrgan
     to: realesrgan
-    # The tool's sample pictures and video are not needed.
-    filter: ['**/*', '!input*.jpg', '!*.mp4', '!vcomp140d.dll']
+    # Its sample pictures and video are not needed, and neither is the model for photos: the app offers the two for drawings.
+    filter: ['**/*', '!input*.jpg', '!*.mp4', '!vcomp140d.dll', '!models/realesrgan-x4plus.*']
+# The browser's own words (a menu of a text field, a wrong entry in a form). The texts of the app are English; for any other language of Windows Chromium takes English, too.
+electronLanguages: [en-US, ar]
 asar: true
 # Switches inside the exe. They close the ways for another program to run its own code under Manga Shelf's
 # name: started as plain Node, with NODE_OPTIONS or --inspect, or with an app.asar that was changed.

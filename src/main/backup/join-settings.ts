@@ -45,6 +45,8 @@ export function joinSettings(chosen: AppSettings, theirs: AppSettings, { ids, he
   if (own.look && theirs.look) next.look = joinLooks(own.look, theirs.look)
   // In a new app nobody has chosen the language of translations. A backup that names none is of somebody who reads in Arabic.
   if (isFresh) { if (theirs.translateInto) next.translateInto = theirs.translateInto; else delete next.translateInto }
+  else if (own.translateInto) next.translateInto = own.translateInto
+  else delete next.translateInto
   if (own.translate && theirs.translate) next.translate = { ...theirs.translate, ...chosenIn(own.translate, DEFAULT_TRANSLATE_PREFS) }
   if (own.translateEn && theirs.translateEn) next.translateEn = { ...theirs.translateEn, ...chosenIn(own.translateEn, defaultTranslatePrefs('en')) }
 

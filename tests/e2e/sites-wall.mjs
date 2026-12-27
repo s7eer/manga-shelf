@@ -300,9 +300,11 @@ if (part('covers')) {
   ok(beside.busy > 5 && beside.here > 8 && beside.here === beside.have && beside.took < 7000 * SLOW, `sites that have no time for their covers do not hold up those of the others (${beside.have} of ${beside.here} in ${beside.took} ms, ${beside.busy} beside them are missing)`)
 
   covers.take = 400
-  for (let i = 0; i < 60 && await page.evaluate(() => [...document.querySelectorAll('.lean-box.is-few')].at(-1).getBoundingClientRect().bottom > innerHeight); i++) { await page.mouse.wheel(0, 500); await nap(50) }
+  // Past its end by some screens: what counts are rows that were passed by more than one.
+  for (let i = 0; i < 60 && (i < 7 || await page.evaluate(() => [...document.querySelectorAll('.lean-box.is-few')].at(-1).getBoundingClientRect().bottom > innerHeight)); i++) { await page.mouse.wheel(0, 500); await nap(50) }
   const first = await look(), stopped = await whole(30_000)
-  ok(first.passed > 10 && stopped.here > 15 && stopped.here === stopped.have && stopped.took < 22_000 * SLOW, `after a quick way down the covers on the screen come first (${stopped.have} of ${stopped.here} in ${stopped.took} ms; ${first.passed} were passed without theirs)`)
+  // Rows that are further away than two heights of the window are empty again.
+  ok(first.passed > 4 && stopped.here > 4 && stopped.here === stopped.have && stopped.took < 22_000 * SLOW, `after a quick way down the covers on the screen come first (${stopped.have} of ${stopped.here} in ${stopped.took} ms; ${first.passed} were passed without theirs)`)
   await nap(3000)
   const later = await look()
   ok(later.passed > first.passed * 0.7, `what nobody stopped at is not asked for (${later.passed} of ${first.passed})`)
@@ -493,6 +495,64 @@ if (part('own')) {
   ok(await title(offline.page) !== 'No connection' && await offline.page.locator('.sites-wall .lean.is-away').count() === 0, 'it is back with the connection')
   await goHome(offline.page)
   await offline.app.close()
+}
+/* ---------- a wall is scrolled without waste ---------- */
+if (part('light')) {
+  fill(Date.now())
+  SITES.forEach((one) => { one.asked.length = 0; one.silent = false; one.takes = 20 })
+  // As large as many sites have them, so that a strip shows a small copy.
+  const small = COVERS.splice(0, COVERS.length, ...Array.from({ length: 8 }, (_, tone) => drawPng(600, 900, (x, y) => [40 + tone * 15, 80 + y / 10, 200 - tone * 12])))
+  Object.assign(covers, { take: 0, never: [], dropped: 0 })
+  gone = false
+  const run = await start('light'), { app, page, sites } = run
+  await sites(); await works(page)
+  // Days would end after a few rows.
+  await page.click('[data-testid=sites-order] button:has-text("Popular")'); await works(page)
+  await page.waitForFunction(() => document.querySelectorAll('.sites-wall .lean.is-there').length > 12, null, { timeout: 15000 })
+  /** As a real wheel turns: from notch to notch the page glides. */
+  const wheel = (ms, way = 1) => app.evaluate(({ BrowserWindow }, [ms, way]) => new Promise((done) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0], end = Date.now() + ms
+    const timer = setInterval(() => {
+      if (Date.now() >= end) { clearInterval(timer); return done() }
+      webContents.sendInputEvent({ type: 'mouseWheel', x: 800, y: 600, deltaX: 0, deltaY: -120 * way, wheelTicksX: 0, wheelTicksY: -way, accelerationRatioX: 1, accelerationRatioY: 1, hasPreciseScrollingDeltas: false, canScroll: true })
+    }, 45)
+  }), [ms, way])
+  const strips = () => page.evaluate(() => {
+    const all = [...document.querySelectorAll('.sites-wall .lean-box')]
+    return { rows: all.length, drawn: all.filter((row) => row.querySelector('.lean')).length, heights: all.map((row) => row.getBoundingClientRect().height), first: all[3].querySelectorAll('.lean').length, pictures: document.images.length }
+  })
+  await page.mouse.move(800, 600); await page.mouse.move(802, 602); await nap(400)
+  ok(await page.locator('.lean[data-pointed]').count() === 1, 'the strip under the mouse opens')
+  const early = await strips()
+  await page.evaluate(() => {
+    window.opened = []
+    const look = () => {
+      const moving = document.getAnimations().filter((one) => one instanceof CSSTransition && one.effect.target.closest('.lean')).map((one) => `${one.transitionProperty} of ${one.effect.target.className || one.effect.target.tagName}`)
+      window.opened.push([...document.querySelectorAll('.lean[data-pointed]')].map(() => 'pointed').concat([...new Set(moving)]).join(' + ')); window.watching = setTimeout(look, 40)
+    }
+    // The strip that was open has closed by then.
+    setTimeout(look, 800)
+  })
+  await wheel(2600)
+  const opened = await page.evaluate(() => { clearTimeout(window.watching); return window.opened })
+  ok(opened.length > 20 && opened.every((what) => !what), `while the page scrolls under the mouse no strip opens, and none fades in (${opened.length} looks, ${opened.filter(Boolean).length} with something moving: ${[...new Set(opened.filter(Boolean))].slice(0, 4).join(', ') || 'nothing'})`)
+  // Between two rows there is none: a notch further there is.
+  const lies = () => page.evaluate(() => document.elementFromPoint(802, 602)?.closest('.lean') != null)
+  for (let i = 0; i < 4 && (await nap(400), !(await lies())); i++) await wheel(60)
+  ok(await page.waitForSelector('.lean[data-pointed]', { timeout: 2000 }).then(() => true, () => false), `once it stands still, the one under the mouse does (${await lies() ? 'one lies there' : 'none lies there'})`)
+  const down = await strips(), tall = await page.evaluate(() => scrollY)
+  ok(down.first === 0 && down.drawn < down.rows / 2 && early.heights.every((height, at) => Math.abs(height - down.heights[at]) < 1), `rows far above are empty and as high as before (${down.drawn} of ${down.rows} rows are drawn, ${down.pictures} pictures, ${tall} px down)`)
+  await wheel(3400, -1); await page.evaluate(() => scrollTo(0, 0))
+  const back = await page.waitForFunction(() => { const row = document.querySelectorAll('.sites-wall .lean-box')[3], all = [...row.querySelectorAll('.lean-art > img')]; return all.length > 3 && all.every((one) => one.complete && one.naturalWidth) }, null, { timeout: 5000 }).then(() => true, () => false)
+  ok(back, `and stand there again when somebody comes back (${(await strips()).first} strips)`)
+  await page.waitForFunction(() => [...document.querySelectorAll('.sites-wall .lean:not(.is-rest, .is-wide) .lean-art > img')].filter((one) => one.complete).length > 12)
+  const covered = await page.evaluate(() => [...document.querySelectorAll('.sites-wall .lean:not(.is-rest, .is-wide) .lean-art > img')].filter((one) => one.complete).map((one) => ({ src: one.src, wide: one.naturalWidth })))
+  // Behind a plate only slivers of covers were seen, which nobody has looked at yet.
+  const whole = covered.filter(({ wide }) => wide !== 240)
+  ok(covered.length > 30 && whole.length <= 9, `a cover of 600 px is shown from a copy of 240 px (${covered.length - whole.length} of ${covered.length})`)
+  ok(await page.waitForFunction(async (all) => (await Promise.all(all.map(async (src) => (await createImageBitmap(await (await fetch(src, { cache: 'reload' })).blob())).width))).every((width) => width === 240), whole.map(({ src }) => src), { timeout: 15000, polling: 500 }).then(() => true, () => false), `the others get theirs while the page rests (${whole.length})`)
+  await run.app.close()
+  COVERS.splice(0, COVERS.length, ...small)
 }
 /* ---------- works without a number learn quietly ---------- */
 if (part('numbers')) {

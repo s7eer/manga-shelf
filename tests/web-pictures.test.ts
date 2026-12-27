@@ -1008,6 +1008,55 @@ describe('covers', () => {
     expect(card.seen.size).toBe(300)
   })
 
+  it('for strips are given from the copy the window has just made, also while the picture itself is still being written', async () => {
+    const strip = jpeg(240, 350, 120), slow: (() => void)[] = []
+    const pictures = make({ store: {
+      read: async (name) => kept.get(name) ?? null,
+      head: async (name, length) => kept.get(name)?.bytes.subarray(0, length) ?? null,
+      write: async (name, bytes) => { if (!name.endsWith(' 240')) await new Promise<void>((done) => { slow.push(done) }); kept.set(name, { bytes, contentType: 'image/jpeg' }) }
+    } })
+    const first = watch(await pictures.response(at('1.jpg')))
+    await settle()
+    site.last('1.jpg').answer().send(jpeg(800, 1200, 5000)).end()
+    await settle()
+    expect(first.seen.size).toBe(5000)
+    const made = pictures.keepSmaller(at('1.jpg'), 240, strip)
+    const shown = watch(await pictures.response(at('1.jpg'), { width: 240 }))
+    await settle()
+    expect(shown.seen.size).toBe(120)
+    expect(kept.size).toBe(0)
+    for (const done of slow) done()
+    await made
+    const again = watch(await pictures.response(at('1.jpg'), { width: 240 }))
+    await settle()
+    expect(again.seen.size).toBe(120)
+    expect([...kept.keys()]).toEqual([at('1.jpg'), `${at('1.jpg')} 240`])
+    expect(site.asked).toHaveLength(1)
+  })
+
+  it('for strips are never made here: until the window has one, the copy for a card does as well, or the picture itself', async () => {
+    const shrink = vi.fn(() => small)
+    const pictures = make({ shrink })
+    kept.set(at('1.jpg'), { bytes: jpeg(3000, 4000, 900), contentType: 'image/jpeg' })
+    const whole = watch(await pictures.response(at('1.jpg'), { width: 240 }))
+    await settle()
+    expect(whole.seen.size).toBe(900)
+    expect(shrink).not.toHaveBeenCalled()
+    kept.set(`${at('1.jpg')} 480`, { bytes: small, contentType: 'image/jpeg' })
+    const card = watch(await pictures.response(at('1.jpg'), { width: 240 }))
+    await settle()
+    expect(card.seen.size).toBe(300)
+  })
+
+  it('that have left the disk are still opened from their copy, and no site is asked', async () => {
+    const pictures = make()
+    kept.set(`${at('1.jpg')} 480`, { bytes: small, contentType: 'image/jpeg' })
+    const whole = watch(await pictures.response(at('1.jpg')))
+    await settle()
+    expect(whole.seen.size).toBe(300)
+    expect(site.asked).toHaveLength(0)
+  })
+
   it('that are far too wide are handed over whole, also when there is no smaller copy', async () => {
     const pictures = make()
     const [huge, fine] = await Promise.all(['huge.webp', 'fine.jpg'].map(async (path) => watch(await pictures.response(at(path), { width: 480 }))))

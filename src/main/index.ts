@@ -58,6 +58,7 @@ import { registerMovedSaved } from './moved-saved'
 import { Stories } from './stories'
 import { isSavedHere, withWorks } from './saved-works'
 import { SiteTexts } from './novel/site-texts'
+import { clearSpareMemory } from './spare-memory'
 import { bringsSomething, StayAwake } from './stay-awake'
 import { registerDownloadIpc } from './source-download-ipc'
 import { withOwnSites } from '../shared/missing-sites'
@@ -131,8 +132,12 @@ registerScheme()
 // Settings or MANGA_SHELF_GPU can enable GPU compositing on the next launch.
 if (!startupSettings.gpuAcceleration && !process.env.MANGA_SHELF_GPU) app.disableHardwareAcceleration()
 
+// On a PC with plenty of memory V8 leaves hundreds of megabytes lying that nobody needs any more, most of all while a wall of covers
+// is scrolled. Told to save, it clears them away as it goes. That costs a little of the processor, and a page that is lettered takes
+// about a tenth longer. This is for the window; what this process does is in spare-memory.ts.
+app.commandLine.appendSwitch('js-flags', `--optimize-for-size --max-semi-space-size=8${process.env.MANGA_SHELF_EXPOSE_GC ? ' --expose-gc' : ''}`)
+
 // Diagnostics only.
-if (process.env.MANGA_SHELF_EXPOSE_GC) app.commandLine.appendSwitch('js-flags', '--expose-gc')
 for (const flag of (process.env.MANGA_SHELF_FLAGS ?? '').split(' ').filter(Boolean)) {
   const [name, value] = flag.split('=')
   app.commandLine.appendSwitch(name, value)
@@ -2112,6 +2117,7 @@ if (!hasInstanceLock) {
       opened.register(ipcMain)
       createWindow()
       updateRuntime.updates.start()
+      clearSpareMemory()
     } catch (error) {
       console.error('Manga Shelf failed to start', error)
       dialog.showErrorBox(

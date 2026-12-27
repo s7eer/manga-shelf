@@ -64,6 +64,8 @@ const NEARLY = 150_000
 /** What is only kept ahead begins once nobody has waited for this long: between two chapters of a download the line is free for a moment only. */
 const CALM_MS = 500
 const MOST_BYTES = 30 * 1024 * 1024
+/** Copies of this width and wider are made here, narrower ones by the window, which opens every cover once (strips/look-at.ts). */
+const MADE_HERE = 480
 /** How large a picture is stands in its first bytes, but behind everything a camera or a program wrote about it. */
 const SIZE_WITHIN = 512 * 1024
 
@@ -171,6 +173,8 @@ export class WebPictures {
   /** Nothing that is only kept ahead goes out before this. */
   private calmAt = 0
   private readonly nameOf: (url: string) => string
+  /** Smaller copies on their way to the disk. */
+  private readonly made = new Map<string, StoredPicture>()
   private readonly backoffMs: number
 
   constructor(private readonly options: WebPicturesOptions) {
@@ -193,8 +197,9 @@ export class WebPictures {
     const name = this.nameOf(url)
     // The disk answers in any order; the line goes by who asked first.
     const order = ++this.order
-    // One that is on its way is joined; between the disk and the line it would be missed.
-    const kept = this.jobs.has(name) ? null : (width ? await this.options.store.read(smallName(name, width)) : null) ?? await this.options.store.read(name)
+    // A copy the window has just made is here before the picture itself is on the disk, and it can still be here when that has left. One that is on its way is
+    // joined; between the disk and the line it would be missed.
+    const kept = this.made.get(smallName(name, width)) ?? (this.jobs.has(name) ? null : (width ? await this.smaller(name, width) : null) ?? await this.options.store.read(name) ?? (width ? null : await this.smaller(name, MADE_HERE)))
     if (kept) {
       const { bytes, contentType } = this.fitting(name, kept, width)
       return new Response(bytes as Uint8Array<ArrayBuffer>, { status: 200, headers: { 'Content-Type': contentType, 'Content-Length': String(bytes.length) } })
@@ -307,11 +312,24 @@ export class WebPictures {
     if (place !== undefined) this.list(this.job(url, name, place), place)
   }
 
-  /** A smaller copy the window made of a kind that cannot be opened here. Only of a picture that is kept, and only if it is one itself. */
+  /** A smaller copy the window made. Only of a picture that is kept, and only if it is one itself. */
   async keepSmaller(url: string, width: number, bytes: Uint8Array): Promise<void> {
-    const name = this.nameOf(url)
-    const size = dots(bytes)
-    if (size && size.width <= width * 2 && await this.sizeOnDisk(name)) await this.options.store.write(smallName(name, width), bytes)
+    const name = this.nameOf(url), small = smallName(name, width), size = dots(bytes), kind = pictureKind(bytes)
+    if (!size || !kind || size.width > width * 2) return
+    // The window shows it at once, and the disk may still be busy with the picture itself.
+    this.made.set(small, { bytes, contentType: PICTURE_TYPES[kind] })
+    try {
+      await this.jobs.get(name)?.kept
+      if (await this.sizeOnDisk(name)) await this.options.store.write(small, bytes)
+    } finally {
+      this.made.delete(small)
+    }
+  }
+
+  /** The copy of this width. The window makes those for strips: until it has, one for a card does as well. */
+  private async smaller(name: string, width: number): Promise<StoredPicture | null> {
+    const { store } = this.options, small = smallName(name, width)
+    return await store.read(small) ?? (width < MADE_HERE ? store.read(smallName(name, MADE_HERE)) : null)
   }
 
   /** The sizes of those that are here or on their way; null for the others. */
@@ -645,7 +663,7 @@ export class WebPictures {
   /* ---------- smaller copies ---------- */
 
   private shrinks = (kind: PictureKind | null, own: number, width: number): boolean =>
-    !!this.options.shrink && (kind === 'jpeg' || kind === 'png') && own > width * 2
+    !!this.options.shrink && width >= MADE_HERE && (kind === 'jpeg' || kind === 'png') && own > width * 2
 
   /** The picture as it is, or the smaller copy of one that is much wider than it will be shown. */
   private fitting(name: string, picture: StoredPicture, width: number): StoredPicture {

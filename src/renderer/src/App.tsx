@@ -210,9 +210,10 @@ export function App() {
   const updateStatus = updates?.status
   const showUpdate = !fullscreen && updateStatus &&
     (updateStatus.kind === 'ready' || updateStatus.kind === 'available') && !updateStatus.dismissed
+  const hasNotices = !!(saveError || storageNotice || sitesLeft || showUpdate)
 
   return (
-    <div className={`shell${fullscreen && isReading(route) ? ' is-fullscreen' : ''}`}>
+    <div className={`shell${isReading(route) ? ' is-reading' : ''}${route.name === 'novel' ? ' is-novel' : ''}${fullscreen && isReading(route) ? ' is-fullscreen' : ''}${hasNotices ? ' has-notices' : ''}`}>
       <Rail
         section={inSources ? 'sources' : route.name === 'settings' || route.name === 'calendar' ? route.name : 'library'}
         covered={isReading(route)}
@@ -246,7 +247,7 @@ export function App() {
           <OpenedReader>{view}</OpenedReader>
         </section>
       </main>
-      {(saveError || storageNotice || sitesLeft || showUpdate) && (
+      {hasNotices && (
         <div className="app-notices" ref={measureNotices}>
           {showUpdate && <UpdateBanner status={updateStatus} />}
           {saveError && (

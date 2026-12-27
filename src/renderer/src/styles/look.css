@@ -31,14 +31,14 @@
 [data-ground="light"] .slice-art img { filter: grayscale(1) opacity(.45); }
 [data-ground="light"] .slice-on:hover img { filter: grayscale(.2) opacity(.85); }
 [data-ground="light"] .slice.is-silent img { filter: grayscale(1) opacity(.2); }
-[data-ground="light"] .slice.is-on:not(.is-silent) img, [data-ground="light"] .lean.is-rest:is(:hover, [aria-expanded="true"]) img { filter: none; }
+[data-ground="light"] .slice.is-on:not(.is-silent) img, [data-ground="light"] .lean.is-rest:is([data-pointed], [aria-expanded="true"]) img { filter: none; }
 [data-ground="light"] .switch:not(:checked), [data-ground="light"] .reader-switch:not([aria-checked="true"]) > span { background: var(--dim); }
 /* The number of a day: here the picture in it gets shade, not light. */
 [data-ground="light"] .cal-no.is-open { background-blend-mode: multiply, normal, normal; background-image: linear-gradient(var(--number-veil) 0 0), linear-gradient(color-mix(in srgb, var(--black) 50%, transparent) 0 0), var(--art); }
 
 /* ---------- Two colours that flow into each other ---------- */
 /* What hides something behind it in the colour of the page takes the piece of the flow it lies on. */
-[data-flow] :is(.site-work-tools, .ruler-note, .lean:is(:hover, :focus-visible) .lean-words) { background: var(--flow) fixed; }
+[data-flow] :is(.site-work-tools, .ruler-note, .lean:is([data-pointed], :focus-visible) .lean-words) { background: var(--flow) fixed; }
 [data-flow] .sites-bar::before { background: var(--flow) fixed; mask: linear-gradient(var(--black) 85%, var(--clear)); }
 /* On Home nothing does: what runs into a picture would be a patch of one colour while it moves. */
 [data-flow] .pic-dark::before { content: none; }

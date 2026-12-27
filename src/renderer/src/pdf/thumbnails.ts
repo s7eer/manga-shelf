@@ -5,6 +5,7 @@ import { readTurned, turnAt } from '../../../shared/turned-pages'
 import { documentPool, openDocument, type OpenedDocument } from './documents'
 import { unfinishedFile } from './pictures'
 import { chapterSourceUrl, fetchPageList, isImageSource, renderImagePage } from './sources'
+import { whenStill } from '../state/page-moves'
 
 /** Width of a cover thumbnail. */
 export const THUMB_WIDTH = 480
@@ -196,31 +197,6 @@ function useThumbVersion() {
   )
 }
 
-/** Making a thumbnail waits until the page has stopped moving: a long scroll passes hundreds of cards. */
-const REST_MS = 250
-let scrolling = false
-let restTimer = 0
-const resting = new Set<() => void>()
-let watchingScroll = false
-function watchScroll(): void {
-  if (watchingScroll || typeof window === 'undefined') return
-  watchingScroll = true
-  window.addEventListener('scroll', () => {
-    scrolling = true
-    window.clearTimeout(restTimer)
-    restTimer = window.setTimeout(() => {
-      scrolling = false
-      for (const tell of resting) tell()
-      resting.clear()
-    }, REST_MS)
-  }, { passive: true, capture: true })
-}
-function onRest(tell: () => void): () => void {
-  watchScroll()
-  if (!scrolling) return () => {}
-  resting.add(tell)
-  return () => { resting.delete(tell) }
-}
 const nearTell = new Map<Element, (near: boolean) => void>()
 let nearObserver: IntersectionObserver | null = null
 function observeNear(element: Element, tell: (near: boolean) => void): () => void {
@@ -248,33 +224,16 @@ export function useThumbnail(
   const web = series?.web && (series.web.thumbnail || !chapter?.absolutePath) ? series.web : undefined
   const name = series && chapter && !web && chapter.kind !== 'text' ? thumbName(series.id, chapter) : null
   const here = !!name && known.has(name)
-  useEffect(() => { watchScroll() }, [])
-
   useEffect(() => {
     if (!series || !chapter || !name || here || !window.mangaShelf?.saveThumbnail) return
-    if (!ref) {
-      if (!scrolling) { void ensureThumbnail(series, chapter); return }
-      return onRest(() => { void ensureThumbnail(series, chapter) })
-    }
+    const make = (): void => { void ensureThumbnail(series, chapter) }
+    if (!ref) return whenStill(make)
     const element = ref.current
     if (!element) return
-    let near = false, done = false, waiting = false, offRest: (() => void) | null = null
-    let unobserve = (): void => {}
-    const start = (): void => {
-      if (done || !near) return
-      if (scrolling) {
-        if (waiting) return
-        waiting = true
-        offRest = onRest(() => { waiting = false; offRest = null; start() })
-        return
-      }
-      done = true
-      unobserve()
-      if (offRest) { offRest(); offRest = null }
-      void ensureThumbnail(series, chapter)
-    }
-    unobserve = observeNear(element, (isNear) => { near = isNear; if (near) start() })
-    return () => { unobserve(); if (offRest) offRest() }
+    // A long scroll passes hundreds of cards: one is made only of those that stand there in the end.
+    let unobserve = (): void => {}, stop = (): void => {}
+    unobserve = observeNear(element, (isNear) => { stop(); stop = isNear ? whenStill(() => { unobserve(); make() }) : () => {} })
+    return () => { unobserve(); stop() }
   }, [ref, series, chapter, name, here])
 
   if (web) return web.thumbnail && chapter ? webCoverUrl(web.thumbnail) : null

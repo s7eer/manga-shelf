@@ -1,32 +1,30 @@
 /**
  * What is seen in a picture: its shape, where its faces are, how bright each part of it is. Each picture is looked at once
  * and what was seen is kept, so that it stands right from the first moment the next time. A few come at the same time, and
- * they are looked at one after another while the window has nothing else to do.
+ * they are looked at beside the window (look-beside.ts).
  */
 import { useCallback, useEffect, useSyncExternalStore, type RefObject } from 'react'
-import { keepSmaller } from '../components/SitePicture'
-import { smallSize } from '../home/faces'
-import { lookByEye, lookFor, type Look } from '../home/looks'
-import { lightOf, type Light } from '../home/number-light'
 import { useNetworkReturn } from '../state/network'
+import { movesFor, whenStill } from '../state/page-moves'
+import { COPY, webImageSrc } from '../state/web-image'
+import type { LookedAt, PictureFacts } from './look-at'
+import { lookBeside } from './look-beside'
 
-export interface PictureFacts extends Look, Light {
-  /** Its width next to its height, and its width in px. */
-  ratio: number
-  size: number
-}
+export type { PictureFacts }
 /** 'gone' = it did not come. */
 type Known = PictureFacts | 'gone' | null
 
 const KEY = 'manga-shelf:pictures'
 /** Goes up when pictures are looked at in another way: each is looked at once more. */
 const EYES = 1
-/** Pictures that are remembered. */
-const MOST = 600
-const AT_ONCE = 8
+/** Pictures that are remembered: more than the walls of a visit show, or half of them would be opened and looked at anew each day. */
+const MOST = 1500
+/** So many come at the same time, and fewer while the page scrolls: much of what is passed is gone again before it is here. */
+const AT_ONCE = 8, WHILE_MOVING = 3
 /** One that has not come after so long keeps no other from coming any more: its site may be silent. */
 const PATIENCE_MS = 2000
-const SAVE_AFTER_MS = 1500
+/** They are written down together, once no other has come for so long. */
+const SAVE_AFTER_MS = 3000
 
 let kept: Map<string, PictureFacts> | null = null
 function known(): Map<string, PictureFacts> {
@@ -49,7 +47,19 @@ const gone = new Map<string, number>()
 const GONE_FOR_MS = 5 * 60_000
 const isGone = (src: string): boolean => Date.now() - (gone.get(src) ?? -Infinity) < GONE_FOR_MS
 const listeners = new Map<string, Set<() => void>>()
-const tell = (src: string): void => listeners.get(src)?.forEach((listener) => listener())
+/** While the page scrolls, pictures that come are shown a few at a time: each one alone has the window laid out and drawn once more. */
+const TOGETHER_MS = 120
+const news = new Set<string>()
+let telling = 0
+function tell(src: string): void {
+  news.add(src)
+  telling ||= window.setTimeout(() => {
+    const all = [...news]
+    news.clear()
+    telling = 0
+    for (const one of all) listeners.get(one)?.forEach((listener) => listener())
+  }, movesFor() ? TOGETHER_MS : 0)
+}
 const stateOf = (src: string | null): Known => (src ? known().get(src) ?? (isGone(src) ? 'gone' : null) : null)
 
 /** The name of a picture from the web, as the site has it, and how wide it was asked for. */
@@ -57,27 +67,41 @@ const fromWeb = (src: string): { url: string; width: number } | null => {
   const [, url, width] = /^manga:\/\/web\/([^?]+)(?:\?w=(\d+))?$/.exec(src) ?? []
   return url ? { url: decodeURIComponent(url), width: Number(width ?? 0) } : null
 }
-const idle = (): Promise<void> => new Promise((done) => { requestIdleCallback(() => done(), { timeout: 300 }) })
-let turn: Promise<unknown> = Promise.resolve()
-
+/** Opens the picture of a site itself, not a copy of it, and hands its smaller copies over to be kept. */
+async function lookAtCard(url: string, signal: AbortSignal): Promise<LookedAt> {
+  const looked = await lookBeside({ src: webImageSrc(url), name: url, copies: true }, signal)
+  await Promise.all(looked.copies.map(({ width, bytes }) => window.mangaShelf.keepSmallerPicture(url, width, bytes)))
+  return looked
+}
 async function look(src: string, signal: AbortSignal): Promise<void> {
-  const answer = await fetch(src, { signal })
-  if (!answer.ok) throw new Error(`The picture did not come (${answer.status})`)
-  const bitmap = await createImageBitmap(await answer.blob())
-  const mine = turn.then(idle).then(() => {
-    const ratio = bitmap.width / bitmap.height, { width, height } = smallSize(ratio), web = fromWeb(src)
-    const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!
-    context.imageSmoothingQuality = 'medium'
-    context.drawImage(bitmap, 0, 0, width, height)
-    // An enormous original: the next time a smaller copy comes.
-    if (web?.width && bitmap.width > web.width * 2) keepSmaller(web.url, web.width)
-    const { data } = context.getImageData(0, 0, width, height), facts = { ...(lookByEye(web?.url ?? src) ?? lookFor(data, width, height)), ratio, size: bitmap.width, ...lightOf(data, width, height) }
-    bitmap.close()
-    known().set(src, facts)
-    saving ||= window.setTimeout(save, SAVE_AFTER_MS)
-  })
-  turn = mine.catch(() => {})
-  await mine
+  const web = fromWeb(src)
+  const { facts } = await (web?.width === COPY.card ? lookAtCard(web.url, signal) : lookBeside({ src, name: web?.url ?? src, copies: false }, signal))
+  known().set(src, facts)
+  window.clearTimeout(saving)
+  saving = window.setTimeout(save, SAVE_AFTER_MS)
+}
+
+/** Covers that came larger than a strip needs them: they were looked at before there were copies. Theirs are made when nothing has moved for a while, one after another. */
+const uncopied = new Set<string>(), asked = new Set<string>()
+const COPY_AFTER_MS = 4000, BETWEEN_MS = 80
+let copying = 0
+async function copyNext(): Promise<void> {
+  const [url] = uncopied, rests = movesFor() || busy ? COPY_AFTER_MS : BETWEEN_MS
+  copying = 0
+  if (!url) return
+  if (rests === BETWEEN_MS) {
+    uncopied.delete(url)
+    await lookAtCard(url, new AbortController().signal).catch(() => { /* It is shown as it is again. */ })
+  }
+  copying ||= window.setTimeout(() => void copyNext(), rests)
+}
+/** For a picture that stands in a strip: `wide` is how wide it came. */
+export function cameWide(src: string, wide: number): void {
+  const web = fromWeb(src)
+  if (web?.width !== COPY.strip || wide < COPY.strip * 1.5 || asked.has(web.url)) return
+  asked.add(web.url)
+  uncopied.add(web.url)
+  copying ||= window.setTimeout(() => void copyNext(), COPY_AFTER_MS)
 }
 
 /** Who waits for a picture: the elements it is for, null where it does not matter where that stands. */
@@ -118,8 +142,14 @@ function wakeOnMove(): void {
 
 /** How many of those on their way hold up the others. */
 let busy = 0
+/** More begin once the page stands still. */
+let isHeld = false
 function next(): void {
   while (busy < AT_ONCE && queue.length) {
+    if (busy >= WHILE_MOVING && movesFor()) {
+      if (!isHeld) { isHeld = true; whenStill(() => { isHeld = false; next() }) }
+      return
+    }
     const src = nearest()
     if (!src) return wakeOnMove()
     // Nobody waits for it any more, or it is here.

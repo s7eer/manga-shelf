@@ -155,13 +155,13 @@ describe('rows in English', () => {
     expect(measured.words).toEqual(['The', 'book', 'is', 'very', 'good'])
     expect(measured.words.map((_, at) => measured.ends(at))).toEqual([1, 0, 1, 1, 0])
   })
-  it('keeps ? and ! behind their word, or apart when they are small', () => {
-    const marks = new Measured('Really?!', (text) => text.length * 0.5, 'marks', { language: 'en' })
-    expect(marks.hasMarks).toBe(true)
-    expect(marks.text(0, marks.words.length)).toBe('Really?!')
-    const rows = setWords('Really?!', room(46, 80, [8, 25, 38, 55]), LETTERS, options).rows.map(({ text }) => text)
-    expect(rows.join(' ').replace(/\s/g, '')).toBe('Really?!')
-    expect(rows.some((row) => /[?!]/.test(row))).toBe(true)
+  it('never gives marks a row of their own, however narrow the bubble is', () => {
+    expect(new Measured('Really?!', (text) => text.length * 0.5, 'marks', { language: 'en' }).hasMarks).toBe(false)
+    for (const text of ['Really?!', 'You know what…?', 'Hard to starboard!!!', 'Some of ye look familiar…', 'Maybe?']) {
+      const rows = setWords(text, room(46, 80, [8, 25, 38, 55]), LETTERS, options).rows.map((row) => row.text)
+      expect(rows.join('').replace(/[\s-]/g, '')).toBe(text.replace(/\s/g, ''))
+      expect(rows.every((row) => /\p{L}/u.test(row))).toBe(true)
+    }
   })
 })
 

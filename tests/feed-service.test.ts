@@ -239,6 +239,21 @@ describe('the order that was given', () => {
     expect(titles(await service.feed(NEW, 10))[0]).toBe('Brand new here')
   })
 
+  it('is not worked out again for somebody who only scrolls on, until something comes', async () => {
+    const sites = new PlayedSites({ info: site(A, 'en'), pages: [many(A, 'First', 40, 1)] })
+    const { service } = play(sites)
+    await service.feed(NEW, 10)
+    await pass(1000)
+    const first = await service.feed(NEW, 10), further = await service.feed(NEW, 20)
+    expect(further.works).toHaveLength(20)
+    // The very same works: nothing was judged, put in order or said once more.
+    expect(further.works.slice(0, 10).every((one, at) => one === first.works[at])).toBe(true)
+    await pass(61_000)
+    const later = await service.feed(NEW, 20)
+    expect(later.works[0]).not.toBe(first.works[0])
+    expect(later.works).toEqual(further.works)
+  })
+
   it('is made anew when somebody asks for it', async () => {
     const sites = new PlayedSites({ info: site(A, 'en'), pages: [many(A, 'First', 40, 1)] })
     const { service, told } = play(sites)
