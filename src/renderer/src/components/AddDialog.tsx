@@ -39,9 +39,11 @@ const describeScan = (scan: ScanResult): string => {
 function describeSkipped(scans: ScanResult[]): string | null {
   const names = scans.flatMap((scan) => scan.skipped ?? []).map((name) => name.split(/[\\/]/).pop()!)
   const more = names.length > 3 ? ` and ${names.length - 3} more` : ''
+  const pictures = scans.reduce((sum, scan) => sum + (scan.picturesLeft ?? 0), 0)
   const beyond = scans.reduce((sum, scan) => sum + (scan.beyond ?? 0), 0)
   return [
     names.length ? `${plural(names.length, 'file')} left out: ${names.slice(0, 3).join(', ')}${more}.` : '',
+    pictures ? `${plural(pictures, 'picture')} left out.` : '',
     beyond ? `${plural(beyond, 'more folder')} not looked at. Choose a smaller folder to see the rest.` : ''
   ].filter(Boolean).join(' ') || null
 }

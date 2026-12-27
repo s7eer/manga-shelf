@@ -1,7 +1,7 @@
 /**
  * One work in the downloads panel: a heading with the work's title, source and
  * chapter count, then one row per chapter with its status, page progress, the
- * failure reason with Retry, and Cancel for chapters that are queued or downloading.
+ * failure reason with Try again, and Cancel for chapters that are queued or downloading.
  */
 import { useState } from 'react'
 import type { SourceDownloadJobState } from '../../../shared/sources'
@@ -138,7 +138,7 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
         {failed.length > 1 && (
           <>
             <button type="button" className="dl-group-cancel" data-testid="source-download-retry-all" onClick={() => onRetry(failed.map((job) => job.id))}>
-              Retry {failed.length} failed
+              Try again: {failed.length} failed
             </button>
             <button type="button" className="dl-group-cancel" data-testid="source-download-remove-all" onClick={() => onCancel(failed.map((job) => job.id))}>
               Remove {failed.length} failed chapters

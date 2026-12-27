@@ -58,6 +58,8 @@ async function chaptersAmong(folders: string[]): Promise<string[]> {
 /** The works in a folder: the folder itself, the folders inside that are works of their own, and what lies loose beside those. */
 async function scanWorks(folder: string): Promise<ScanResult[]> {
   const own = await scanFolder(folder)
+  const loosePictures = own.picturesLeft ?? 0
+  if (loosePictures) delete own.picturesLeft
   const { works, books } = await readChapterFolder(folder)
   const names = works.sort(naturalCompare).slice(0, MOST_WORKS)
   if (works.length > names.length) own.beyond = works.length - names.length
@@ -71,7 +73,9 @@ async function scanWorks(folder: string): Promise<ScanResult[]> {
   // Nothing at all: the empty answer stands for the folder.
   if (!mine.length && !others.length) return [own]
   // The folder itself comes first, when it is a work or has something to say.
-  return mine[0]?.rootPath === own.rootPath && !mine[0].loose ? [...mine, ...inOrder(others)] : inOrder([...mine, ...others])
+  const result = mine[0]?.rootPath === own.rootPath && !mine[0].loose ? [...mine, ...inOrder(others)] : inOrder([...mine, ...others])
+  if (loosePictures && result.length) result[0] = { ...result[0], picturesLeft: (result[0].picturesLeft ?? 0) + loosePictures }
+  return result
 }
 
 /** The works of one folder further in, and the novels beside them. */
@@ -172,7 +176,12 @@ async function scanSideBySide(scan: ScanResult): Promise<ScanResult[]> {
   const pictures = new Set(scan.chapters.flatMap((chapter) => [chapter, ...chapter.variants]).filter((entry) => entry.kind === 'images').map((entry) => join(scan.rootPath, entry.file)))
   const folders = [...pictures], chapters = await chaptersAmong(folders)
   const works = [...await Promise.all(folders.filter((path) => !chapters.includes(path)).map((path) => scanFolder(path))), ...await scanFiles(paths.filter((path) => !pictures.has(path)), chapters)]
-  if (works.length && (scan.skipped?.length || scan.beyond)) works[0] = { ...works[0], skipped: [...(works[0].skipped ?? []), ...(scan.skipped ?? [])], beyond: scan.beyond }
+  if (works.length && (scan.skipped?.length || scan.beyond || scan.picturesLeft)) works[0] = {
+    ...works[0],
+    ...(scan.skipped?.length ? { skipped: [...(works[0].skipped ?? []), ...scan.skipped] } : {}),
+    ...(scan.beyond !== undefined ? { beyond: scan.beyond } : {}),
+    ...(scan.picturesLeft ? { picturesLeft: (works[0].picturesLeft ?? 0) + scan.picturesLeft } : {})
+  }
   return works
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ANILIST_DEVELOPER_URL, ANILIST_PIN_REDIRECT, type AniListStatus } from '../../../shared/anilist'
+import { ANILIST_DEVELOPER_URL, ANILIST_PIN_REDIRECT, type AniListStatus, type AniListSyncState } from '../../../shared/anilist'
 import type { ComicVineStatus } from '../../../shared/online'
 import { plural } from '../components/common'
 import { useLibrary } from '../state/library'
@@ -105,10 +105,15 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
   const [good, setGood] = useState(false)
   /** Somebody has changed the field already: an answer on its way must not write over it. */
   const typed = useRef(false)
+  /** The last news of syncing, kept even if it came before the first status. */
+  const sync = useRef<AniListSyncState | null>(null)
 
   useEffect(() => {
     void window.mangaShelf.getAniListStatus().then((value) => {
-      setStatus(value)
+      const heard = sync.current
+      setStatus((old) => old ?? (heard ? {
+        ...value, pendingSync: heard.pending, lastSyncError: heard.lastError, lastSyncedAt: heard.lastSyncedAt
+      } : value))
       if (!typed.current) setClientId(value.clientId ?? '')
     }).catch(() => setStatus({
       clientId: null, connected: false, userName: null, secureStorage: false, pendingSync: 0, lastSyncError: null, lastSyncedAt: null
@@ -118,6 +123,7 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
   // Pending count and retry errors arrive from the main process while the page is open.
   useEffect(() => {
     return window.mangaShelf.onAniListSync((state) => {
+      sync.current = state
       setStatus((old) => old && {
         ...old,
         pendingSync: state.pending,

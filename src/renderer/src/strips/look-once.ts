@@ -176,6 +176,12 @@ export function shapeSeen(url: string): number | null {
   return [`${src}?w=480`, `${src}?w=720`, src].map((one) => known().get(one)?.ratio).find((ratio) => ratio !== undefined) ?? null
 }
 
+/** The picture did not come when it was asked for, and is not asked again for a while. */
+export function pictureGone(url: string): boolean {
+  const src = `manga://web/${encodeURIComponent(url)}`
+  return [`${src}?w=480`, `${src}?w=720`, src].some((one) => isGone(one))
+}
+
 /** The first of these pictures that comes: key art, or else the cover. `gone` = there is none, or none came. */
 export function useFirstPicture(first: string | null, second: string | null, on?: RefObject<Element | null>): { src: string | null; facts: PictureFacts | null; gone: boolean } {
   const one = usePicture(first, on), other = usePicture(!first || one === 'gone' ? second : null, on)

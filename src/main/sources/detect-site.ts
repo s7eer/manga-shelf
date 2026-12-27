@@ -103,7 +103,8 @@ class Stop extends Error {
 const tooMany = (count: number, total: number): boolean => count >= 3 && count >= total * 0.2
 
 const problemOf = (error: unknown): SiteProblem | null =>
-  error instanceof LookupError && error.code === 'human-check' ? 'human-check' : null
+  error instanceof LookupError && error.code === 'certificate' ? 'certificate'
+    : error instanceof LookupError && error.code === 'human-check' ? 'human-check' : null
 
 /** Is nothing of it asked for on the pages of the site, but all of it at a name below: "https://api.{host}/works"? Then its start page is not needed, and says nothing about it. */
 const isBelowSite = ({ list, search, work, chapters, pages }: SiteRecipe, base: string): boolean =>
@@ -130,7 +131,8 @@ export async function checkSite(input: string, options: AddedSiteOptions, onStep
     isText: async (url) => { const text = await reader().novelChapter(url); return lengthOf(text) >= MIN_LETTERS && !isScrambled(text) }
   }
   const human = <T>(fallback: T) => (error: unknown): T => {
-    if (problemOf(error)) throw new Stop('human-check')
+    const problem = problemOf(error)
+    if (problem) throw new Stop(problem)
     turnedAway ||= error instanceof LookupError && error.code === 'refused'
     return fallback
   }
@@ -316,7 +318,7 @@ async function findList(site: AddedSiteConnector, recipe: SiteRecipe, base: stri
     const works: FoundWork[][] = []
     for (const page of [1, 2]) {
       const url = new URL(list.replace('{n}', String(page)), `${base}/`).href
-      const html = await site.page(url, 'list').catch((error) => { if (problemOf(error)) throw new Stop('human-check'); return '' })
+      const html = await site.page(url, 'list').catch((error) => { const problem = problemOf(error); if (problem) throw new Stop(problem); return '' })
       works.push(html ? findWorks(html, url, recipe.works)?.works ?? [] : [])
       if (works[0].length < 6) break
     }

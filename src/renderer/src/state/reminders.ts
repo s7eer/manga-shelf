@@ -15,6 +15,7 @@ import { ownWorksNow } from '../calendar/useOwnWorks'
 import { showNotice } from '../components/Notices'
 import { shortName } from '../sites/names'
 import { calendarNow, lookAtCalendar, onCalendarNews, readCalendar } from './calendar'
+import { firstReading } from './first-reading'
 import { hasBackend, readSet, useLibrary } from './library'
 import { isReading, useNav, type Route } from './nav'
 import { isInSight, onSight } from './sight'
@@ -42,8 +43,9 @@ let checkNow = (): void => {}
 function load(): Promise<void> {
   if (!hasBackend()) return Promise.resolve()
   return (loaded ??= (async () => {
-    window.mangaShelf.onReminders(put)
-    put(await window.mangaShelf.getReminders().catch(() => []))
+    const reading = firstReading(put)
+    window.mangaShelf.onReminders(reading.heard)
+    reading.answered(await window.mangaShelf.getReminders().catch(() => []))
   })())
 }
 

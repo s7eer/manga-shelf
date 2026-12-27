@@ -24,6 +24,7 @@ export type LookupErrorCode =
   | 'locked'
   | 'moved'
   | 'down'
+  | 'certificate'
   | 'refused'
   | 'closed'
   | 'other-page'
@@ -116,6 +117,7 @@ const MESSAGES: Record<LookupErrorCode, string> = {
   locked: 'This chapter is locked on its site. It may need an account there, or open later.',
   moved: 'This site has a new address now. Add it in Sites; the series you follow there stay.',
   down: 'The site is down or being repaired at the moment. Try again later.',
+  certificate: 'This site cannot prove that it is the real one (its certificate is not valid), so the app does not open it.',
   refused: 'The site does not let Manga Shelf read this. It may still open in your browser.',
   closed: 'This site has closed.',
   'other-page': 'Another page is at this address now. The site may have moved or closed, or your internet provider may block it.'

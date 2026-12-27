@@ -82,7 +82,7 @@ export async function scanFolder(path: string, editions: EditionFolder[] = [], n
   // A folder of books is a novel. Beside comics, only books that are comics themselves belong to the series.
   const books = found.pictures || !found.books.length ? null
     : await scanBooks(rootPath, entries.length ? found.books.filter((name) => /\.epub$/i.test(name)) : found.books, folderName)
-  if (books?.chapters.length && !entries.length) return withoutNotes({ ...books, skipped: [...(books.skipped ?? []), ...books.comics, ...found.unreadable] })
+  if (books?.chapters.length && !entries.length) return withoutNotes({ ...books, skipped: [...(books.skipped ?? []), ...books.comics, ...found.unreadable], ...(found.picturesLeft ? { picturesLeft: found.picturesLeft } : {}) })
   if (books && !novel) {
     entries.push(...books.comics.map((name) => ({ name, kind: 'zip' as const })))
     found.unreadable.push(...books.problems.map((problem) => problem.file), ...new Set(books.chapters.map((chapter) => splitNovelFile(chapter.file)!.name)))
@@ -93,13 +93,14 @@ export async function scanFolder(path: string, editions: EditionFolder[] = [], n
     folderName,
     chapters: await withEditions(chapters, configured),
     suggestedVolumeMap: knownVolumeMap(folderName),
-    ...(found.unreadable.length ? { skipped: found.unreadable } : {})
+    ...(found.unreadable.length ? { skipped: found.unreadable } : {}),
+    ...(found.picturesLeft ? { picturesLeft: found.picturesLeft } : {})
   }
 }
 
 /** Only what a scan result is made of, and `skipped` only when there is something in it. */
-function withoutNotes({ rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, skipped = [] }: ScanResult): ScanResult {
-  return { rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, ...(skipped.length ? { skipped } : {}) }
+function withoutNotes({ rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, skipped = [], picturesLeft }: ScanResult): ScanResult {
+  return { rootPath, folderName, chapters, suggestedVolumeMap, suggestedKind, ...(skipped.length ? { skipped } : {}), ...(picturesLeft ? { picturesLeft } : {}) }
 }
 
 /** A folder that is one chapter: its pictures lie in it. A whole drive has no name. */

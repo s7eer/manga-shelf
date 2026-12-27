@@ -27,6 +27,7 @@ const STATES: Record<Exclude<TakingState, 'running'>, string> = {
   'bad-address': 'Not a public web address',
   'already-added': 'Already yours',
   unreachable: 'Did not answer',
+  certificate: 'Certificate not valid',
   'human-check': 'Asks for proof that you are human',
   refused: 'Does not allow apps',
   'explicit-site': 'Mostly adult series',

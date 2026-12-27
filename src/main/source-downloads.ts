@@ -154,7 +154,7 @@ const codeOf = (error: unknown): LookupErrorCode | undefined => (error instanceo
 const waitOf = (error: unknown): WaitsFor | null => (error instanceof NoPageError ? 'pictures' : waitsFor(codeOf(error)))
 
 /** The site is closed to the app, its pictures do not come, or the drive takes nothing: the next chapter would fare no better. */
-const nextWouldFail = (error: unknown): boolean => isFolderTrouble(error) || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site', 'moved', 'down', 'refused', 'closed'].includes(codeOf(error) ?? '')
+const nextWouldFail = (error: unknown): boolean => isFolderTrouble(error) || ['offline', 'timeout', 'rate-limited', 'human-check', 'server', 'no-site', 'moved', 'down', 'certificate', 'refused', 'closed'].includes(codeOf(error) ?? '')
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (unit-tested)                                         */
@@ -217,6 +217,7 @@ export function downloadProblem(error: unknown): string {
       case 'locked': return 'This chapter is locked on its site.'
       case 'moved': return 'The site has another address now. Give it the new one in Sites.'
       case 'down': return 'The site is down or being repaired. Try again later.'
+      case 'certificate': return 'This site cannot prove that it is the real one (its certificate is not valid), so the app does not open it.'
       case 'refused': return 'The site does not let Manga Shelf have this chapter.'
       case 'closed': return 'The site has closed.'
       default: return 'The site had a problem answering.'

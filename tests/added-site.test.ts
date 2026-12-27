@@ -123,6 +123,10 @@ describe('checkSite', () => {
     expect((await checkSite('fake-site.com', { ...options(), fetch: start })).site!.recipe.search).toBeNull()
   })
   it('says when a site does not answer', async () => expect((await checkSite('gone.com', options())).problem).toBe('unreachable'))
+  it('says when a site cannot prove it is the real one', async () => {
+    const fetch = async () => { throw new Error('net::ERR_CERT_AUTHORITY_INVALID') }
+    expect(await checkSite('unknown-cert.example', { ...options(), fetch })).toMatchObject({ ok: false, problem: 'certificate' })
+  })
 })
 
 describe('a list of chapters with holes', () => {

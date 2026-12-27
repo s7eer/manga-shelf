@@ -95,6 +95,16 @@ describe('chosen folders', () => {
     const [scan] = await scanChosen([lay(['a.mobi', 'b.azw3', 'Chapter 1.tar.gz', 'notes.html'])], covers)
     expect([scan.chapters.length, scan.skipped?.sort()]).toEqual([0, ['Chapter 1.tar.gz', 'a.mobi', 'b.azw3']])
   })
+  it('counts the loose pictures it left beside chapters, and says nothing about empty folders', async () => {
+    const root = lay(['Story/Chapter 1/', 'Story/Chapter 2/', 'Story/1.png', 'Story/2.png'])
+    mkdirSync(join(root, 'Story', 'Empty Folder'), { recursive: true })
+    const [scan] = await scanChosen([join(root, 'Story')], covers)
+    expect([scan.folderName, scan.chapters.length, scan.picturesLeft]).toEqual(['Story', 2, 2])
+    const many = lay(['Shelf/Alpha/ch1.cbz', 'Shelf/Beta/ch1.cbz', 'Shelf/one.png'])
+    mkdirSync(join(many, 'Shelf', 'Nowhere'), { recursive: true })
+    const scans = await scanChosen([join(many, 'Shelf')], covers)
+    expect([scans.map((one) => one.folderName), scans.reduce((sum, one) => sum + (one.picturesLeft ?? 0), 0)]).toEqual([['Alpha', 'Beta'], 1])
+  })
 })
 
 describe('the folder of a single chapter', () => {

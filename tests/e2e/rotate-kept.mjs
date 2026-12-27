@@ -196,12 +196,18 @@ part('home', async () => {
   } })
   running = app
   await page.waitForSelector('#resume', { timeout: 20_000 })
+  const LEAVES = '#hero-book .hero-leaf.is-turning img, #hero-book .hero-leaf.is-near img'
+  const leafSrcs = () => page.evaluate((selector) => [...document.querySelectorAll(selector)].map((image) => image.src), LEAVES)
+  await page.waitForFunction((selector) => {
+    const images = [...document.querySelectorAll(selector)]
+    return images.length >= 1 && images.every((image) => image.complete && image.naturalWidth > 0)
+  }, LEAVES, { timeout: 20_000 })
+  const beforeLetters = await leafSrcs()
   await page.click('#resume')
   await page.waitForFunction(() => document.querySelectorAll('#spread .page-button canvas').length > 0, null, { timeout: 20_000 })
   await page.keyboard.press('t')
   await page.waitForFunction(() => document.querySelector('#spread .page-translate canvas') && !document.querySelector('#translate.is-working') && !document.querySelector('#translate-note'), null, { timeout: 20_000 })
   await goHome(page)
-  const LEAVES = '#hero-book .hero-leaf.is-turning img, #hero-book .hero-leaf.is-near img'
   const pictures = async (before = null) => {
     await page.waitForFunction(([selector, was]) => {
       const images = [...document.querySelectorAll(selector)]
@@ -215,7 +221,7 @@ part('home', async () => {
       return canvas.toDataURL('image/jpeg')
     }), LEAVES)
   }
-  const withTranslation = await pictures()
+  const withTranslation = await pictures(beforeLetters)
   const beforeSrcs = await page.evaluate((selector) => [...document.querySelectorAll(selector)].map((image) => image.src), LEAVES)
   await page.click('#resume')
   await page.waitForSelector('#spread .page-button canvas', { timeout: 20_000 })

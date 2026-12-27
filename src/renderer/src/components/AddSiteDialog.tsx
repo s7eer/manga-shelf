@@ -87,6 +87,8 @@ function AddSiteForm({ moving, known, list, wrong, onClose, onAdded }: Pick<Cont
   const [opening, setOpening] = useState<'kept' | 'any' | null>(list && 'kept')
   const [trouble, setTrouble] = useState(wrong ? listProblem(wrong.problem, wrong.line) : '')
   const [name, setName] = useState('')
+  /** Somebody has typed the name already: the answer of the check must not write over it. */
+  const typedName = useRef(false)
   const [unsaved, setUnsaved] = useState(false)
   const error = unsaved ? 'The site could not be saved. Try again.' : broken ? 'The check could not be finished. Try again.' : ''
   const [removed, setRemoved] = useState<SiteInfo[]>([])
@@ -100,7 +102,7 @@ function AddSiteForm({ moving, known, list, wrong, onClose, onAdded }: Pick<Cont
   }, [])
   useEffect(() => { if (known && !checking && !result) void startSiteCheck(moving?.id ?? null, known) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const found = result?.site?.name
-  useEffect(() => { if (found) setName(moving?.name ?? found) }, [found, moving?.name])
+  useEffect(() => { if (found && !typedName.current) setName(moving?.name ?? found) }, [found, moving?.name])
 
   /** False when it looks as if a site lies there. `at`: none = the person chooses a file. */
   const lookForList = async (what: 'kept' | 'any', at?: string, row?: string): Promise<boolean> => {
@@ -151,7 +153,7 @@ function AddSiteForm({ moving, known, list, wrong, onClose, onAdded }: Pick<Cont
         {result.gaps && <p className="site-quality" data-testid="site-gaps">Some chapters are missing from its lists.</p>}
         {!moving && (
           <label className="add-label">Name
-            <input type="text" maxLength={60} dir="auto" value={name} data-testid="site-name" onChange={(event) => setName(event.target.value)} />
+            <input type="text" maxLength={60} dir="auto" value={name} data-testid="site-name" onChange={(event) => { typedName.current = true; setName(event.target.value) }} />
           </label>
         )}
         {result.partly && <p className="site-quality" data-testid="site-partly">Some of its chapters did not open.</p>}
@@ -195,7 +197,7 @@ function AddSiteForm({ moving, known, list, wrong, onClose, onAdded }: Pick<Cont
         <button type="submit" className="button" disabled={busy || !address.trim()} data-testid="site-check">{busy ? 'Checking…' : 'Check'}</button>
         {busy && <button type="button" className="reader-control" data-testid="site-stop" onClick={() => { forgetOpening(); setOpening(null); if (checking) stopSiteCheck() }}>Stop</button>}
         {!moving && !busy && <button type="button" className="reader-control" data-testid="open-list-file" onClick={() => void lookForList('any')}>Open a file&#8230;</button>}
-        {(result?.problem === 'human-check' || result?.problem === 'refused') && (
+        {(result?.problem === 'human-check' || result?.problem === 'refused' || result?.problem === 'certificate') && (
           <a className="reader-control" href={/^https?:/i.test(address) ? address : `https://${address}`} target="_blank" rel="noreferrer">Open in browser</a>
         )}
       </div>

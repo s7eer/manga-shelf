@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { languageOf, type LanguageId } from '../../../shared/languages/index'
 import type { KnownName } from '../../../shared/translate'
 import { presentError } from '../../../shared/errors'
@@ -83,21 +83,24 @@ export function NamesBook({ work }: { work: string }) {
 function NameRow({ entry, language, onSave }: { entry: KnownName; language: LanguageId; onSave(name: string, written: string | null): Promise<boolean> }) {
   const row = languageOf(language)
   const [text, setText] = useState(entry.written)
-  useEffect(() => setText(entry.written), [entry.written])
+  /** Somebody has typed here: an answer on its way must not write over it. */
+  const typed = useRef(false)
+  useEffect(() => { if (!typed.current) setText(entry.written) }, [entry.written])
   const save = (): void => {
     const wanted = text.trim()
+    typed.current = false
     if (!wanted) setText(entry.written)
-    else if (wanted !== entry.written) void onSave(entry.name, wanted).then((done) => { if (!done) setText(entry.written) })
+    else if (wanted !== entry.written) void onSave(entry.name, wanted).then((done) => { if (!done && !typed.current) setText(entry.written) })
   }
   return (
     <li className="novel-name">
       <bdi>{entry.name}</bdi>
       <input type="text" dir={row.direction} lang={row.id} maxLength={60} value={text} aria-label={`${entry.name} in ${row.name}`} spellCheck={false}
-        onChange={(event) => setText(event.target.value)} onBlur={save}
+        onChange={(event) => { typed.current = true; setText(event.target.value) }} onBlur={save}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
           // Escape takes the change back and does not leave the page.
-          if (event.key === 'Escape') { event.preventDefault(); setText(entry.written) }
+          if (event.key === 'Escape') { typed.current = false; event.preventDefault(); setText(entry.written) }
         }} />
       <button type="button" className="bookmark-remove" aria-label={`Remove ${entry.name}`} title="Remove this name" onClick={() => void onSave(entry.name, null)}>&#215;</button>
     </li>

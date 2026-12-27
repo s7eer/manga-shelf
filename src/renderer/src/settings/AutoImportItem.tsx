@@ -3,6 +3,7 @@ import { isLoose } from '../../../shared/loose-files'
 import type { AppSettings, Library } from '../../../shared/types'
 import { FolderPath } from '../components/common'
 import { showNotice } from '../components/Notices'
+import { firstReading } from '../state/first-reading'
 import { hasBackend, useLibrary } from '../state/library'
 import { Item } from './parts'
 
@@ -26,8 +27,10 @@ export function AutoImportItem({ settings, off, save, onSettings }: {
   const folder = settings?.autoImportFolder
   useEffect(() => {
     if (!hasBackend()) return
-    void window.mangaShelf.getAutoImportLeftOut().then(setLeftOut).catch(() => undefined)
-    return window.mangaShelf.onAutoImportLeftOut(setLeftOut)
+    const reading = firstReading(setLeftOut)
+    void window.mangaShelf.getAutoImportLeftOut().then(reading.answered).catch(() => undefined)
+    const off = window.mangaShelf.onAutoImportLeftOut(reading.heard)
+    return () => { reading.stop(); off() }
   }, [])
   const change = (next: () => Promise<AppSettings | null>) => () => void save(async () => {
     const saved = await next()

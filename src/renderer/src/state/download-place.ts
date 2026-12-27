@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { samePath, type DownloadFolderStatus } from '../../../shared/download-folders'
 import { presentError } from '../../../shared/errors'
+import { firstReading } from './first-reading'
 import { hasBackend } from './library'
 
 export interface DownloadPlace {
@@ -25,11 +26,11 @@ export function useDownloadPlace(wanted: boolean): DownloadPlace {
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     if (!wanted || !hasBackend()) return
-    let left = false
-    void window.mangaShelf.getSettings().then((settings) => { if (!left) setFolder(settings.webDownloadFolder ?? null) }).catch(() => undefined)
-    void window.mangaShelf.getDownloadFolders().then((list) => { if (!left) setFolders(list) }).catch(() => undefined)
-    const off = window.mangaShelf.onDownloadFolders(setFolders)
-    return () => { left = true; off() }
+    const reading = firstReading(setFolders)
+    void window.mangaShelf.getSettings().then((settings) => { if (!reading.stopped) setFolder(settings.webDownloadFolder ?? null) }).catch(() => undefined)
+    void window.mangaShelf.getDownloadFolders().then(reading.answered).catch(() => undefined)
+    const off = window.mangaShelf.onDownloadFolders(reading.heard)
+    return () => { reading.stop(); off() }
   }, [wanted])
   const choose = useCallback(async () => {
     setError(null)

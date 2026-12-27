@@ -44,7 +44,7 @@ interface Props extends SheetCalls {
 function troubleOf({ closed }: SourceInfo, state: FeedSite | undefined, offer: OfferFrom | undefined): [why: string, press?: string] | null {
   if (closed) return ['Closed']
   if (state?.state !== 'silent') return null
-  return state.trouble?.movedTo || offer?.other === 'address' ? ['Moved', 'See where'] : state.trouble?.shut ? ['Refused', 'See why'] : ['No answer', offer ? 'See why' : 'Try again']
+  return state.trouble?.movedTo || offer?.other === 'address' ? ['Moved', 'See where'] : state.trouble?.certificate ? ['Not trusted', 'See why'] : state.trouble?.shut ? ['Refused', 'See why'] : ['No answer', offer ? 'See why' : 'Try again']
 }
 
 /** The line at the foot of the sheet (.sheet-foot). */
@@ -81,7 +81,7 @@ export function SitesSheet({ id, sites, choice, states, art, offers, news, plate
   const plan = useMemo<SheetPlan<SourceInfo> | null>(() => room && planSheet(sites, room), [sites, room])
   const from = sitesFor(sites, choice), on = new Set(from.map((site) => site.id)), whole = from.length === sites.length, isAll = !choice.sites && whole
   const press = (site: SourceInfo) => {
-    const { state, trouble } = states.get(site.id) ?? {}, isElse = !!site.closed || !!trouble?.movedTo || !!trouble?.shut || offers.has(site.id)
+    const { state, trouble } = states.get(site.id) ?? {}, isElse = !!site.closed || !!trouble?.movedTo || !!trouble?.shut || !!trouble?.certificate || offers.has(site.id)
     if (state === 'silent' && !isElse) return onAgain(site.id)
     // What is wrong with a site is said where it is shown alone.
     onChoose(chooseSites(sites, choice, [site.id], state === 'silent' || !!site.closed))

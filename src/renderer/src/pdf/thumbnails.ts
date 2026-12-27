@@ -196,9 +196,46 @@ function useThumbVersion() {
   )
 }
 
+/** Making a thumbnail waits until the page has stopped moving: a long scroll passes hundreds of cards. */
+const REST_MS = 250
+let scrolling = false
+let restTimer = 0
+const resting = new Set<() => void>()
+let watchingScroll = false
+function watchScroll(): void {
+  if (watchingScroll || typeof window === 'undefined') return
+  watchingScroll = true
+  window.addEventListener('scroll', () => {
+    scrolling = true
+    window.clearTimeout(restTimer)
+    restTimer = window.setTimeout(() => {
+      scrolling = false
+      for (const tell of resting) tell()
+      resting.clear()
+    }, REST_MS)
+  }, { passive: true, capture: true })
+}
+function onRest(tell: () => void): () => void {
+  watchScroll()
+  if (!scrolling) return () => {}
+  resting.add(tell)
+  return () => { resting.delete(tell) }
+}
+const nearTell = new Map<Element, (near: boolean) => void>()
+let nearObserver: IntersectionObserver | null = null
+function observeNear(element: Element, tell: (near: boolean) => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') { tell(true); return () => {} }
+  nearObserver ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) nearTell.get(entry.target)?.(entry.isIntersecting)
+  }, { rootMargin: '200px' })
+  nearTell.set(element, tell)
+  nearObserver.observe(element)
+  return () => { nearTell.delete(element); nearObserver?.unobserve(element) }
+}
+
 /**
  * URL of a chapter's page-1 thumbnail. Generation starts only once `ref` is on
- * screen (or immediately when no ref is given).
+ * screen (or immediately when no ref is given), and not while the page moves.
  */
 export function useThumbnail(
   series: Series | undefined,
@@ -211,26 +248,34 @@ export function useThumbnail(
   const web = series?.web && (series.web.thumbnail || !chapter?.absolutePath) ? series.web : undefined
   const name = series && chapter && !web && chapter.kind !== 'text' ? thumbName(series.id, chapter) : null
   const here = !!name && known.has(name)
-  const [visible, setVisible] = useState(!ref)
+  useEffect(() => { watchScroll() }, [])
 
   useEffect(() => {
-    if (!ref) return
+    if (!series || !chapter || !name || here || !window.mangaShelf?.saveThumbnail) return
+    if (!ref) {
+      if (!scrolling) { void ensureThumbnail(series, chapter); return }
+      return onRest(() => { void ensureThumbnail(series, chapter) })
+    }
     const element = ref.current
     if (!element) return
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setVisible(true)
-        observer.disconnect()
+    let near = false, done = false, waiting = false, offRest: (() => void) | null = null
+    let unobserve = (): void => {}
+    const start = (): void => {
+      if (done || !near) return
+      if (scrolling) {
+        if (waiting) return
+        waiting = true
+        offRest = onRest(() => { waiting = false; offRest = null; start() })
+        return
       }
-    }, { rootMargin: '200px' })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [ref, name])
-
-  useEffect(() => {
-    if (!visible || !series || !chapter || !name || here || !window.mangaShelf?.saveThumbnail) return
-    void ensureThumbnail(series, chapter)
-  }, [visible, series, chapter, name, here])
+      done = true
+      unobserve()
+      if (offRest) { offRest(); offRest = null }
+      void ensureThumbnail(series, chapter)
+    }
+    unobserve = observeNear(element, (isNear) => { near = isNear; if (near) start() })
+    return () => { unobserve(); if (offRest) offRest() }
+  }, [ref, series, chapter, name, here])
 
   if (web) return web.thumbnail && chapter ? webCoverUrl(web.thumbnail) : null
   return here ? thumbUrl(name) : null

@@ -32,14 +32,17 @@ const MOST_BOOKS = 9
 
 /** The works that were read last, without the one in front and without those that are read to their end. */
 function booksOf(library: Library, lead: string | undefined): Book[] {
-  return library.series
+  const ordered = library.series
     .filter((series) => series.id !== lead && library.progress[series.id] && !isOffHome(series, library.progress[series.id]))
     .sort((a, b) => lastReadFirst(library.progress[a.id].updatedAt, library.progress[b.id].updatedAt))
-    .flatMap((series): Book[] => {
-      const next = nextUp(series, library.progress[series.id], readSet(library, series.id))
-      return next && next.step !== 'done' && next.step !== 'start' ? [{ series, next, readAt: library.progress[series.id].updatedAt, no: shortNo(next), news: null }] : []
-    })
-    .slice(0, MOST_BOOKS)
+  const books: Book[] = []
+  for (const series of ordered) {
+    const next = nextUp(series, library.progress[series.id], readSet(library, series.id))
+    if (!next || next.step === 'done' || next.step === 'start') continue
+    books.push({ series, next, readAt: library.progress[series.id].updatedAt, no: shortNo(next), news: null })
+    if (books.length === MOST_BOOKS) break
+  }
+  return books
 }
 /** In digits only so many letters can be told apart. */
 const shortNo = ({ chapter }: NextUp): string | null => { const no = numberOf(chapter); return no && no.length <= 7 ? no : null }

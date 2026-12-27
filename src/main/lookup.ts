@@ -50,7 +50,7 @@ export function classifyError(error: unknown, cancelled = false): LookupErrorCod
   if (/TimeoutError|ETIMEDOUT|ERR_TIMED_OUT|timed out/i.test(text)) return 'timeout'
   if (OFFLINE.test(text)) return 'offline'
   if (/AbortError/.test(text)) return 'timeout'
-  if (/ERR_CERT_/.test(text)) return 'down'
+  if (/ERR_CERT_/.test(text)) return 'certificate'
   return 'server'
 }
 

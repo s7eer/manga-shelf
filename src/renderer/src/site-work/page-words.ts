@@ -13,9 +13,10 @@ export const spokenLanguage = (language: string): string => (language === 'multi
 export function silentWords(site: string, code: string | null, message: string): string {
   switch (code) {
     case null: return `${site} has not answered yet.`
-    case 'away': return 'No connection.'
+    case 'away': return 'No connection. This page loads by itself once you are back online.'
     case 'offline': case 'timeout': case 'server': return `${site} does not answer right now.`
     case 'down': return `${site} is down or being repaired.`
+    case 'certificate': return 'This site cannot prove that it is the real one (its certificate is not valid), so the app does not open it.'
     case 'rate-limited': return `${site} asked us to wait a few minutes.`
     case 'not-found': return `${site} has no page for this series any more.`
     case 'closed': return `${site} has closed.`

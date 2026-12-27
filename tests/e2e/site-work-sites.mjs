@@ -60,7 +60,7 @@ const good = (id, title) => ({ id, title, averageScore: 85, popularity: 90_000 }
 export const ALIKE = [good(11, 'Amber Lamp'), good(12, 'Blue Meridian'), good(13, 'Quiet Engine'), { id: 14, title: 'Dull Knife', averageScore: 55, popularity: 60_000 }, { id: 15, title: 'Nobody Knows', averageScore: 88, popularity: 300 }, { ...good(16, 'Closed Door'), isAdult: true }, good(17, 'Salt Garden')]
 
 export async function startWorld() {
-  const world = { asked: [], silent: new Set(['road']), slow: {}, aniListAfter: 0, close: () => server.close(), address: '' }
+  const world = { asked: [], silent: new Set(['road']), down: new Set(), slow: {}, aniListAfter: 0, close: () => server.close(), address: '' }
   const aniList = (search) => {
     if (!/silver road/i.test(search)) return []
     const title = (name) => ({ romaji: name, english: name, native: null })
@@ -90,6 +90,7 @@ export async function startWorld() {
     world.asked.push(url.pathname + url.search)
     if (world.slow[path]) await new Promise((done) => setTimeout(done, world.slow[path]))
     if (world.silent.has(path) || world.silent.has('all')) return request.socket.destroy()
+    if (world.down.has(path) || world.down.has('all')) return send('text/html', 'down', 500)
     const works = WORKS[path], html = (body) => send('text/html; charset=utf-8', `<html><body>${body}</body></html>`)
     if (!works) return host || path ? send('text/html', 'gone', 404) : html('')
     if (!slug) {

@@ -6,7 +6,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Synthe
 import { cssVars } from '../components/common'
 import { shapeShown, SitePicture } from '../components/SitePicture'
 import { useNetworkReturn } from '../state/network'
-import { shapeSeen } from '../strips/look-once'
+import { pictureGone, shapeSeen } from '../strips/look-once'
 import type { Room } from '../strips/strip-rows'
 import { coverShape, headOf, isRtlName } from './name-lines'
 import { measureName, useLetters } from './name-measure'
@@ -32,7 +32,7 @@ interface Props {
 export function WorkHead({ name, room, cover, about, does, isEarly = false }: Props) {
   const lettered = useLetters(name)
   // A cover that did not come in a list does not come here either: the page stands without it from the beginning, and stays so.
-  const [again, setAgain] = useState(false), [lost, setLost] = useState(false), failed = cover !== null && (lost || (!again && shapeShown(cover) === null))
+  const [again, setAgain] = useState(false), [lost, setLost] = useState(false), failed = cover !== null && (lost || (!again && (shapeShown(cover) === null || pictureGone(cover))))
   const hasCover = useRef<boolean | null>(null)
   hasCover.current ??= cover !== null && !failed
   useNetworkReturn(failed, () => { hasCover.current = null; setAgain(true); setLost(false) })

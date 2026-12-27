@@ -22,6 +22,8 @@ export interface ChapterFolder {
   unreadable: string[]
   /** Set when there is nothing here but one folder further in ("Naruto\\Naruto"): the work begins there. */
   core?: string
+  /** Loose page images beside chapters that were left out. */
+  picturesLeft: number
 }
 
 export interface FolderRules {
@@ -36,7 +38,7 @@ export const SKIPPED_FOLDER = /^(?:\$recycle\.bin|system volume information|__ma
 /** Site, series, volume, chapter: deeper than that nobody keeps them. */
 const DEEPEST = 4
 
-const EMPTY: ChapterFolder = { entries: [], pictures: false, books: [], works: [], unreadable: [] }
+const EMPTY: ChapterFolder = { entries: [], pictures: false, books: [], works: [], unreadable: [], picturesLeft: 0 }
 
 export async function readChapterFolder(folder: string, { known = () => false, ignore = isNeverChapter }: FolderRules = {}, depth = 0): Promise<ChapterFolder> {
   let list: Dirent[]
@@ -46,9 +48,10 @@ export async function readChapterFolder(folder: string, { known = () => false, i
     if (depth === 0) throw error
     return EMPTY
   }
-  const found: ChapterFolder = { entries: [], pictures: false, books: [], works: [], unreadable: [] }
+  const found: ChapterFolder = { entries: [], pictures: false, books: [], works: [], unreadable: [], picturesLeft: 0 }
   let pictures = 0
   let others = 0
+  let picturesLeft = 0
   const folders: string[] = []
   for (const entry of list) {
     if (ignore(entry.name)) continue
@@ -69,6 +72,7 @@ export async function readChapterFolder(folder: string, { known = () => false, i
     if (known(name)) { found.entries.push({ name, kind: 'images' }); return }
     const look = depth < DEEPEST ? await readChapterFolder(join(folder, name), { known: (path) => known(join(name, path)), ignore }, depth + 1) : EMPTY
     const unreadable = look.unreadable.map((file) => (file ? join(name, file) : name))
+    if (!look.pictures) picturesLeft += look.picturesLeft
     if (look.pictures) found.entries.push({ name, kind: 'images' })
     if (look.entries.length || look.books.length) {
       inside.push({
@@ -81,6 +85,7 @@ export async function readChapterFolder(folder: string, { known = () => false, i
   inside.sort((a, b) => (a.name < b.name ? -1 : 1))
 
   if (isOneChapter(found, inside, pictures, depth)) return { ...EMPTY, pictures: true, unreadable: found.unreadable }
+  picturesLeft += pictures
   const nothingHere = !found.entries.length && !found.books.length && !found.works.length
   // A chapter of pictures nobody can show here is named by its folder.
   if (nothingHere && !inside.length && !pictures && others) found.unreadable.push(depth ? '' : basename(folder))
@@ -96,6 +101,7 @@ export async function readChapterFolder(folder: string, { known = () => false, i
     found.unreadable.push(...part.unreadable)
   }
   found.works.push(...works.map(({ work }) => work))
+  found.picturesLeft = picturesLeft
   return found
 }
 

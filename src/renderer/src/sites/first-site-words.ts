@@ -13,7 +13,7 @@ export const STEPS: readonly { id: SiteStep; name: string; now: Lines }[] = [
 ]
 /** Why it did not go on, and at which step that shows when the check does not say it. */
 const PROBLEMS: Record<SiteProblem, { says: Lines; at: SiteStep }> = {
-  'bad-address': { says: ['Not an', 'address'], at: 'open' }, 'already-added': { says: ['Already', 'yours'], at: 'open' }, unreachable: { says: ['No', 'answer'], at: 'open' }, 'human-check': { says: ['Human', 'check'], at: 'open' },
+  'bad-address': { says: ['Not an', 'address'], at: 'open' }, 'already-added': { says: ['Already', 'yours'], at: 'open' }, unreachable: { says: ['No', 'answer'], at: 'open' }, certificate: { says: ['Wrong', 'certificate'], at: 'open' }, 'human-check': { says: ['Human', 'check'], at: 'open' },
   refused: { says: ['Apps not', 'allowed'], at: 'open' }, 'explicit-site': { says: ['Adult', 'site'], at: 'works' }, 'no-works': { says: ['No series', 'found'], at: 'works' }, 'no-chapters': { says: ['No chapters', 'found'], at: 'chapters' }, 'no-pages': { says: ['No pages', 'found'], at: 'pages' }
 }
 

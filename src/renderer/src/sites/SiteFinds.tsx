@@ -55,7 +55,7 @@ export function SiteFinds({ site, query, onlyNovels, room, reading, onOpen, onCl
           <button type="button" className="reader-control" onClick={onClear}>Clear the search</button>
         </div>
       )}
-      {trouble && <SiteTrouble site={site} trouble={{ message: trouble.error, ...(trouble.shut ? { shut: true } : {}), ...(trouble.movedTo ? { movedTo: trouble.movedTo } : {}) }} onAgain={pages ? showMore : retry} {...calls} />}
+      {trouble && <SiteTrouble site={site} trouble={{ message: trouble.error, ...(trouble.shut ? { shut: true } : {}), ...(trouble.movedTo ? { movedTo: trouble.movedTo } : {}), ...(trouble.certificate ? { certificate: true } : {}) }} onAgain={pages ? showMore : retry} {...calls} />}
     </>
   )
 }

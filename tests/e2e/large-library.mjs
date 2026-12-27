@@ -10,7 +10,7 @@ export const KINDS = [['manga', 'JP'], ['manhwa', 'KR'], ['manhua', 'CN'], ['com
 const DAY = 24 * 60 * 60_000
 
 /** Writes library.json, covers and folders into `userData`; answers with the library. */
-export function writeLargeLibrary(userData, { works = 60, chapters = 500, kinds = true } = {}) {
+export function writeLargeLibrary(userData, { works = 60, chapters = 500, kinds = true, covers = works } = {}) {
   rmSync(userData, { recursive: true, force: true })
   mkdirSync(join(userData, 'covers'), { recursive: true })
   const now = Date.now()
@@ -21,14 +21,16 @@ export function writeLargeLibrary(userData, { works = 60, chapters = 500, kinds 
     const rootPath = join(userData, 'manga', id)
     mkdirSync(rootPath, { recursive: true })
     const cover = `${id}_v1_${(0xabcdef0000 + index).toString(16)}.png`
-    const hue = [(index * 67) % 200 + 40, (index * 131) % 200 + 40, (index * 29) % 200 + 40]
-    writeFileSync(join(userData, 'covers', cover), drawPng(240, 360, (x, y) => (((x >> 5) + (y >> 5)) % 2 ? hue : hue.map((part) => part >> 1))))
+    if (index < covers) {
+      const hue = [(index * 67) % 200 + 40, (index * 131) % 200 + 40, (index * 29) % 200 + 40]
+      writeFileSync(join(userData, 'covers', cover), drawPng(240, 360, (x, y) => (((x >> 5) + (y >> 5)) % 2 ? hue : hue.map((part) => part >> 1))))
+    }
     const [kind] = KINDS[index % 7 < 4 ? 0 : index % 7 - 3]
     const at = index % 5 === 0 ? null : (index * 37) % chapters
     library.series.push({
       id, title, rootPath, volumeMap: kind === 'manga' ? Array.from({ length: Math.ceil(chapters / 9) }, () => 9) : null, spreadOffset: false, readingDirection: 'rtl',
       chapters: Array.from({ length: chapters }, (_, i) => ({ key: String(i + 1), number: i + 1, label: `Chapter ${i + 1}`, file: `ch${i + 1}.cbz`, kind: 'zip', variants: [], pageCount: 20 })),
-      addedAt: now - (index + 2) * DAY, customCovers: { 1: cover },
+      addedAt: now - (index + 2) * DAY, ...(index < covers ? { customCovers: { 1: cover } } : {}),
       ...(kinds ? { workKind: { kind, from: 'anilist' } } : {}),
       ...(index % 9 === 4 ? { newChapters: [String(chapters - 1), String(chapters)], chaptersAt: now - index * 60_000 } : {})
     })

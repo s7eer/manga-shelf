@@ -196,12 +196,12 @@ export function openBookKey({ series, chapter, progress, facing, translation, pr
     next?.key ?? null, lines && textHash(JSON.stringify([prefs.font, prefs.size, ...lines])), ...(/[1-3]/.test(turns) ? [turns] : []))
 }
 
-/** The language the pictures of a kept book were made for; null for a key of an earlier version. */
+/** The language the pictures of a kept book were made for; null where that cannot be told. Earlier versions wrote none: they knew only Arabic. */
 export function openBookLanguage(key: string): LanguageId | null {
   try {
     const parts: unknown = JSON.parse(key)
-    const language = Array.isArray(parts) ? parts[4] : null
-    return isLanguageId(language) ? language : null
+    if (!Array.isArray(parts)) return null
+    return isLanguageId(parts[4]) ? parts[4] : 'ar'
   } catch {
     return null
   }

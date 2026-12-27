@@ -142,7 +142,7 @@ function Keep({ label, state, pagesDone, pagesTotal, error, onClick }: { label: 
   const [text, title] = state === 'queued' ? ['Queued', 'Waiting in the download queue']
     : state === 'running' ? [pagesTotal ? `${pagesDone}/${pagesTotal}` : 'Starting', pagesTotal ? `Downloading, ${pagesDone} of ${pagesTotal} pages` : 'Downloading']
     : state === 'done' ? ['Saved', 'Saved on this computer. Press to download it again']
-    : state === 'error' ? ['Retry', `The download failed${error ? `: ${error.replace(/\.$/, '')}` : ''}. Press to try again`]
+    : state === 'error' ? ['Try again', `The download failed${error ? `: ${error.replace(/\.$/, '')}` : ''}. Press to try again`]
     : state === 'ready' ? ['Ready', 'Opens without a connection. Press to save it for good']
     : ['↓', 'Download this chapter']
   return (

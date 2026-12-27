@@ -5,6 +5,7 @@ export const SITE_PROBLEM_WORDS: Record<SiteProblem, string> = {
   'bad-address': 'That doesn’t look like a site address. Paste it from your browser, like https://example.com.',
   'already-added': 'You already have this site.',
   unreachable: 'The site didn’t answer. Check the address, or try again later.',
+  certificate: 'This site cannot prove that it is the real one (its certificate is not valid), so the app does not open it.',
   'human-check': 'This site only lets people in after a “prove you are human” check, so Manga Shelf can’t read it.',
   refused: 'This site does not allow apps like Manga Shelf.',
   'explicit-site': 'This site is mostly adult series, so it can’t be added.',

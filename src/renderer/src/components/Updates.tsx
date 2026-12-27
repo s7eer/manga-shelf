@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { UpdateSnapshot, UpdateStatus } from '../../../shared/types'
+import { firstReading } from '../state/first-reading'
 import { hasBackend } from '../state/library'
 import { SwitchItem } from '../settings/parts'
 import { showNotice } from './Notices'
@@ -8,19 +9,13 @@ export function useUpdates(): UpdateSnapshot | null {
   const [snapshot, setSnapshot] = useState<UpdateSnapshot | null>(null)
   useEffect(() => {
     if (!hasBackend()) return
-    let receivedStatus = false
-    let disposed = false
-    const unsubscribe = window.mangaShelf.onUpdateStatus((status) => {
-      receivedStatus = true
-      setSnapshot(status)
-    })
-    void window.mangaShelf.getUpdateStatus().then((status) => {
-      if (!receivedStatus && !disposed) setSnapshot(status)
-    }).catch(() => {
-      if (!disposed) showNotice('Could not read the update status.')
+    const reading = firstReading(setSnapshot)
+    const unsubscribe = window.mangaShelf.onUpdateStatus(reading.heard)
+    void window.mangaShelf.getUpdateStatus().then(reading.answered).catch(() => {
+      if (!reading.stopped) showNotice('Could not read the update status.')
     })
     return () => {
-      disposed = true
+      reading.stop()
       unsubscribe()
     }
   }, [])

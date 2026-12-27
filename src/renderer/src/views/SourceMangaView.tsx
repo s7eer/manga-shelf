@@ -228,7 +228,8 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   if (!isDrawn && (asking || name !== null)) return page(<WorkBones name={name} />)
 
   const isOff = error?.code === 'no-site' || error?.code === 'moved' || error?.code === 'closed' || (error !== null && offer !== undefined)
-  const tryAgain = error?.code === 'no-site' ? { label: `Add ${site}`, run: () => navigate({ name: 'sources', sourceId }) } : isOff ? { label: 'Open Sites', run: () => navigate(error.code === 'moved' || offer ? { name: 'sources', sourceId } : { name: 'sources' }) } : asking ? { label: `Asking ${site}…`, run: () => {} } : { label: `Try ${site} again`, run: again }
+  const certificate = error?.code === 'certificate', offline = !navigator.onLine
+  const tryAgain = error?.code === 'no-site' ? { label: `Add ${site}`, run: () => navigate({ name: 'sources', sourceId }) } : isOff ? { label: 'Open Sites', run: () => navigate(error.code === 'moved' || offer ? { name: 'sources', sourceId } : { name: 'sources' }) } : certificate || offline ? { label: 'Open in browser', run: () => window.open(url, '_blank', 'noreferrer') } : asking ? { label: `Asking ${site}…`, run: () => {} } : { label: `Try ${site} again`, run: again }
   if (name === null) {
     return page(
       <>
@@ -236,7 +237,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
         <div className="source-state" role="alert">
           <p className="source-state-title">This series could not be opened</p>
           <p className="source-state-text">{error?.message ?? 'The site sent nothing back.'}</p>
-          <button type="button" className="reader-control" onClick={tryAgain.run}>{isOff || asking ? tryAgain.label : 'Try again'}</button>
+          <button type="button" className="reader-control" onClick={tryAgain.run}>{isOff || asking || certificate || offline ? tryAgain.label : 'Try again'}</button>
         </div>
       </>
     )

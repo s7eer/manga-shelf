@@ -21,6 +21,7 @@ describe('the page before the first site', () => {
     expect(standing({ open: 'ok', works: 'ok', search: 'missing', chapters: 'failed' }, 'no-chapters')).toEqual({ says: ['No chapters', 'found'], slices: ['is-done', 'is-done', '', 'is-stop', ''] })
     // Nobody was asked: what is wrong is the address.
     expect(standing({}, 'bad-address')).toEqual({ says: ['Not an', 'address'], slices: ['is-stop', '', '', '', ''] })
+    expect(standing({ open: 'failed' }, 'certificate')).toEqual({ says: ['Wrong', 'certificate'], slices: ['is-stop', '', '', '', ''] })
   })
   it('sets a long name smaller, on at most three lines', () => {
     expect(nameLines('Paper Moon')).toMatchObject({ lines: ['Paper', 'Moon'], size: 1 })

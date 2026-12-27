@@ -146,6 +146,7 @@ export type SiteProblem =
   | 'bad-address'
   | 'already-added'
   | 'unreachable'
+  | 'certificate'
   | 'human-check'
   | 'refused'
   | 'explicit-site'

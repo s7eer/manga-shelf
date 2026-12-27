@@ -10,10 +10,19 @@ import { hasBackend, useLibrary } from './library'
 /** The list as it was last: a page that is opened again has its sites in the first frame, and so its place. */
 let lastList: SourceInfo[] = []
 let wasRead = false
-const readList = async (): Promise<SourceInfo[]> => {
-  lastList = await window.mangaShelf.listSources()
-  wasRead = true
-  return lastList
+/** The read under way; a change while it is out asks once more before it ends. */
+let inFlight: Promise<void> | null = null
+let again = false
+const readList = (): Promise<void> => {
+  if (inFlight) { again = true; return inFlight }
+  inFlight = (async () => {
+    do {
+      again = false
+      const list = await window.mangaShelf.listSources().catch(() => null)
+      if (list) { lastList = list; wasRead = true }
+    } while (again)
+  })().finally(() => { inFlight = null })
+  return inFlight
 }
 
 /** The sites at this moment, also outside of a component. */
@@ -36,8 +45,8 @@ export function useSourceList(): { sources: SourceInfo[]; loading: boolean } {
     if (!hasBackend()) return
     let cancelled = false
     const load = () => void readList()
-      .then((list) => {
-        if (!cancelled) setSources(list)
+      .then(() => {
+        if (!cancelled) setSources(lastList)
       })
       .catch(() => {
         // Leave the list empty; the browse view shows nothing.

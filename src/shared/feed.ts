@@ -64,8 +64,8 @@ export interface FeedSite {
   state: 'asking' | 'here' | 'silent'
   /** When it answered last (ms). Absent = never on this computer. */
   at?: number
-  /** Why it is silent. `shut`: it keeps programs out. `movedTo`: its address leads there now. */
-  trouble?: { message: string; shut?: true; movedTo?: string }
+  /** Why it is silent. `shut`: it keeps programs out. `movedTo`: its address leads there now. `certificate`: it cannot prove it is the real one. */
+  trouble?: { message: string; shut?: true; movedTo?: string; certificate?: true }
 }
 
 export interface Feed {

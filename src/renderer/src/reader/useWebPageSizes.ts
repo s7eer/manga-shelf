@@ -192,19 +192,24 @@ export function useWebPageSizes(images: string[] | null, turns = true, isOnSide?
   useEffect(() => {
     if (!images || !hasBackend()) return
     let gone = false
+    /** Pages whose size came by an event before the answer: the event is newer. */
+    const heard = new Set<number>()
     const patience = window.setTimeout(() => setAnswered(images), ASKED_MS)
+    const off = window.mangaShelf.onPictureSize(({ url, width, height }) => {
+      const page = images.indexOf(url) + 1
+      if (!page) return
+      heard.add(page)
+      record(page, width, height)
+    })
     void window.mangaShelf.pictureSizes(images).then((known) => {
       if (gone) return
       known.forEach((size, index) => {
+        if (heard.has(index + 1)) return
         if (size && !size.stated) record(index + 1, size.width, size.height)
         else if (size) store.stated.set(index + 1, size)
       })
       bump()
     }).catch(() => {}).then(() => { if (!gone) setAnswered(images) })
-    const off = window.mangaShelf.onPictureSize(({ url, width, height }) => {
-      const page = images.indexOf(url) + 1
-      if (page) record(page, width, height)
-    })
     return () => { gone = true; window.clearTimeout(patience); off() }
   }, [images, store, record, bump])
 

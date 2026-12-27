@@ -7,6 +7,7 @@ import { presentError } from '../../../shared/errors'
 import type { KeptSiteList, ListLook, ListProblem, TakenSites, TakingState } from '../../../shared/list-look'
 import { offersIn, type OfferFrom } from '../sites/list-offers'
 import { isWell } from '../sites/list-words'
+import { firstReading } from './first-reading'
 import { hasBackend } from './library'
 
 /* ---------- the list that lies open ---------- */
@@ -113,21 +114,24 @@ export async function takeChosen(): Promise<void> {
 let kept: readonly KeptSiteList[] = []
 const keptListeners = new Set<() => void>()
 let isFollowing = false
-
-async function readKept(): Promise<void> {
-  const lists = await window.mangaShelf.keptSiteLists().catch(() => kept)
+const keptReading = firstReading<readonly KeptSiteList[]>((lists) => {
   if (JSON.stringify(lists) === JSON.stringify(kept)) return
   kept = lists
   for (const listener of keptListeners) listener()
+})
+
+async function readKept(): Promise<void> {
+  const answer = keptReading.asking()
+  answer(await window.mangaShelf.keptSiteLists().catch(() => kept))
 }
 
 function listenToKept(listener: () => void): () => void {
   keptListeners.add(listener)
   if (!isFollowing && hasBackend()) {
     isFollowing = true
-    window.mangaShelf.onKeptSiteLists(() => void readKept())
+    window.mangaShelf.onKeptSiteLists(() => { keptReading.heard(kept); void readKept() })
     // Another site here can be what a list speaks of.
-    window.mangaShelf.onSitesChanged(() => void readKept())
+    window.mangaShelf.onSitesChanged(() => { keptReading.heard(kept); void readKept() })
     void readKept()
   }
   return () => { keptListeners.delete(listener) }

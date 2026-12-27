@@ -344,8 +344,8 @@ export class FeedService {
       this.put(shelf, { ...this.listOf(shelf), hasMore: false })
     } else {
       state.failedAt = this.now()
-      state.rests = answer && (SHUT.has(answer.error) || answer.movedTo) ? SHUT_MS : answer?.error === 'rate-limited' ? PAUSE_MS : REST_MS
-      state.trouble = answer ? { message: answer.message, ...(SHUT.has(answer.error) ? { shut: true } : {}), ...(answer.movedTo ? { movedTo: answer.movedTo } : {}) } : undefined
+      state.rests = answer && (SHUT.has(answer.error) || answer.movedTo || answer.error === 'certificate') ? SHUT_MS : answer?.error === 'rate-limited' ? PAUSE_MS : REST_MS
+      state.trouble = answer ? { message: answer.message, ...(SHUT.has(answer.error) ? { shut: true } : {}), ...(answer.movedTo ? { movedTo: answer.movedTo } : {}), ...(answer.error === 'certificate' ? { certificate: true } : {}) } : undefined
     }
     this.changed()
     return answer?.ok === true

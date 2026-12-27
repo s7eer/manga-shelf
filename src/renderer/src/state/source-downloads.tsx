@@ -5,6 +5,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { SourceDownloadJobState } from '../../../shared/sources'
+import { firstReading } from './first-reading'
 import { hasBackend } from './library'
 
 const ACTIVE = new Set<SourceDownloadJobState['status']>(['queued', 'running'])
@@ -32,9 +33,10 @@ export function SourceDownloadsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hasBackend()) return
-    const off = window.mangaShelf.onSourceDownloadEvent(setJobs)
-    void window.mangaShelf.listSourceDownloads().then(setJobs).catch(() => undefined)
-    return off
+    const reading = firstReading(setJobs)
+    const off = window.mangaShelf.onSourceDownloadEvent(reading.heard)
+    void window.mangaShelf.listSourceDownloads().then(reading.answered).catch(() => undefined)
+    return () => { reading.stop(); off() }
   }, [])
 
   const cancel = useCallback(async (ids: string[]) => {

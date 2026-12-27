@@ -55,7 +55,7 @@ export function useSitePage(sourceId: SourceId, url: string): SitePage {
   }, [sourceId, url, attempt])
   const again = useCallback(() => setAttempt((value) => value + 1), [])
   // Only what a missing connection can explain: a site that refuses is not asked again by itself.
-  useNetworkReturn(error?.code === 'offline' && !asking, again)
+  useNetworkReturn((error?.code === 'offline' || !navigator.onLine) && !asking, again)
 
   return { details, error, slow, asking, again }
 }

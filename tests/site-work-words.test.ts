@@ -47,8 +47,9 @@ describe('the other words', () => {
     expect(placeWords(line, null, null)).toBe('You are here')
   })
   it('of a silent site it is said why, and what can be read all the same', () => {
-    expect([null, 'away', 'offline', 'not-found', 'refused', 'moved', 'closed'].map((code) => silentWords('hazelwood', code, ''))).toEqual([
-      'hazelwood has not answered yet.', 'No connection.', 'hazelwood does not answer right now.', 'hazelwood has no page for this series any more.', 'hazelwood does not allow Manga Shelf.', 'hazelwood has another address now.', 'hazelwood has closed.'
+    expect([null, 'away', 'offline', 'not-found', 'refused', 'moved', 'closed', 'certificate'].map((code) => silentWords('hazelwood', code, ''))).toEqual([
+      'hazelwood has not answered yet.', 'No connection. This page loads by itself once you are back online.', 'hazelwood does not answer right now.', 'hazelwood has no page for this series any more.', 'hazelwood does not allow Manga Shelf.', 'hazelwood has another address now.', 'hazelwood has closed.',
+      'This site cannot prove that it is the real one (its certificate is not valid), so the app does not open it.'
     ])
     const line = lineOf(chapters(...range(1, 9)), { last: 9 }), here = (...numbers: number[]) => hereWords(line, (url) => numbers.some((number) => url === `https://a.test/${number}`))
     expect([here(), here(4), here(4, 5, 6), here(1, 5, 9)]).toEqual([null, 'Chapter 4 is on this PC.', 'Chapters 4 to 6 are on this PC.', '3 chapters are on this PC.'])

@@ -6,6 +6,7 @@ import { showNotice } from '../components/Notices'
 import { openDocument } from '../pdf/documents'
 import { pageRenderer } from '../pdf/renderer'
 import { friendlyMessage } from '../pdf/sources'
+import { firstReading } from './first-reading'
 import { hasBackend, useLibrary } from './library'
 
 /** PDF scans are 1 pt = 1 px; never render a page bigger than this on its long edge. */
@@ -68,13 +69,13 @@ export function UpscalingProvider({ children }: { children: ReactNode }) {
   /* ---------- job list ---------- */
   useEffect(() => {
     if (!hasBackend()) return
-    let cancelled = false
+    const reading = firstReading<UpscaleJobState[]>(setJobs)
     void window.mangaShelf.getUpscaleJobs()
-      .then((list) => { if (!cancelled) setJobs(list) })
+      .then(reading.answered)
       .catch((error) => console.warn('Could not read the upscale queue', error))
-    const off = window.mangaShelf.onUpscaleJobs((list) => setJobs(list))
+    const off = window.mangaShelf.onUpscaleJobs(reading.heard)
     return () => {
-      cancelled = true
+      reading.stop()
       off()
     }
   }, [])

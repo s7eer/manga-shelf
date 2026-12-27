@@ -21,7 +21,7 @@ interface Props extends TroubleCalls {
 
 const hostOf = (address: string): string => { try { return new URL(address).host } catch { return address } }
 
-export function SiteTrouble({ site, trouble: { message, shut, movedTo }, offer, onAgain, onMove, onList }: Props) {
+export function SiteTrouble({ site, trouble: { message, shut, movedTo, certificate }, offer, onAgain, onMove, onList }: Props) {
   const name = shortName(site.name)
   if (site.closed) return <div className="source-state" role="alert" data-testid="site-silent"><p className="source-state-title"><bdi>{name}</bdi> has closed</p></div>
   return movedTo ? (
@@ -32,11 +32,12 @@ export function SiteTrouble({ site, trouble: { message, shut, movedTo }, offer, 
     </div>
   ) : (
     <div className="source-state" role="alert" data-testid="site-silent">
-      <p className="source-state-title"><bdi>{name}</bdi> {shut ? 'does not allow Manga Shelf' : 'did not answer'}</p>
+      <p className="source-state-title"><bdi>{name}</bdi> {certificate ? 'cannot be opened' : shut ? 'does not allow Manga Shelf' : 'did not answer'}</p>
       <p className="source-state-text">{offer ? `${offerWords(offer)} The series you follow there stay.` : message}</p>
       <div className="source-state-buttons">
         {offer && <button type="button" className="reader-control" data-testid="see-list" onClick={() => onList({ address: offer.list.address, row: offer.row })}>See the site list</button>}
-        <button type="button" className="reader-control" onClick={onAgain}>Try again</button>
+        {!certificate && <button type="button" className="reader-control" onClick={onAgain}>Try again</button>}
+        {certificate && <a className="reader-control" href={site.baseUrl} target="_blank" rel="noreferrer">Open in browser</a>}
         {shut && <a className="reader-control" href={site.baseUrl} target="_blank" rel="noreferrer">Open the site <span aria-hidden="true">&#8599;</span></a>}
       </div>
     </div>
