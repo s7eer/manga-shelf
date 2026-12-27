@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { apart, shortPath } from '../../../shared/apart'
 import { isAllThere, placesOf, sameTitle } from '../../../shared/chapter-list'
 import type { LostFiles } from '../../../shared/found-again'
@@ -117,7 +117,8 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
     }
   }, [])
 
-  useEffect(() => {
+  // Before anything of it is on the screen: what was chosen the last time would show for a moment.
+  useLayoutEffect(() => {
     if (!open) return
     turn.current++
     setScans([]); setSkipped(null); setTitle(''); setError(''); setBusy(false); setReviewing(false)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { EditionFolder, EditionFolderStatus, Series } from '../../../shared/types'
 import { apart } from '../../../shared/apart'
 import { normalizeAliases, typedAliases } from '../../../shared/download-folders'
@@ -122,7 +122,8 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     series.downloadSource?.name ?? series.rootPath.split(/[\\/]/).filter(Boolean).pop() ?? ''
   )
 
-  useEffect(() => {
+  // Before anything of it is on the screen: with empty fields it would say for a moment that something was changed.
+  useLayoutEffect(() => {
     if (!open) return
     setTitle(series.title)
     setAliasesText((series.aliases ?? []).join(', '))
