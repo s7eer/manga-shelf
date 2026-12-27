@@ -65,7 +65,7 @@ export function useSavedDownloads(): void {
       if (!title) continue
       const failed = jobs.filter((job) => job.workUrl === workUrl && job.status === 'error').length
       showNotice(
-        `${chapters === 1 ? 'A chapter' : `${chapters} chapters`} of ${title} can be read offline now${failed ? `, ${failed} failed` : ''}`,
+        `${chapters === 1 ? 'A chapter' : `${chapters} chapters`} of ${title} can be read offline now${failed ? `. ${failed} download${failed === 1 ? '' : 's'} failed` : ''}`,
         [failed ? { label: 'Show', run: () => setPanelOpen(true) } : { label: 'Open', run: () => requestOpenSeries(id) }]
       )
     }

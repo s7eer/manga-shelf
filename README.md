@@ -2,17 +2,17 @@
 
 [بالعربي](#بالعربي)
 
-A free reader for manga, manhwa, manhua and novels on Windows. Your files stand on one shelf, and the app keeps your place in each of them.
+A free reader for manga, manhwa, manhua and novels on Windows. Your files stand on one shelf, and the app keeps your reading progress in each of them.
 
 **[Download](https://github.com/s7eer/manga-shelf/releases/latest)** · [What is new](CHANGELOG.md) · [A problem or an idea](https://github.com/s7eer/manga-shelf/issues/new/choose)
 
-![Home: the work you read last, lying open at your page, and the others below it](docs/pictures/home.jpg)
+![Home: the series you read last, lying open at your page, and the others below it](docs/pictures/home.jpg)
 
 | ![Two pages of a manga in English](docs/pictures/reader.jpg) | ![The same two pages in Arabic](docs/pictures/reader-arabic.jpg) |
 | --- | --- |
 | Two pages in the reader | The same pages after Translate |
 
-![The page of a work: the covers of its volumes on a shelf, a ruler with all chapters, and the chapters of the volume that is read](docs/pictures/shelf.jpg)
+![The page of a series: the covers of its volumes on a shelf, a ruler with all chapters, and the chapters of the volume that is read](docs/pictures/shelf.jpg)
 
 ## Download
 
@@ -35,7 +35,7 @@ Windows 11 blocks the app without that choice. This page is the only place where
   Pages that were scanned upside down or on their side can be rotated, one of them or the whole chapter.
 - **Your files:** folders of pictures, PDF, CBZ, CBR, CB7, CBT, ZIP, RAR, 7Z and TAR, and novels as EPUB or TXT. They are only read, never changed. A file
   also opens from the Explorer, with "Open with", and stays off the shelf until you keep it.
-- **A shelf** for every work, with volumes, covers and the place where you stopped. One backup file takes these to a new PC, and the app can save
+- **A shelf** for every series, with volumes, covers and your reading progress. One backup file takes these to a new PC, and the app can save
   one every week.
 - **Sharper pages** on your graphics card (Real-ESRGAN), and a light mode for a PC that has little to spare.
 - **Translation into Arabic:** a chapter of a manga or novel, with a paid plan of your own for Claude (through
@@ -59,15 +59,15 @@ Nothing is sent to the people who make Manga Shelf. [PRIVACY.md](PRIVACY.md) lis
 You do not have to write code: tell [what does not work or what you miss](https://github.com/s7eer/manga-shelf/issues/new/choose). If you do write
 code, [CONTRIBUTING.md](CONTRIBUTING.md) leads from a fresh copy to the running app, its tests and the installer.
 
-## Works and sites
+## Series and sites
 
-Manga Shelf comes with no manga or novels and with no sites. It has no list of sites and suggests none. It opens your files and the addresses that you
+Manga Shelf comes with no manga or novels and with no sites. It has no site list and suggests none. It opens your files and the addresses that you
 give it, and what it fetches goes from there to your PC, not through us. It does not get past a sign-in, a human check, a paid chapter or a site that
-turns programs away.
+does not allow apps.
 
-The works belong to their owners. Follow the law where you live and the terms of each site, and buy the official releases where you can.
+The series belong to their owners. Follow the law where you live and the terms of each site, and buy the official releases where you can.
 
-What the app knows about works (names, covers, volumes, release days) comes from [AniList](https://anilist.co),
+What the app knows about series (names, covers, volumes, release days) comes from [AniList](https://anilist.co),
 [MangaUpdates](https://www.mangaupdates.com), the English [Wikipedia](https://en.wikipedia.org), the pages of the magazines
 and the shop [Fujisan](https://www.fujisan.co.jp/), from
 [ComicVine](https://comicvine.gamespot.com) if you add a key of your own, and from sites you added.
@@ -76,10 +76,10 @@ and the shop [Fujisan](https://www.fujisan.co.jp/), from
 
 - **Something in this project is yours,** or names you? [Write to us](https://github.com/s7eer/manga-shelf/issues/new?template=4-my-work.yml). We can
   change or take out whatever is in this repository, in the app and in its downloads.
-- **A work on a website** can only be taken down there. We host none, we cannot remove anything from a site, and we do not know who uses the app or
+- **A series on a website** can only be taken down there. We host none, we cannot remove anything from a site, and we do not know who uses the app or
   what they opened with it.
-- **You do not want the app on your site?** These two lines in your `robots.txt` are enough. Whoever tries to add the site is told that it turns
-  programs away. The app looks there when a site is added, so somebody who added it before still has it.
+- **You do not want the app on your site?** These two lines in your `robots.txt` are enough. Whoever tries to add the site is told that it does not
+  allow apps. The app looks there when a site is added, so somebody who added it before still has it.
 
   ```
   User-agent: MangaShelf

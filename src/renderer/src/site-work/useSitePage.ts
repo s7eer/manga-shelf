@@ -46,7 +46,7 @@ export function useSitePage(sourceId: SourceId, url: string): SitePage {
         setError(null)
         setDetails((old) => (old && isSame(old, reply.value) ? old : reply.value))
         note.current(reply.value)
-      }, (cause) => { if (!left) fail('offline', cause instanceof Error ? cause.message : 'The source could not be reached.') })
+      }, (cause) => { if (!left) fail('offline', cause instanceof Error ? cause.message : 'The site could not be reached.') })
       .finally(() => {
         window.clearTimeout(timer)
         if (!left) { setAsking(false); setSlow(false) }

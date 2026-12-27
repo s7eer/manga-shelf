@@ -41,7 +41,7 @@ const KEEP = 3
 /** So long without a backup is something the person should know, and again every week. */
 const TOO_LONG_MS = 21 * DAY_MS
 const TELL_AGAIN_MS = 7 * DAY_MS
-const AWAY = 'Its folder is not there.'
+const AWAY = 'The backup folder was not found.'
 /** Half a file of ours that an earlier try left behind. */
 const UNFINISHED = /^~Manga Shelf \d{4}-\d{2}-\d{2}(?: \(\d+\))?\.mangashelf\.tmp$/
 
@@ -123,7 +123,7 @@ export class WeeklyBackups {
       const problem = error instanceof BackupError ? error.message : describeError(error)
       this.keep({ ...this.notes(folder), problem, ...(tell ? { toldAt: now } : {}) })
       const day = new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
-      return tell ? `Your weekly backup could not be made since ${day}. ${problem}${problem === AWAY ? ' Connect the drive, or choose another folder.' : ''}` : null
+      return tell ? `No weekly backup has been made since ${day}. ${problem}${problem === AWAY ? ' Connect the drive, or choose another folder.' : ''}` : null
     }
   }
 

@@ -181,7 +181,7 @@ describe('new words and shapes in fields this version knows', () => {
   it('that hide a work or a chapter are named, and the shelf can still be emptied', async () => {
     const { dir, store, loaded } = opened(withWork({ rootPath: undefined, stream: 'x' }))
     expect(loaded.library.series.map((work) => work.id)).toEqual(['b'])
-    expect(loaded.notice).toMatch(/could not be read by this version and was skipped \(a work was incomplete\).*stays in the file/)
+    expect(loaded.notice).toMatch(/could not be read by this version and was skipped \(a series was incomplete\).*stays in the file/)
     await expect(store.save(emptyLibrary())).rejects.toThrow(/empty library/)
     await store.save(emptyLibrary(), { allowEmpty: true })
     const next = new LibraryStore(dir)

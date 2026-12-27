@@ -238,7 +238,7 @@ function checkDays(reminder: Reminder, { whenAt, noted = [], askedAt, isAsking =
 export function announcements(due: readonly Due[]): { title: string; text: string; ids: number[] }[] {
   if (due.length < 3) return due.map(({ id, title, text }) => ({ title, text, ids: [id] }))
   const names = due.map(({ title }) => title)
-  return [{ title: due.every(({ chapter }) => chapter) ? 'New chapters' : due.every(({ today }) => today) ? 'Due today' : 'Due while you were away', text: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`, ids: due.map(({ id }) => id) }]
+  return [{ title: due.every(({ chapter }) => chapter) ? 'New chapters' : due.every(({ today }) => today) ? 'Due today' : 'While you were away', text: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`, ids: due.map(({ id }) => id) }]
 }
 
 /** What is handed over to switch one on. `last`: the chapter that was out by then is nothing new. */

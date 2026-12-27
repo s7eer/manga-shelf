@@ -26,7 +26,7 @@ export const keptList = (chapterUrl: string): string[] | null => {
 
 /** The chapter is made of text: this is no reader for it (useNovelInstead.ts). */
 class TextChapter extends Error {
-  constructor() { super('This is a chapter of a novel. Open it from the page of its work.') }
+  constructor() { super('This is a chapter of a novel. Open it from the page of its series.') }
 }
 
 /** The addresses of a chapter's pages. Asked for once, however many ask at the same time; a failure is not kept. */
@@ -79,7 +79,7 @@ export function useWebChapter(sourceId: SourceId, chapterUrl: string): WebChapte
     pageList(sourceId, chapterUrl, attempt > 0)
       .then((list) => { if (!cancelled) setImages({ url: chapterUrl, list }) })
       .catch((cause) => {
-        if (!cancelled) setError({ url: chapterUrl, message: cause instanceof Error ? cause.message : 'The source could not be reached.', isText: cause instanceof TextChapter })
+        if (!cancelled) setError({ url: chapterUrl, message: cause instanceof Error ? cause.message : 'The site could not be reached.', isText: cause instanceof TextChapter })
       })
       .finally(() => {
         if (!cancelled) setLoading(false)

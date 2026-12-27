@@ -115,7 +115,7 @@ const PARTS = {
     const t = await open('files', { library: begun([loose]) })
     await add(t, to)
     ok(/You have One Piece already\. Its files are gone from .*files\\Downloads\./.test(await t.page.locator('[data-testid=add-twin]').innerText()), 'chosen files that were moved and renamed: the dialog knows the work and says that its files are gone')
-    ok(await button(t.page).innerText() === 'Read it from here', 'and offers to read it from here')
+    ok(await button(t.page).innerText() === 'Read 1 series from here', 'and offers to read it from here')
     ok(await t.page.evaluate(() => { const box = document.querySelector('#add-dialog'); return box.scrollWidth <= box.clientWidth }), 'a long path does not push the dialog wider than its box')
     await shot(t.page, 'moved-files')
     await button(t.page).click()
@@ -148,7 +148,7 @@ const PARTS = {
     await t.pick(join(now, 'Manga', 'Silver Road'))
     await openWork(t.page, 'Silver Road')
     await t.page.click('[data-testid=missing-folder-choose]')
-    ok(await said(t.page, /4 more works are read from .*New drive\\Manga now/), 'one is shown its folder, and the others come along')
+    ok(await said(t.page, /4 more series are read from .*New drive\\Manga now/), 'one is shown its folder, and the others come along')
     ok(await until(() => t.file().series.filter((series) => series.rootPath.startsWith(now)).length === 5), 'all five are read from the new drive')
     ok(t.file().series.find((series) => series.title === 'Lost Harbor').rootPath.startsWith(old), 'the one that is not there is not taken for another')
     ok(TITLES.every((title) => t.file().progress[title.toLowerCase().replace(' ', '-')].chapterKey === '9'), 'every place is where it was')
@@ -170,8 +170,8 @@ const PARTS = {
     ok(await until(async () => /Nothing of “Silver Road” was found in that folder/.test(await u.page.locator('[data-testid=missing-folder]').innerText())), 'one in which nothing of it lies is refused')
     await u.pick(join(now, 'Manga'))
     await u.page.click('[data-testid=missing-folder-choose]')
-    ok(await said(u.page, /4 more works/), 'the folder around all works is shown, and not the one of this work: it is found in there, and the others too')
-    await press(u.page, '4 more works', 'Undo')
+    ok(await said(u.page, /4 more series/), 'the folder around all works is shown, and not the one of this work: it is found in there, and the others too')
+    await press(u.page, '4 more series', 'Undo')
     ok(await until(() => u.file().series.filter((series) => series.rootPath.startsWith(old)).length === 4), 'Undo puts the others back, and only them')
     await home(u.page)
     ok(await until(async () => (await missing(u.page)) === 4), 'and they are missed again')
@@ -194,7 +194,7 @@ const PARTS = {
     await closed(t.page)
     ok(await until(() => t.file().series.length === 4), 'one work is new')
     ok(t.file().series.slice(0, 3).every((series) => series.rootPath.startsWith(now)) && Object.keys(t.file().progress).length === 3, 'the others are read from there, with their places, and none stands there twice')
-    ok(await said(t.page, /3 works are read from .*New drive\\Manga now/), 'a notice says so')
+    ok(await said(t.page, /3 series are read from .*New drive\\Manga now/), 'a notice says so')
     await t.close()
   },
 
@@ -459,7 +459,7 @@ const PARTS = {
     await u.page.locator('[data-testid=find-online]').uncheck()
     await button(u.page).click()
     await closed(u.page)
-    ok(await until(() => u.file().series.length === 2), '“Keep apart” makes a work of its own, also when the files of the other one are gone')
+    ok(await until(() => u.file().series.length === 2), '“Add as a separate series” makes a work of its own, also when the files of the other one are gone')
     await u.close()
   }
 }

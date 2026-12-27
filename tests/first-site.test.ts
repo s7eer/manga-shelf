@@ -11,7 +11,7 @@ const found = (more: Partial<SiteCheck> = {}): SiteCheck => ({ ok: true, site: S
 describe('the page before the first site', () => {
   it('lights up step by step', () => {
     expect(standing({})).toEqual({ says: ['Opening', 'the site'], slices: ['is-now', '', '', '', ''] })
-    expect(standing({ open: 'ok', works: 'running' })).toEqual({ says: ['Finding', 'works'], slices: ['is-done', 'is-now', '', '', ''] })
+    expect(standing({ open: 'ok', works: 'running' })).toEqual({ says: ['Finding', 'series'], slices: ['is-done', 'is-now', '', '', ''] })
     // Between two steps nothing runs: the next one is meant.
     expect(standing({ open: 'ok', works: 'ok' }).slices).toEqual(['is-done', 'is-done', 'is-now', '', ''])
     expect(standing({ open: 'ok', works: 'ok', search: 'missing', chapters: 'running' }).slices).toEqual(['is-done', 'is-done', '', 'is-now', ''])
@@ -52,6 +52,6 @@ describe('a site that is not here', () => {
     expect(sourceName([source], 'hazelwood', 'https://www.hazelwood.example/manga/a/')).toBe('hazelwood.example (not added)')
     expect(hostOf('no address')).toBe('no address')
   })
-  it('is offered by how many there are', () => expect([1, 3].map(missingSiteWords)).toEqual(['The site of your works…', 'The 3 sites of your works…']))
+  it('is offered by how many there are', () => expect([1, 3].map(missingSiteWords)).toEqual(['The site of your series…', 'The 3 sites of your series…']))
   it('comes back by its name when somebody has removed it', () => expect([['Paper Moon'], ['Hazelwood — البندق'], ['نادي القيقب'], ['A', 'B']].map(removedSiteWords)).toEqual(['Bring back Paper Moon', 'Bring back Hazelwood', 'Bring back \u2068نادي القيقب\u2069', 'Sites you removed…']))
 })

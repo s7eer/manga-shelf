@@ -59,7 +59,7 @@ function Tile({ book, size, side, turn, now }: { book: Book; size: Size; side: S
   const inside = `${place.inside.charAt(0).toUpperCase()}${place.inside.slice(1)}`
   const takeOff = () => {
     const undo = takeOffHome(series.id)
-    showNotice(`“${series.title}” is off Home.`, [{ label: 'Undo', run: undo }])
+    showNotice(`“${series.title}” was removed from Home.`, [{ label: 'Undo', run: undo }])
   }
   return (
     <div className="recent-entry" style={cssVars({ '--u': `var(--${size.column})`, '--wide': size.wide.toFixed(4) })}>

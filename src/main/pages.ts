@@ -21,7 +21,7 @@ export function friendlyError(error: unknown): Error {
   if (error instanceof ZipError) return error
   const code = (error as NodeJS.ErrnoException | undefined)?.code
   if (code === 'ENOENT' || code === 'ENOTDIR') return new Error('This chapter can no longer be found. Was it moved or deleted?')
-  if (code === 'EACCES' || code === 'EPERM') return new Error('Windows did not allow Manga Shelf to read this chapter.')
+  if (code === 'EACCES' || code === 'EPERM') return new Error('Windows did not allow Manga Shelf to read this chapter. Check its permissions.')
   if (code === 'EBUSY') return new Error('This chapter is in use by another program. Try again in a moment.')
   if (error instanceof Error && error.message.startsWith('This ')) return error
   return new Error('This chapter could not be read.')

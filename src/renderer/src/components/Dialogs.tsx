@@ -75,7 +75,7 @@ export function OnlineReviewDialog({ seriesId, open, onClose }: { seriesId: stri
             })
             const parts = [
               Object.keys(covers).length ? `${plural(Object.keys(covers).length, 'cover')} set` : '',
-              volumeMap ? 'volume split updated' : '',
+              volumeMap ? 'volume split changed' : '',
               failedCovers ? `${plural(failedCovers, 'cover')} could not be downloaded` : ''
             ].filter(Boolean)
             showNotice(parts.length ? `${parts.join(', ')}.` : 'Nothing was changed.')
@@ -264,7 +264,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         })
       } catch (e) {
         setMessage('')
-        throw new Error(`Saved, but the chapters could not be rescanned: ${presentError(e).message}`)
+        throw new Error(`Saved, but the chapters could not be checked again: ${presentError(e).message}`)
       }
     }
   }
@@ -310,7 +310,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         dropVariantNames: (series.editions ?? []).map((edition) => edition.name),
         changed: 'all'
       })
-      if (kept) setMessage('The folder is empty or gone, so its chapters were kept. Put the files back, or press “Change folder…”.')
+      if (kept) setMessage('The folder is empty or no longer there, so its chapters were kept. Put the files back, or press “Change folder…”.')
       else setMessage(added || removed ? `${plural(added, 'new file')}, ${removed} removed.` : 'No changes found.')
       void refreshEditionStatus(series.editions ?? [])
     } catch (e) {
@@ -405,7 +405,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
     for (const [volume, name] of Object.entries(covers)) setCustomCover(series.id, Number(volume), name)
     const parts = [
       Object.keys(covers).length ? plural(Object.keys(covers).length, 'cover') + ' set' : '',
-      volumeMap ? 'volume split updated' : '',
+      volumeMap ? 'volume split changed' : '',
       failedCovers ? `${plural(failedCovers, 'cover')} could not be downloaded` : ''
     ].filter(Boolean)
     setError('')
@@ -483,7 +483,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
       setSplitProposal(null)
       const coverCount = Object.keys(covers).length
       const parts = [
-        `Volume split updated from ${shortName(proposal.split.site)} · ${plural(proposal.newVolumes, 'volume')}`,
+        `Volume split from ${shortName(proposal.split.site)} · ${plural(proposal.newVolumes, 'volume')}`,
         coverCount ? `${plural(coverCount, 'cover')} added` : ''
       ].filter(Boolean)
       setSplitMessage(`${parts.join(' · ')}.`)
@@ -565,11 +565,11 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         </label>
         <div className="settings-row">
           {suggested && (
-            <button type="button" className="reader-control small" onClick={() => setMapText(suggested.join(', '))}>Use default map</button>
+            <button type="button" className="reader-control small" onClick={() => setMapText(suggested.join(', '))}>Use the default split</button>
           )}
           {knowsVolumes && (
             <button type="button" className="reader-control small" onClick={() => void proposeVolumeSplit()} disabled={splitBusy}
-              data-testid="update-volume-split">{splitBusy ? 'Asking your sites…' : 'Update volume split'}</button>
+              data-testid="update-volume-split">{splitBusy ? 'Asking your sites…' : 'Look up volumes'}</button>
           )}
         </div>
         {volumeSourceText && <p className="micro" data-testid="volume-source">{volumeSourceText}</p>}</>}
@@ -590,7 +590,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
         {splitMessage && <p className="micro" role="status" data-testid="volume-split-message">{splitMessage}</p>}
         {!series.chapters.some((chapter) => chapter.kind === 'text') && <fieldset className="settings-row">
           <legend className="sr-only">Reading options</legend>
-          <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Offset spreads in every chapter</label>
+          <label className="check"><input type="checkbox" checked={offset} onChange={(e) => setOffset(e.target.checked)} /> Shift pages by one in every chapter</label>
           <label className="check"><input type="checkbox" checked={direction === 'ltr'} onChange={(e) => setDirection(e.target.checked ? 'ltr' : 'rtl')} /> Left to right</label>
         </fieldset>}
         {!series.web && !novel && <fieldset className="edition-settings" data-testid="edition-settings">
@@ -668,7 +668,7 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           </fieldset>
         )}
         <div className="settings-row">
-          <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">{series.web ? 'Check for new chapters' : 'Rescan folder'}</button>
+          <button type="button" className="reader-control" onClick={rescan} data-testid="rescan-series">{series.web ? 'Check for new chapters' : 'Check folder again'}</button>
           {!series.web && hasBackend() && <button type="button" className="reader-control" onClick={() => { setMessage(''); setError(''); void move.choose() }} disabled={move.busy} data-testid="change-folder">{move.busy ? 'Scanning…' : 'Change folder…'}</button>}
           {series.web && <button type="button" className="reader-control" data-testid="change-site" onClick={() => { close(); navigate({ name: 'source-manga', sourceId: series.web!.sourceId, url: series.web!.url, others: true }) }}>Change site…</button>}
           {!novel && <>
@@ -688,17 +688,17 @@ export function SeriesSettingsDialog({ series, open, onClose, onRemoved }: { ser
           {(error || move.error) && <p className="dialog-error" role="alert">{error || move.error}</p>}
           {confirmRemove && (
             <p className="dialog-note">
-              This removes the series and its reading history (progress, read marks, bookmarks).{' '}
-              {series.web ? `Nothing changes on the site.${savedStay(series)}` : 'Your files are not touched.'} This cannot be undone.
+              This removes the series and its reading history (progress, read chapters, bookmarks).{' '}
+              {series.web ? `Nothing changes on the site.${savedStay(series)}` : 'Your files are not changed.'} This cannot be undone.
             </p>
           )}
           <div className="settings-actions">
             {confirmRemove ? (
               <>
                 <button type="button" className="reader-control danger" onClick={() => { removeSeries(series.id); onClose(); onRemoved() }}>
-                  Confirm remove
+                  Remove series
                 </button>
-                <button type="button" className="reader-control" onClick={() => setConfirmRemove(false)}>Keep series</button>
+                <button type="button" className="reader-control" onClick={() => setConfirmRemove(false)}>Cancel</button>
               </>
             ) : (
               <button type="button" className="reader-control" onClick={() => setConfirmRemove(true)}>Remove from library</button>

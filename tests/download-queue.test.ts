@@ -78,7 +78,7 @@ describe('a chapter arrives whole or not at all', () => {
     await at.manager.enqueue(request(5))
     await at.settled()
     expect(at.manager.list()[0]).toMatchObject({ status: 'error', pagesTotal: 4 })
-    expect(at.manager.list()[0].error).toMatch(/something else than a picture for page 3/)
+    expect(at.manager.list()[0].error).toMatch(/something other than a picture for page 3/)
     expect(readdirSync(at.series).every((name) => name.startsWith('.part-'))).toBe(true)
     // Trying again asks only for what is missing.
     broken = false
@@ -130,7 +130,7 @@ describe('a chapter arrives whole or not at all', () => {
     const at = queue({ fetchImage: async (url) => { if (url.endsWith('/3.jpg')) throw new NoPicture(); return jpeg() } })
     await at.manager.enqueue(request(5))
     await at.settled()
-    expect(at.manager.list()[0].error).toMatch(/something else than a picture for page 3/)
+    expect(at.manager.list()[0].error).toMatch(/something other than a picture for page 3/)
   })
   it('the name of a file follows what it really is', async () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
@@ -429,7 +429,7 @@ describe('a virus scanner that holds fresh files', () => {
     at.manager.enqueueAll([1, 2, 3, 4, 5].map((number) => request(number)))
     await at.settled()
     // It says what is wrong: the app may write there very well.
-    const held = 'A virus scanner or another program is holding the new files. Try again.'
+    const held = 'A virus scanner or another program has the new files open. Try again.'
     expect(at.manager.list().map((job) => job.error ?? job.status)).toEqual([held, held, held, 'done', 'done'])
     vi.restoreAllMocks()
     at.manager.retry(at.manager.list().map((job) => job.id))
@@ -705,7 +705,7 @@ describe('the folder for downloads', () => {
     at.place.root = null
     at.manager.enqueueAll(FIVE)
     await at.settled()
-    expect(at.manager.list()[0].error).toBe('No download folder is chosen yet.')
+    expect(at.manager.list()[0].error).toBe('No download folder has been chosen yet.')
     at.manager.quit()
     const later = queue({ dir: at.dir })
     expect(later.manager.list().map((job) => [job.status, job.folderTrouble])).toEqual(FIVE.map(() => ['error', true]))

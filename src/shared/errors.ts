@@ -42,7 +42,7 @@ export function presentError(error: unknown): ErrorPresentation {
   } else if (/enospc|no space left|disk is full|not enough space/i.test(all)) {
     message = 'The disk is full. Free some space and try again.'
   } else if (/eacces|eperm|permission denied|access is denied/i.test(all)) {
-    message = 'Windows denied access to that file or folder.'
+    message = 'Windows denied access to that file or folder. Check its permissions.'
   } else if (/ebusy|resource busy|being used by another process/i.test(all)) {
     message = 'That file is in use by another program. Close it and try again.'
   } else if (/eio|i\/o error|device not ready|drive is not ready/i.test(all)) {
@@ -54,11 +54,11 @@ export function presentError(error: unknown): ErrorPresentation {
   } else if (/worker was destroyed|transport destroyed|loading task destroyed|display task destroyed/i.test(all)) {
     message = 'Reading stopped because the file became unavailable. Check the drive and try again.'
   } else if (/rendering cancelled|rendering canceled|rendering cancelledexception/i.test(all)) {
-    message = 'That page could not be rendered. Try again.'
+    message = 'This page could not be shown. Try again.'
   } else if (short(text)) {
     message = text
   } else {
-    message = 'Something went wrong. Please try again.'
+    message = 'Something went wrong. Try again.'
   }
 
   return { message, detail: raw && raw !== message ? raw : undefined }

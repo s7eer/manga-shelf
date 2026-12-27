@@ -22,5 +22,5 @@ export function useMissingPages(chapterUrl: string, failed: string | undefined, 
 /** "Page 3 did not load.", "10 pages are missing on the site." */
 export function failedWords(pages: readonly number[], missing: boolean): string {
   const [one, many] = [pages.length === 1, `${pages.length} pages`]
-  return `${one ? `Page ${pages[0]}` : many} ${missing ? `${one ? 'is' : 'are'} missing on the site` : 'did not load'}.`
+  return `${one ? `Page ${pages[0]}` : many} ${missing ? `${one ? 'is' : 'are'} missing from the site` : 'did not load'}.`
 }

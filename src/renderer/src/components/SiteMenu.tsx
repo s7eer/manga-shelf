@@ -27,7 +27,7 @@ export function SiteMenu({ asked, onClose, onMove, onRemoved }: { asked: { site:
             <p className="dialog-note">Chapters you downloaded stay in your library.</p>
             <div className="site-actions">
               <button type="button" className="button" data-testid="site-remove-confirm" onClick={() => { void window.mangaShelf.removeSite(site!.id).then(() => { setAsking(null); onRemoved(site!) }) }}>Remove site</button>
-              <button type="button" className="reader-control" onClick={() => setAsking(null)}>Keep it</button>
+              <button type="button" className="reader-control" onClick={() => setAsking(null)}>Cancel</button>
             </div>
           </>
         ) : (

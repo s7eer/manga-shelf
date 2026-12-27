@@ -158,7 +158,7 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
     setSplitText(prefill?.join(', ') ?? '')
     setUseSplit(!!prefill && !foreign)
     setSplitSource(prefill ? (knownMap ? 'known' : 'wikipedia') : null)
-    setSplitNote(foreign ? 'This list has another name. Tick the box only if it is the right work.' : '')
+    setSplitNote(foreign ? 'This list has another name. Tick the box only if it is the right series.' : '')
     setUseCovers(false)
     setPhase('review')
     if (result.candidates?.ok && result.candidates.value[0]) choose(result.candidates.value[0].id)
@@ -299,13 +299,13 @@ export function OnlineReview({ mode, title: called, chapters, currentMap, knownM
                 value={name} onChange={(event) => setName(event.target.value)} data-testid="online-name" />
               <button type="submit" className="reader-control small" disabled={busy || !name.trim()} data-testid="online-search">Search</button>
             </form>
-            {unknown && <p className="dialog-note" data-testid="online-nothing">Nothing was found under this name. Try its English or Japanese name.</p>}
+            {unknown && <p className="dialog-note" data-testid="online-nothing">No match for this title. Try its English or Japanese title.</p>}
           </section>
           <section className="review-section" aria-labelledby="review-covers">
             <h3 id="review-covers" className="review-head">Covers</h3>
             {!search?.hasKey ? (
               <p className="dialog-note" data-testid="covers-need-key">
-                They come from AniList{knowsVolumes ? ' and your sites' : ''}. A free ComicVine key brings more:{' '}
+                They come from AniList{knowsVolumes ? ' and your sites' : ''}. A free ComicVine key adds more:{' '}
                 <button type="button" className="link-button" onClick={() => window.mangaShelf.openComicVineSignup()}>get one</button>
                 {' '}and add it in Settings.
               </p>

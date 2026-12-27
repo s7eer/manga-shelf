@@ -113,7 +113,7 @@ export function useMoveToSite(): (request: SiteMove) => Promise<void> {
     // A reader keeps its place when it is left, and that place is of the pages here.
     sayLastWords()
     const first = planMove(latest.current, move)
-    if (!first && latest.current.series.some((series) => series.web?.url === from)) throw new Error('This work cannot be read there.')
+    if (!first && latest.current.series.some((series) => series.web?.url === from)) throw new Error('This series can’t be read there.')
     const pages = first ? await counted(latest.current, first) : {}
     // Until here nothing was changed.
     if (isLeft?.()) return

@@ -57,7 +57,7 @@ function EmptyDownloads({ onBrowse }: { onBrowse: () => void }) {
     <div className="dl-empty" data-testid="source-downloads-empty">
       <span className="dl-empty-icon" aria-hidden="true">&#8595;</span>
       <strong>No downloads yet</strong>
-      <p>Open a work in Sites and press the download button beside a chapter.</p>
+      <p>Open a series in Sites and press the download button beside a chapter.</p>
       <button type="button" className="reader-control small" onClick={onBrowse}>Open Sites</button>
     </div>
   )

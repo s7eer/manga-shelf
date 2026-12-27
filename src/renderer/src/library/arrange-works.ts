@@ -6,7 +6,7 @@ import type { WorkFacts } from './work-facts'
 /** Shelves that fill themselves. */
 export const SHELVES = ['reading', 'new', 'waiting', 'finished'] as const
 export type Shelf = (typeof SHELVES)[number]
-export const SHELF_NAMES: Record<Shelf, string> = { reading: 'Reading', new: 'Something new', waiting: 'Not started', finished: 'Finished' }
+export const SHELF_NAMES: Record<Shelf, string> = { reading: 'Reading', new: 'New chapters', waiting: 'Not started', finished: 'Finished' }
 
 export const SORTS = ['read', 'newest', 'name', 'added'] as const
 export type Sort = (typeof SORTS)[number]

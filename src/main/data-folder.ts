@@ -25,7 +25,7 @@ export function dataFolderProblem(folder: string): string | null {
     console.error('The data folder cannot be written', folder, error)
     return errorCode(error) === 'ENOSPC'
       ? `The drive is full, so Manga Shelf cannot save anything:\n${folder}\n\nFree some space, then open Manga Shelf again.`
-      : `Manga Shelf cannot write into its own folder, so nothing you read would be remembered:\n${folder}\n\nCheck that the folder is not read-only and that its drive is connected. A protection program can also stand in the way: allow Manga Shelf there, then open it again.`
+      : `Manga Shelf cannot write into its own folder, so your reading progress will not be saved:\n${folder}\n\nCheck that the folder is not read-only and that its drive is connected. Antivirus software may block it too: allow Manga Shelf there, then open it again.`
   } finally {
     try { unlinkSync(probe) } catch { /* it was never made */ }
   }

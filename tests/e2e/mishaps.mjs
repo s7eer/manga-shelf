@@ -196,7 +196,7 @@ if (!only || only === 2) {
   ;({ app, page } = await start(userData, env))
   await page.waitForSelector('[data-testid=sites-left]')
   const notice = (await page.locator('.app-notice').allTextContents()).map((text) => text.replace(/\s+/g, ' ')).join(' | ')
-  ok(/^The list of your downloads was damaged [^|]*\| The list of your sites was damaged and could not be restored\. Add the site of your works, and they go on where you were\./.test(notice), `what an earlier version lost for good is said: "${notice}"`)
+  ok(/^The list of your downloads was damaged [^|]*\| Your saved sites were damaged and could not be restored\. Add the site of your series, and they go on where you left off\./.test(notice), `what an earlier version lost for good is said: "${notice}"`)
   await shot(page, 'mishaps-lost-lists')
   // An update is ready as well, in the smallest window: what is said leads to Settings, and must not lie over it.
   await openSettings(page, 'library')

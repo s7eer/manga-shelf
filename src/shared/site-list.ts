@@ -91,12 +91,12 @@ function whyNot(value: string, baseUrl: string, also: readonly string[], isAddre
   try {
     url = new URL(filled, `${baseUrl}/`)
   } catch {
-    return 'is no address'
+    return 'is not an address'
   }
   if (url.protocol !== 'https:') return isAddress || ELSEWHERE.test(url.protocol) ? 'does not begin with https://' : null
   // Behind the "?" of an address, or by themselves where they are sent along with one.
   const pairs = [...new URLSearchParams(filled.replace(/^[^?]*\?/, ''))]
-  if (url.username || url.password || pairs.some(([name, given]) => given && !given.includes(FILLED) && isKey(name))) return 'has a key in it'
+  if (url.username || url.password || pairs.some(([name, given]) => given && !given.includes(FILLED) && isKey(name))) return 'contains a password or key'
   const host = hostOf(url.href)
   return !url.port && [own, ...also].some((one) => host === one || host.endsWith(`.${one}`)) ? null : `leads to ${url.host}, which is another site`
 }
@@ -136,16 +136,16 @@ function readSite(raw: unknown, place: number, rules: SiteListRules, skip: (why:
   const address = secureOrigin(baseUrl, rules)
   const called = plainName(name)
   const say = (why: string): void => skip(`${called ?? (address ? hostOf(address) : `Entry ${place}`)}: ${why}`)
-  if (!isObject(raw)) { say('it is no site'); return null }
-  if (!address) { say(baseUrl === undefined ? 'it has no address' : `${quoted(baseUrl)} is not the https address of a public site`); return null }
-  if (id !== undefined && !(typeof id === 'string' && rules.isId(id))) say(`${quoted(id)} is no id, so it goes by its address`)
+  if (!isObject(raw)) { say('it is not a site'); return null }
+  if (!address) { say(baseUrl === undefined ? 'it has no address' : `${quoted(baseUrl)} is not a public https address`); return null }
+  if (id !== undefined && !(typeof id === 'string' && rules.isId(id))) say(`${quoted(id)} is not an id, so the site goes by its address`)
   const own = typeof id === 'string' && rules.isId(id) ? id : `custom:${hostOf(address)}`
   if (!rules.isId(own)) { say('its address cannot be used'); return null }
   if (name !== undefined && !called) say('its name cannot be read')
-  if (language !== undefined && !LANGUAGES.includes(language)) say(`${quoted(language)} is no language here: ar, en or multi`)
+  if (language !== undefined && !LANGUAGES.includes(language)) say(`${quoted(language)} is not a language here: use ar, en or multi`)
   const hosts = (Array.isArray(pictures) ? pictures : []).slice(0, SITE_LIST_LIMITS.pictures).flatMap((host: unknown) => {
     const found = typeof host === 'string' && !host.endsWith('/') ? secureOrigin(`https://${host}`, rules) : null
-    if (!found) say(`${quoted(host)} is no host for pictures`)
+    if (!found) say(`${quoted(host)} is not a host for pictures`)
     return found ? [found.slice('https://'.length)] : []
   })
   const known = recipe === undefined || recipe === null ? null : readRecipe(recipe, address, hosts, rules, say)
@@ -180,21 +180,21 @@ export function readSiteList(text: string, rules: SiteListRules): SiteListRead {
   const { entries, skipped: most } = SITE_LIST_LIMITS
   const skipped: string[] = []
   const skip = (why: string): void => { skipped.push(why) }
-  if (raw.sites.length > entries) skip(`Only the first ${entries} entries count`)
+  if (raw.sites.length > entries) skip(`Only the first ${entries} sites count`)
   const sites = new Map<SourceId, ListedSite>()
   for (const [index, entry] of raw.sites.slice(0, entries).entries()) {
     const site = readSite(entry, index + 1, rules, skip)
     if (!site) continue
     const twin = [...sites.values()].find((other) => other.id === site.id || hostOf(other.baseUrl) === hostOf(site.baseUrl))
     const called = ({ name, baseUrl }: ListedSite): string => name ?? hostOf(baseUrl)
-    if (twin) skip(twin.id === site.id ? `${called(site)}: it is in the list twice, and the first one counts` : `${called(site)}: ${called(twin)} has the same address`)
+    if (twin) skip(twin.id === site.id ? `${called(site)}: it is in the list twice; the first one is used` : `${called(site)}: ${called(twin)} has the same address`)
     else sites.set(site.id, site)
   }
   const gone = (Array.isArray(raw.gone) ? raw.gone : []).slice(0, entries).flatMap((given: unknown): SourceId[] => {
     // The id of the site, or where it was.
     const address = typeof given === 'string' ? secureOrigin(given.replace(/^(?!https:\/\/)/i, 'https://'), rules) : null
     const id = [given, address && `custom:${hostOf(address)}`].find((one) => typeof one === 'string' && rules.isId(one))
-    if (!id) skip(`${quoted(given)} under “gone” is no site`)
+    if (!id) skip(`${quoted(given)} under “gone” is not a site`)
     return id ? [id] : []
   })
   return {

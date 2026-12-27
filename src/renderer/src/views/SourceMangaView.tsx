@@ -223,7 +223,7 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   if (isDrawn && isSilent && height.current.told) height.current.held = height.current.told
   useLayoutEffect(() => { if (isDrawn && !isSilent) height.current.told = told.current?.offsetHeight ?? 0 })
 
-  if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
+  if (!hasBackend()) return <p className="boot-status">Sites need the desktop app.</p>
   const page = (children: ReactNode) => <div ref={ref} className="site-work">{children}</div>
   if (!isDrawn && (asking || name !== null)) return page(<WorkBones name={name} />)
 
@@ -232,9 +232,9 @@ export function SourceMangaView({ sourceId, url, others = false, listed }: { sou
   if (name === null) {
     return page(
       <>
-        <h1 className="sr-only" id="source-manga-title">This work could not be opened</h1>
+        <h1 className="sr-only" id="source-manga-title">This series could not be opened</h1>
         <div className="source-state" role="alert">
-          <p className="source-state-title">This work could not be opened</p>
+          <p className="source-state-title">This series could not be opened</p>
           <p className="source-state-text">{error?.message ?? 'The site sent nothing back.'}</p>
           <button type="button" className="reader-control" onClick={tryAgain.run}>{isOff || asking ? tryAgain.label : 'Try again'}</button>
         </div>

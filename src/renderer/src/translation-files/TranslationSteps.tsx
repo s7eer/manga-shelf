@@ -28,8 +28,8 @@ export const Looking = ({ file, done }: StepAt<'looking'>) =>
   <p className="review-status" role="status"><span className="spinner" aria-hidden="true" />Looking at chapter {Math.min(done + 1, file.chapters.length)} of {file.chapters.length}</p>
 
 const PROBLEMS: Record<FileProblem, string> = {
-  other: 'This is no translation of Manga Shelf.',
-  damaged: 'This file is not whole. Ask for it once more.',
+  other: 'This is not a Manga Shelf translation.',
+  damaged: 'This file is damaged. Ask for it again.',
   newer: 'A newer Manga Shelf made this file. Update to open it.',
   empty: 'There is no translation in this file.'
 }
@@ -37,7 +37,7 @@ export const Problem = ({ problem, onUpdate, onClose }: StepAt<'problem'> & { on
   <>
     <p className="translation-says" role="alert">{PROBLEMS[problem as FileProblem] ?? problem}</p>
     <Actions>
-      {problem === 'newer' && <button type="button" className="button" onClick={onUpdate}>Updates</button>}
+      {problem === 'newer' && <button type="button" className="button" onClick={onUpdate}>Open Updates</button>}
       <button type="button" className={problem === 'newer' ? 'reader-control' : 'button'} data-first-focus onClick={onClose}>Close</button>
     </Actions>
   </>
@@ -57,22 +57,22 @@ export function WhichWork({ file, unknownSite, works, onChoose, onSites, onClose
   return (
     <>
       <p className="translation-says" data-testid="translation-which">
-        {unknownSite && `From ${unknownSite}, which is not one of your sites. `}{kind.length ? 'Which work of your library is it?' : !unknownSite && 'It is not in your library. Add the same files first, then open this one again.'}
+        {unknownSite && `From ${unknownSite}, which is not one of your sites. `}{kind.length ? 'Which series in your library is it?' : !unknownSite && 'It is not in your library. Add the same files first, then open this one again.'}
       </p>
       {kind.length > 0 && (
         <>
           <label className="field"><input type="search" dir="auto" value={query} placeholder="Find in your library" aria-label="Find in your library" data-first-focus onChange={(event) => setQuery(event.target.value)} /></label>
-          <div className="set-choices" role="group" aria-label="Works of your library">
+          <div className="set-choices" role="group" aria-label="Series in your library">
             {found.map((work) => (
               <button key={work.id} type="button" className="set-choice" data-testid="translation-work" onClick={() => onChoose(work)}><b><bdi>{work.title}</bdi></b><small>{plural(work.chapters.length, 'chapter')}</small></button>
             ))}
-            {!found.length && <p className="micro">Nothing is called that.</p>}
+            {!found.length && <p className="micro">No series is called that.</p>}
           </div>
         </>
       )}
       {(unknownSite || !kind.length) && (
         <Actions>
-          {unknownSite ? <button type="button" className={kind.length ? 'reader-control' : 'button'} data-first-focus={kind.length ? undefined : true} onClick={onSites}>Sites</button>
+          {unknownSite ? <button type="button" className={kind.length ? 'reader-control' : 'button'} data-first-focus={kind.length ? undefined : true} onClick={onSites}>Open sites</button>
             : <button type="button" className="button" data-first-focus onClick={onClose}>Close</button>}
         </Actions>
       )}

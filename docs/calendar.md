@@ -4,7 +4,7 @@ The Calendar says when the next chapter of a work comes. It has its own place on
 
 - **Yours**: the manga, manhwa and manhua of the library and the followed ones, while they still run, each with its next day, or with the reason why it has none.
   Every other work with a bell stands here too, so that the bell can be found again.
-- **The next two weeks**: day by day, with the most famous running works. Your own stand first. Then **Later**, for works whose next day lies further off (mostly monthlies), and **New works on their way**.
+- **The next two weeks**: day by day, with the most famous running works. Your own stand first. Then **Later**, for works whose next day lies further off (mostly monthlies), and **Upcoming series**.
 - **Search**: while you type, your library, the famous running works and the 200 most famous of any state answer, by any of their names,
   in Arabic letters too, and with a small slip. Enter asks AniList for every other manga, manhwa and manhua, and MangaUpdates for a name
   in Arabic letters. What is not there is not shown, and the page says so. Some works are not on AniList at all: The Beginning After the

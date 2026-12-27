@@ -9,7 +9,7 @@ import { TranslateNote } from '../translate/TranslateNote'
 import type { TranslationControls } from '../translate/useTranslation'
 
 const MODES: { value: ReaderMode; label: string; icon: IconName }[] = [
-  { value: 'spread', label: 'Spread', icon: 'spread' },
+  { value: 'spread', label: 'Double page', icon: 'spread' },
   { value: 'single', label: 'Single page', icon: 'single' },
   { value: 'vertical', label: 'Vertical scroll', icon: 'scroll' }
 ]
@@ -46,10 +46,10 @@ export function ReaderDock(props: Props) {
   const downwards = props.mode === 'vertical'
   const enhanceReady = props.enhanceStatus?.available === true
   const enhanceNote = !props.enhanceStatus
-    ? 'Checking the upscaler…'
+    ? 'Checking Upscaling…'
     : enhanceReady
       ? 'Make pages sharper'
-      : props.enhanceStatus.reason ?? 'Enhance needs a Vulkan graphics card.'
+      : props.enhanceStatus.reason ?? 'Upscaling needs a compatible graphics card.'
   /** A strip goes on by a step for each click. */
   const turn = (delta: 1 | -1) => (event: MouseEvent) => { if (downwards || !isSecondClick(event)) props.onTurn(delta) }
   const next = (
@@ -85,11 +85,11 @@ export function ReaderDock(props: Props) {
       </div>
       <button type="button" className="dock-button enhance-toggle" id={props.enhanceId ?? 'enhance-toggle'} aria-pressed={props.enhanceOn && enhanceReady}
         aria-describedby="enhance-toggle-note" disabled={!enhanceReady} title={enhanceNote} onClick={props.onEnhance}>
-        <Icon name="spark" /><span className="sr-only">Enhance</span>
+        <Icon name="spark" /><span className="sr-only">Upscale</span>
       </button>
       <span id="enhance-toggle-note" className="sr-only">{enhanceNote}</span>
       <button type="button" className={`dock-button translate-button${translation.working ? ' is-working' : ''}`} id="translate" aria-pressed={translation.visible}
-        title={translation.working ? `Translating: ${translation.donePages} of ${translation.pageCount} pages` : translation.visible ? 'Show the original pages' : translation.donePages ? 'Show the translation' : 'Translate this chapter into Arabic'} onClick={translation.press}>
+        title={translation.working ? `Translating: ${translation.donePages} of ${translation.pageCount} pages` : translation.visible ? 'Show original' : translation.donePages ? 'Show the translation' : 'Translate this chapter into Arabic'} onClick={translation.press}>
         <Icon name="translate" /><span className="sr-only">Translate</span>
       </button>
       <button type="button" className="dock-button" id="reader-view" aria-expanded={props.viewOpen} aria-controls="reader-tools" title="Page view" onClick={() => props.onView(!props.viewOpen)}>

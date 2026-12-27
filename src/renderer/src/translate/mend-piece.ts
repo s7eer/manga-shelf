@@ -28,7 +28,7 @@ export async function cutPiece(reader: PageReader, number: number, box: Box): Pr
     band.width = 0
     const { width, height } = out, blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/jpeg', 0.92))
     out.width = 0
-    if (!blob) throw new Error('This page could not be prepared.')
+    if (!blob) throw new Error('The page could not be prepared for translation.')
     return { place: [l / page.width, t / page.height, r / page.width, b / page.height], turn, tile: { width, height, jpeg: new Uint8Array(await blob.arrayBuffer()) } }
   } finally {
     page.close()

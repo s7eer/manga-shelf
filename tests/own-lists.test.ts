@@ -70,7 +70,7 @@ describe('opening a list', () => {
       entry('moon.example', { id: 'custom:first-moon.example' }), { baseUrl: 'http://nowhere.example' }
     ], { made: '2026-12-26', gone: ['mill.example', 'nobody.example'] })
     const look = await app.open()
-    expect(look).toMatchObject({ name: 'Quiet corner', place: 'lists.example/sites.json', address: LIST, made: '2026-12-26', skipped: ['Entry 6: “http://nowhere.example” is not the https address of a public site'] })
+    expect(look).toMatchObject({ name: 'Quiet corner', place: 'lists.example/sites.json', address: LIST, made: '2026-12-26', skipped: ['Entry 6: “http://nowhere.example” is not a public https address'] })
     expect(look.rows).toEqual([
       // A site that is here keeps the name it has here.
       { id: 'custom:paper-moon.example', name: 'My paper-moon', host: 'paper-moon.example', language: 'en', state: 'here' },
@@ -131,7 +131,7 @@ describe('opening a list', () => {
     writeFileSync(path, `\ufeff${text([entry('lantern.example')])}`)
     const look = laid(await app.desk.openFile(path))
     expect([look.place, look.address, look.rows.map(({ state }) => state)]).toEqual(['My sites.json', undefined, ['new']])
-    expect(() => app.desk.keep(LIST, true)).toThrow('Open the list first.')
+    expect(() => app.desk.keep(LIST, true)).toThrow('Open the site list first.')
     // Some editors of Windows write two bytes for each letter.
     writeFileSync(path, `\ufeff${text([entry('lantern.example', { name: 'قنديل' })])}`, 'utf16le')
     expect(laid(await app.desk.openFile(path)).rows.map(({ name }) => name)).toEqual(['قنديل'])

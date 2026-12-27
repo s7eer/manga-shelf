@@ -142,7 +142,7 @@ class Mending {
   private failed(bubbles: Bubble[], reason: TranslateFailure, message: string): void {
     if (reason === 'cancelled') return
     if (reason === 'limit') nextChapters.limitReached(null)
-    showNotice(message, [{ label: 'Try again', run: () => this.fix(...bubbles) }, ...(ENDS_ALL.has(reason) && this.toSettings ? [{ label: 'Settings', run: this.toSettings }] : [])])
+    showNotice(message, [{ label: 'Try again', run: () => this.fix(...bubbles) }, ...(ENDS_ALL.has(reason) && this.toSettings ? [{ label: 'Open settings', run: this.toSettings }] : [])])
   }
 
   /** Words that somebody wrote. */
@@ -161,7 +161,7 @@ class Mending {
   private done(words: string, { reader, title }: Pick<Bubble, 'reader' | 'title'>, { made, before }: Pick<Mended, 'before'> & { made: Mended['made'] | null }): void {
     const undo: NoticeAction = { label: 'Undo', run: () => {
       void translationStore.setMends(reader, (mends) => takeBack(mends, made, before), title.work)
-        .then((isBack) => { if (!isBack) showNotice('This bubble was changed again since.') })
+        .then((isBack) => { if (!isBack) showNotice('This bubble has changed since.') })
         .catch((error) => showNotice(friendlyMessage(error)))
     } }
     showNotice(words, [undo])

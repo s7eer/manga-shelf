@@ -28,7 +28,7 @@ function ask({ width, height, data }: ImageData, lines: TranslatedLine[], unit: 
   return new Promise<Placement[]>((resolve, reject) => {
     const one = helper()
     // It could not start, or it broke: nothing more comes from it.
-    const giveUp = (why?: string): void => { dismiss(); reject(new Error(why || 'The page could not be prepared.')) }
+    const giveUp = (why?: string): void => { dismiss(); reject(new Error(why || 'The page could not be prepared for translation.')) }
     timer = window.setTimeout(giveUp, GIVE_UP_MS)
     one.onmessage = ({ data: answer }: MessageEvent<CleanAnswer>) => { if ('error' in answer) reject(new Error(answer.error)); else resolve(answer.placements) }
     one.onerror = (event) => { event.preventDefault(); giveUp(event.message) }

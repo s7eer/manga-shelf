@@ -115,7 +115,7 @@ for (const text of ['Have you seen this?', 'manga-shelf-design name=A from=ink g
 for (let count = 2; count < 12; count++) { await copy(`manga-shelf-design name=Copy from=paper ground=ffe6d9 place=d6336c`); await press('paste-design'); await until(() => kept().mine.length === count + 1) }
 ok(kept().mine.length === 12 && await owns() === 12, 'up to twelve')
 await press('paste-design')
-ok(await until(async () => await at('look-said').textContent() === '12 designs are the most.') && kept().mine.length === 12, 'and no more')
+ok(await until(async () => await at('look-said').textContent() === 'You can have up to 12 designs.') && kept().mine.length === 12, 'and no more')
 await press('design-ink')
 ok(await at('make-mine').isDisabled(), 'also not by a copy')
 

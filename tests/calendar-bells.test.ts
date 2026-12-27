@@ -111,22 +111,22 @@ describe('a work that is read on two sites', () => {
   const DAYS: [string, string][] = [['2027-01-03T17:00', '2027-01-03T23:00'], ['2027-01-04T09:00', '2027-01-04T12:00']]
 
   it('has one notice for a chapter that both bring at once', () => {
-    expect(told(DAYS, [chapter(SECOND, 4, '2027-01-03T18:00'), chapter(HAZEL, 4, '2027-01-03T18:00')]).told).toEqual(['01-03 18:00 Chapter 4 is here, on hazelwood'])
+    expect(told(DAYS, [chapter(SECOND, 4, '2027-01-03T18:00'), chapter(HAZEL, 4, '2027-01-03T18:00')]).told).toEqual(['01-03 18:00 Chapter 4 is out on hazelwood'])
   })
   it('is told where the chapter is first, and not again where it comes later', () => {
     const { told: said, kept } = told(DAYS, [chapter(SECOND, 4, '2027-01-03T18:00', '4 - The End'), chapter(HAZEL, 4, '2027-01-04T10:00', 'الفصل ٤'), chapter(HAZEL, 5, '2027-01-04T11:00')])
-    expect(said).toEqual(['01-03 18:00 Chapter 4 is here, on Second Site', '01-04 11:00 Chapter 5 is here, on hazelwood'])
+    expect(said).toEqual(['01-03 18:00 Chapter 4 is out on Second Site', '01-04 11:00 Chapter 5 is out on hazelwood'])
     expect(kept.heard).toEqual({ page: HAZEL, number: 5 })
     expect(readReminder(JSON.parse(JSON.stringify(kept)))).toEqual(kept)
   })
   it('hears of the one that is behind as soon as it is the only one', () => {
     const { kept } = told(DAYS, [chapter(SECOND, 9, '2027-01-03T18:00')])
     expect(told([['2027-01-06T09:00', '2027-01-06T12:00']], [chapter(HAZEL, 8, '2027-01-06T10:00')], [HAZEL, SECOND], kept).told).toEqual([])
-    expect(told([['2027-01-06T09:00', '2027-01-06T12:00']], [chapter(HAZEL, 8, '2027-01-06T10:00')], [HAZEL], kept).told).toEqual(['01-06 10:00 Chapter 8 is here, on hazelwood'])
+    expect(told([['2027-01-06T09:00', '2027-01-06T12:00']], [chapter(HAZEL, 8, '2027-01-06T10:00')], [HAZEL], kept).told).toEqual(['01-06 10:00 Chapter 8 is out on hazelwood'])
   })
   it('does not mix up what is counted in seasons on one of them, or not at all', () => {
     const found = [chapter(HAZEL, 135, '2027-01-03T18:00'), chapter(SECOND, 35, '2027-01-03T19:00', 'S3 - Episode 35'), chapter(SECOND, 0, '2027-01-03T20:00', 'Notice')]
-    expect(told(DAYS, found).told).toEqual(['01-03 18:00 Chapter 135 is here, on hazelwood', '01-03 19:00 Season 3 chapter 35 is here, on Second Site', '01-03 20:00 A new chapter is here, on Second Site'])
+    expect(told(DAYS, found).told).toEqual(['01-03 18:00 Chapter 135 is out on hazelwood', '01-03 19:00 Season 3 chapter 35 is out on Second Site', '01-03 20:00 A new chapter is out on Second Site'])
   })
   it('is not told of the same chapter by MangaUpdates when it leaves its site', () => {
     const { kept } = told(DAYS, [chapter(HAZEL, 4, '2027-01-04T10:00')])
@@ -174,6 +174,6 @@ describe('a PC whose clock stands wrong', () => {
     const { due, kept } = look(wrong, '2026-12-24T12:00', [...arrivals, { ...arrivals[0], url: 'x', title: 'Chapter 9', seenAt: at('2029-05-01T10:00') }])
     expect(due).toBeNull()
     expect(kept).toMatchObject({ seen: at('2026-12-24T12:00'), told: [] })
-    expect(look(kept, '2026-12-25T12:00', [{ ...arrivals[0], url: 'y', title: 'Chapter 4', seenAt: at('2026-12-25T11:00') }]).due?.text).toBe('Chapter 4 is here, on hazelwood')
+    expect(look(kept, '2026-12-25T12:00', [{ ...arrivals[0], url: 'y', title: 'Chapter 4', seenAt: at('2026-12-25T11:00') }]).due?.text).toBe('Chapter 4 is out on hazelwood')
   })
 })

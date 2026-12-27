@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isLoose } from '../../../shared/loose-files'
 import type { AppSettings, Library } from '../../../shared/types'
-import { FolderPath, plural } from '../components/common'
+import { FolderPath } from '../components/common'
 import { showNotice } from '../components/Notices'
 import { hasBackend, useLibrary } from '../state/library'
 import { Item } from './parts'
@@ -37,7 +37,7 @@ export function AutoImportItem({ settings, off, save, onSettings }: {
   })
   const unopened = before ? neverOpened(library, before) : []
   return (
-    <Item title="Auto-import folder" text="New folders in it join your library by themselves." testId="auto-import" side={<>
+    <Item title="Auto-import folder" text="New folders in it are added to your library automatically." testId="auto-import" side={<>
       {folder && <button type="button" className="reader-control" disabled={off} onClick={change(() => window.mangaShelf.setAutoImportFolder(null))}>Turn off</button>}
       <button type="button" className="reader-control" disabled={off} data-testid="choose-auto-import" onClick={change(() => window.mangaShelf.pickAutoImportFolder())}>Choose&#8230;</button>
     </>}>
@@ -50,10 +50,10 @@ export function AutoImportItem({ settings, off, save, onSettings }: {
       )}
       {before && unopened.length > 0 && (
         <div className="set-check" data-testid="auto-import-unopened">
-          <p className="micro">{plural(unopened.length, 'work')} from <bdi>{before.split(/[\\/]/).filter(Boolean).pop()}</bdi> {unopened.length === 1 ? 'was' : 'were'} never opened.</p>
+          <p className="micro">{unopened.length} series from <bdi>{before.split(/[\\/]/).filter(Boolean).pop()}</bdi> {unopened.length === 1 ? 'was' : 'were'} never opened.</p>
           <button type="button" className="reader-control small" onClick={() => {
             for (const id of unopened) removeSeries(id)
-            showNotice(`${plural(unopened.length, 'work')} removed from your library. The files stay.`)
+            showNotice(`${unopened.length} series removed from your library. The files stay.`)
           }}>Remove {unopened.length === 1 ? 'it' : 'them'} from the library</button>
         </div>
       )}

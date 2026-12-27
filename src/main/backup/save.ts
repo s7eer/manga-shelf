@@ -145,7 +145,7 @@ export async function saveBackup(target: string, { userData, library, settings, 
   const total = [...texts.map(([, text]) => Buffer.byteLength(text)), ...files.map(({ bytes }) => bytes), Buffer.byteLength(library)].reduce((sum, bytes) => sum + bytes, 0)
   const folder = dirname(target)
   const room = await free(folder)
-  if (room !== null && room < total) throw new BackupError(`The backup needs ${sizeWords(total)}, and ${sizeWords(room)} are free there. Choose another drive, or free some space.`)
+  if (room !== null && room < total) throw new BackupError(`The backup needs ${sizeWords(total)}, and only ${sizeWords(room)} is free there. Choose another drive, or free some space.`)
 
   const temp = join(folder, `~${basename(target)}.tmp`)
   const names: string[] = []
@@ -154,14 +154,14 @@ export async function saveBackup(target: string, { userData, library, settings, 
   let toldAt = 0
   let breathAt = 0
   const handle = await fsp.open(temp, 'w').catch((error) => {
-    if (/^(?:EPERM|EACCES|EROFS)$/.test(errorCode(error) ?? '')) throw new BackupError('Windows lets nothing be written there. Choose another folder.')
+    if (/^(?:EPERM|EACCES|EROFS)$/.test(errorCode(error) ?? '')) throw new BackupError('Windows does not allow writing there. Choose another folder.')
     throw error
   })
   unfinished.add(temp)
   try {
     const zip = new ZipWriter((bytes) => write(handle, bytes))
     const add = async (name: string, bytes: Buffer, pack: boolean): Promise<void> => {
-      if (signal?.aborted) throw new BackupError('The backup was stopped before it was whole.')
+      if (signal?.aborted) throw new BackupError('The backup was stopped before it was complete.')
       await zip.add(name, bytes, { pack })
       names.push(name)
       done += bytes.length
@@ -185,7 +185,7 @@ export async function saveBackup(target: string, { userData, library, settings, 
     await zip.end()
     await flush(handle)
     await handle.close()
-    if (!await isWhole(temp, names)) throw new BackupError('What was written could not be read back from there, so it was not kept. Try another drive or folder.')
+    if (!await isWhole(temp, names)) throw new BackupError('The backup could not be read back after writing, so it was not kept. Try another drive or folder.')
     await patiently(() => fsp.rename(temp, target), 8, 150)
     onProgress?.({ done: total, total })
     return { path: target, bytes: zip.length, left }

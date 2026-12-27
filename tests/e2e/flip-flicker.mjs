@@ -19,7 +19,7 @@ await page.click('.book:nth-child(4)')
 await page.waitForSelector('[data-chapter="37"]', { timeout: 10000 })
 await page.click('[data-chapter="37"]')
 await page.waitForSelector('#reader')
-await page.click('button:has-text("Spread")')
+await page.click('button:has-text("Double page")')
 await rendered(page)
 
 // Watch every animation frame during several turns.

@@ -1,10 +1,10 @@
 import type { EnhanceChip } from '../reader/useEnhance'
 
 const CHIP_TEXT: Record<EnhanceChip, string> = {
-  enhancing: 'Enhancing…',
-  enhanced: 'Enhanced',
+  enhancing: 'Upscaling…',
+  enhanced: 'Upscaled',
   native: 'Full detail',
-  original: 'Not enhanced'
+  original: 'Not upscaled'
 }
 
 /** The reader's "enhance" status chip, shown under the page counter. */

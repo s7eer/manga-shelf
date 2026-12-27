@@ -232,7 +232,7 @@ describe('durable writes', () => {
         readGeneration: generation,
         validate: valid,
         beforeRename: () => { reachedRename = true }
-      })).toThrow(/generation/i)
+      })).toThrow('This change was not saved. The file was left as it was.')
       expect(reachedRename).toBe(false)
       expect(readFileSync(file, 'utf8')).toBe(beforeMain)
       expect(readFileSync(`${file}.bak`, 'utf8')).toBe(beforeBackup)

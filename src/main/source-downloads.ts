@@ -111,28 +111,28 @@ class RefusedError extends Error {
 /** Words came in place of a page: mostly "Too many requests". */
 class NoPageError extends Error {
   constructor(page: number) {
-    super(`The site sent something else than a picture for page ${page}. It may want a pause; try again in a few minutes.`)
+    super(`The site sent something other than a picture for page ${page}. It may need a short break; try again in a few minutes.`)
   }
 }
 
 /** Some pages did not come. `own`: others of the site do, so it is these pages. `came`: the chapter got a little further. */
 class MissingPagesError extends Error {
   constructor(readonly reason: unknown, readonly own: boolean, readonly came: boolean) {
-    super('Some pages of this chapter did not come.')
+    super('Some pages of this chapter could not be downloaded.')
   }
 }
 
 /** Nobody has said yet where downloads go. */
 class NoFolderError extends Error {
   constructor() {
-    super('No download folder is chosen yet.')
+    super('No download folder has been chosen yet.')
   }
 }
 
 /** Another program holds a new file. The app may write in that folder, so the next chapter is tried. */
 class HeldError extends Error {
   constructor() {
-    super('A virus scanner or another program is holding the new files. Try again.')
+    super('A virus scanner or another program has the new files open. Try again.')
   }
 }
 

@@ -25,7 +25,7 @@ export function ChooseChapters({ work, translated, onDone }: { work: Work; trans
       <div className="translation-choose">
         <p className="micro"><bdi>{work.title}</bdi></p>
         <button type="button" className="link-button" disabled={done !== null} data-testid="translation-all"
-          onClick={() => setLeft(new Set(wanted.length ? translated.map(({ chapter }) => chapter.key) : []))}>{wanted.length ? 'None' : 'All'}</button>
+          onClick={() => setLeft(new Set(wanted.length ? translated.map(({ chapter }) => chapter.key) : []))}>{wanted.length ? 'Select none' : 'Select all'}</button>
       </div>
       <fieldset className="add-works" disabled={done !== null}>
         <legend className="sr-only">Chapters</legend>
@@ -38,7 +38,7 @@ export function ChooseChapters({ work, translated, onDone }: { work: Work; trans
         ))}
       </fieldset>
       <button type="submit" className="button" data-first-focus disabled={!wanted.length || done !== null}>
-        {done === null ? `Save ${plural(wanted.length, 'chapter')}` : `Saving, ${done} of ${wanted.length}`}
+        {done === null ? `Save ${plural(wanted.length, 'chapter')}` : `Saving ${done} of ${wanted.length}`}
       </button>
     </form>
   )

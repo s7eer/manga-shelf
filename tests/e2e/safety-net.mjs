@@ -137,8 +137,8 @@ if (!only || only === 3) {
   await openSettings(page, 'library')
   await page.click('[data-testid=show-library-copies]')
   await page.waitForSelector('[data-testid=library-copy]')
-  const row = page.locator('[data-testid=library-copy]').filter({ hasText: '2 works' })
-  ok(/Sunday, December 20, 2026, 9:40 PM ?2 works · 8 chapters/.test(words(await row.textContent())), `a copy is named by its day and what is in it: "${words(await row.textContent())}"`)
+  const row = page.locator('[data-testid=library-copy]').filter({ hasText: '2 series' })
+  ok(/Sunday, December 20, 2026, 9:40 PM ?2 series · 8 chapters/.test(words(await row.textContent())), `a copy is named by its day and what is in it: "${words(await row.textContent())}"`)
   await row.locator('[data-testid=library-copy-choose]').click()
   const question = words(await row.locator('.set-confirm').textContent())
   ok(/What you have now is kept as a copy\./.test(question), `it asks first: "${question}"`)
@@ -195,9 +195,9 @@ if (!only || only === 3) {
   ok(steps.join() === '4,3,2,1,4', `one copy after the other can be looked at (${steps.join(', ')} works)`)
   const kept = names(folder, 'library.replaced-').map((name) => saved(folder, name))
   ok(kept.some((copy) => copy.series.length === 7 && copy.read['w6-1']?.length === 2), `what was there before the first step is still kept (${kept.map((copy) => copy.series.length).join(', ')} works)`)
-  ok(await goTo('7 works') === 7, 'and is found again in the list')
+  ok(await goTo('7 series') === 7, 'and is found again in the list')
   // A new chapter arrives in a folder after the copy was chosen: the library is saved, and the copies move on.
-  const chosen = await goTo('8 works', async () => {
+  const chosen = await goTo('8 series', async () => {
     copyFileSync(join(works[0].rootPath, 'ch1.cbz'), join(works[0].rootPath, 'ch3.cbz'))
     await until(() => saved(folder).series[0].chapters.length === 3)
   })
@@ -271,7 +271,7 @@ if (!only || only === 4) {
   for (const file of readdirSync(books)) renameSync(join(books, file), join(aside, file))
   await openSeriesSettings(page)
   await page.click('[data-testid=rescan-series]')
-  ok(!!(await until(async () => /empty or gone, so its chapters were kept/.test(words(await page.textContent('dialog[open]'))))), '“Rescan folder” says that an empty folder keeps its chapters')
+  ok(!!(await until(async () => /empty or no longer there, so its chapters were kept/.test(words(await page.textContent('dialog[open]'))))), '“Rescan folder” says that an empty folder keeps its chapters')
   await page.keyboard.press('Escape')
   await goHome(page)
   for (const file of readdirSync(aside)) renameSync(join(aside, file), join(books, file))

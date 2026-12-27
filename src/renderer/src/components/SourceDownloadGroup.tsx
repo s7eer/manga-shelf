@@ -20,9 +20,9 @@ const STATUS_LABEL: Record<DownloadStatus, string> = {
 }
 
 const WAITS_FOR: Record<NonNullable<SourceDownloadJobState['waitsFor']>, string> = {
-  answer: 'No answer from the site. It is tried again by itself.',
-  pause: 'The site asked for a pause. After it this goes on by itself.',
-  pictures: 'The site sends no pictures. It is tried again by itself.'
+  answer: 'No answer from the site. Manga Shelf will try again.',
+  pause: 'The site asked for a pause. Manga Shelf will continue after the pause.',
+  pictures: 'The site sends no pictures. Manga Shelf will try again.'
 }
 
 /** The small line under a chapter title. */
@@ -82,7 +82,7 @@ function DownloadRow({ job, queuePosition, onCancel, onRetry }: {
       )}
       {job.status === 'error' && (
         <span className="dl-failed-actions">
-          <button type="button" className="reader-control small" data-testid={`source-download-retry-${job.id}`} aria-label={`Try ${job.chapterTitle || 'the chapter'} again`} onClick={() => onRetry([job.id])}>Retry</button>
+          <button type="button" className="reader-control small" data-testid={`source-download-retry-${job.id}`} aria-label={`Try ${job.chapterTitle || 'the chapter'} again`} onClick={() => onRetry([job.id])}>Try again</button>
           <button type="button" className="dl-cancel" aria-label={`Remove ${job.chapterTitle || 'the chapter'} from the list`} onClick={() => onCancel([job.id])}>Remove</button>
         </span>
       )}
@@ -141,7 +141,7 @@ export function SourceDownloadGroup({ group, sourceName, queuePositions, onCance
               Retry {failed.length} failed
             </button>
             <button type="button" className="dl-group-cancel" data-testid="source-download-remove-all" onClick={() => onCancel(failed.map((job) => job.id))}>
-              Remove {failed.length} failed
+              Remove {failed.length} failed chapters
             </button>
           </>
         )}

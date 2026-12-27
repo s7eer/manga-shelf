@@ -149,7 +149,7 @@ export class SiteStore {
   takeNotice(): string | undefined {
     if (!this.lost) return undefined
     this.lost = false
-    return 'The list of your sites was damaged and could not be restored. Add them again in Sites.'
+    return 'Your saved sites were damaged and could not be restored. Add them again in Sites.'
   }
 
   /** Once: this list, or that of a backup, is from a version with sites of its own, of which somebody removed these. */

@@ -102,7 +102,7 @@ describe('the page of the work itself', () => {
   })
   it('names no day when the page that always prints one prints none: neither its weekday nor translations know better', () => {
     const facts = pages({ own: { jumpplus: { [KEY]: { weekday: 1 } } }, works: { [SPY]: { url: page, came: '2026-12-21' } } })
-    expect(when(work(SPY, { days: weekly('2026-12-20') }), facts)).toMatchObject({ state: 'open', day: null, updates: false, text: 'No day for the next chapter yet on Shonen Jump+. The last one came out on 20 December', source: { name: 'the page of its newest chapter', url: page } })
+    expect(when(work(SPY, { days: weekly('2026-12-20') }), facts)).toMatchObject({ state: 'open', day: null, updates: false, text: 'No release day yet for the next chapter on Shonen Jump+. The last one came out on 20 December', source: { name: 'the page of its newest chapter', url: page } })
     // What came today still does.
     expect(say(work(SPY), pages({ works: { [SPY]: { url: page, came: '2026-12-21' } } }), '2026-12-20T20:00')).toBe('Out today, on Shonen Jump+')
   })
@@ -131,8 +131,8 @@ describe('a list with a day for each work', () => {
   })
   it('says so where the site itself has fixed no day', () => {
     const facts = pages({ own: { youngaceup: { [KEY]: { open: true } } } })
-    expect(when(work(SPIDER), facts)).toMatchObject({ state: 'open', day: null, text: 'No day for the next chapter yet on Young Ace UP', source: { name: 'the page of Young Ace UP' } })
-    expect(say(work(SPIDER, { days: ['2026-10-05', '2026-06-01'] }), facts)).toBe('No day for the next chapter yet on Young Ace UP. Last translated on 5 October')
+    expect(when(work(SPIDER), facts)).toMatchObject({ state: 'open', day: null, text: 'No release day yet for the next chapter on Young Ace UP', source: { name: 'the page of Young Ace UP' } })
+    expect(say(work(SPIDER, { days: ['2026-10-05', '2026-06-01'] }), facts)).toBe('No release day yet for the next chapter on Young Ace UP. Last translated on 5 October')
   })
   it('keeps what came today', () =>
     expect(say(work(AKUTSU), pages({ own: { youngaceup: { [KEY]: { came: '2026-12-28', next: '2027-01-11', hour: 11 } } } }), '2026-12-28T12:00')).toBe('Out today, on Young Ace UP'))

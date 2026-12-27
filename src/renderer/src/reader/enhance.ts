@@ -20,7 +20,7 @@ export interface EnhanceEntry {
 
 /** Decoded enhanced pages kept in memory (each can be tens of megabytes). */
 const DECODED_LIMIT = 8
-const FAILURE_NOTICE = 'Enhance could not sharpen a page, so it is shown as usual.'
+const FAILURE_NOTICE = 'Upscaling could not sharpen this page, so it is shown as it is.'
 
 const keyOf = (sourceUrl: string, page: number) => `${sourceUrl}#${page}`
 

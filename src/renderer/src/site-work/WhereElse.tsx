@@ -127,7 +127,7 @@ function OtherName({ onLook }: { onLook(name: string): void }) {
   if (!open) return <p className="site-work-further"><button type="button" className="reader-control small" data-testid="other-name" onClick={() => setOpen(true)}>Look under another name</button></p>
   return (
     <form className="field site-work-other" onSubmit={submit}>
-      <input type="search" dir="auto" value={name} placeholder="Another name" aria-label="Another name of this work" autoFocus autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />
+      <input type="search" dir="auto" value={name} placeholder="Another name" aria-label="Another name of this series" autoFocus autoComplete="off" spellCheck={false} onChange={(event) => setName(event.target.value)} />
       <button type="submit" className="reader-control small" disabled={!name.trim()}>Look</button>
     </form>
   )

@@ -51,7 +51,7 @@ export function AniListPickerDialog({ seriesId, open, onClose }: { seriesId: str
       const { match, candidates: found } = result.value
       const list = found.length ? found : match ? [mediaFromMetadata(match)] : []
       setCandidates(list)
-      setMessage(list.length ? '' : `AniList has no manga called “${name}”. Try another name, or paste the address of its page there.`)
+      setMessage(list.length ? '' : `AniList has no manga called “${name}”. Try another name, or paste the link to its AniList page.`)
     } catch (error) {
       if (mine !== turn.current) return
       setCandidates([])
@@ -86,15 +86,15 @@ export function AniListPickerDialog({ seriesId, open, onClose }: { seriesId: str
         return
       }
       if (!result.value.match) {
-        setMessage('That entry could not be read from AniList. Try again.')
+        setMessage('That entry could not be loaded from AniList. Try again.')
         return
       }
       const { match: { cover, ...metadata }, written } = result.value
       applyAniListInfo(series.id, metadata, cover)
       // What the app wrote for the wrong entry stays in their list: only they know whether it stood there before.
       if (written && before?.id === written.mediaId) {
-        showNotice(`AniList info updated. “${before.title}” is still in your list on AniList, at chapter ${written.progress}.`, [{ label: 'Open it there', run: () => window.mangaShelf.openExternal(before.siteUrl) }])
-      } else showNotice('AniList info updated.')
+        showNotice(`AniList info saved. “${before.title}” is still in your list on AniList, at chapter ${written.progress}.`, [{ label: 'Open it there', run: () => window.mangaShelf.openExternal(before.siteUrl) }])
+      } else showNotice('AniList info saved.')
       onClose()
     } catch (error) {
       setMessage(presentError(error).message)

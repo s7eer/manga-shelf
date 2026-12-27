@@ -100,7 +100,7 @@ ok(await page.locator('.series-card').count() === 2, 'two library series are rea
 
 // ---------- 2) Link the download folder; the series layout is detected and shown.
 await openFolders(page)
-ok((await text(page, '[data-testid=download-folders]')).includes('No download folder linked yet.'), 'Settings offers download folders')
+ok((await text(page, '[data-testid=download-folders]')).includes('No download folder added yet.'), 'Settings offers download folders')
 await page.click('[data-testid=choose-download-folder]')
 await page.waitForFunction((path) => document.querySelector('[data-testid=download-folder-path]')?.textContent === path, DL, { timeout: 15000 }).catch(() => {})
 ok(await text(page, '[data-testid=download-folder-path]') === DL, 'download folder is linked')

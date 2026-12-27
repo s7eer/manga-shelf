@@ -503,7 +503,7 @@ const parts = {
     const before = await looks(slept)
     await menuAt(slept)
     await choose('bubble-fix')
-    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=notice-action]')].some((one) => one.textContent === 'Settings'), null, { timeout: 15_000 })
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=notice-action]')].some((one) => one.textContent === 'Open settings'), null, { timeout: 15_000 })
     await quiet()
     await shot('26-signed-out')
     ok(await looks(slept) === before, `a missing sign-in is said, and the bubble stays (${(await said()).at(-1)})`)

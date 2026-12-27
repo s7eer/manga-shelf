@@ -113,14 +113,14 @@ export function SitesSheet({ id, sites, choice, states, art, offers, news, plate
               )
             })}
             {at === plan.rows.length - 1 && (
-              <div className="slice is-add"><button type="button" className="slice-on" data-testid="add-site" aria-label={news ? `Add a site. ${news} new in your lists` : 'Add a site'} onClick={onAdd}><span className="slice-art" aria-hidden="true">+</span><strong>Add{news > 0 && <em>{news} new</em>}</strong></button></div>
+              <div className="slice is-add"><button type="button" className="slice-on" data-testid="add-site" aria-label={news ? `Add a site. ${news} new in your site lists` : 'Add a site'} onClick={onAdd}><span className="slice-art" aria-hidden="true">+</span><strong>Add{news > 0 && <em>{news} new</em>}</strong></button></div>
             )}
           </div>
         ))}
       </div>
       <div className="sheet-foot">
         <button type="button" className="reader-control small" data-testid="save-my-sites" onClick={onSave}>Save my sites&#8230;</button>
-        <button type="button" className="reader-control small" data-testid="open-list" onClick={onOpenFile}>Open a list&#8230;</button>
+        <button type="button" className="reader-control small" data-testid="open-list" onClick={onOpenFile}>Open a site list&#8230;</button>
         {missing.length > 0 && <button type="button" className="reader-control small" data-testid="missing-sites" onClick={onOpenMissing}>{missingSiteWords(missing.length)}</button>}
       </div>
     </div>

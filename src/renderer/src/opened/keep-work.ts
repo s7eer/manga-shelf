@@ -35,7 +35,7 @@ async function lookAgain({ series, alone }: OpenedWork): Promise<ScanResult> {
     if (found.length === 1 && files.every((file) => known.has(openedKey(file)))) return { ...scan, folderName: series.title }
   }
   // A folder of pictures is kept as a folder, so it has to hold nothing else.
-  if (seen && series.chapters[0].absolutePath === series.rootPath) throw new Error('Other files lie beside these pictures. Put them into a folder of their own first.')
+  if (seen && series.chapters[0].absolutePath === series.rootPath) throw new Error('Other files are in the same folder as these pictures. Move them to their own folder first.')
   throw new Error('These files can’t be found. Check that the drive is connected.')
 }
 

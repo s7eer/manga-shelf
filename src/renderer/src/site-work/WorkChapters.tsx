@@ -133,7 +133,7 @@ export function WorkChapters({ url, facts: known, heading, counts, rows: rowFact
         <p className="site-work-further">
           {(hidden.before > 0 || hidden.after > 0) && <button type="button" className="reader-control small" data-testid="all-chapters" onClick={() => openAll()}>{hidden.after ? `${hidden.after} more${hidden.before ? `, up to ${last}` : ''}` : `All ${own}`}</button>}
           {own > SEARCH_FROM && <button type="button" className="reader-control small" data-testid="find-chapter" onClick={() => openAll(true)}>Find a chapter</button>}
-          {isAsked && <button type="button" className="reader-control small" data-testid="to-place" onClick={() => change({ center: null })}>{facts.standing?.place ? 'Your place' : 'From the beginning'}</button>}
+          {isAsked && <button type="button" className="reader-control small" data-testid="to-place" onClick={() => change({ center: null })}>{facts.standing?.place ? 'Where you left off' : 'From the beginning'}</button>}
         </p>
       )}
     </section>

@@ -5,7 +5,7 @@ import type { CalendarSnapshot } from '../../../shared/calendar/api'
 export function NoList({ snapshot: { allowed, offline }, hasOwn, onLook }: { snapshot: CalendarSnapshot; hasOwn: boolean; onLook(): void }) {
   return (
     <div className="source-state" data-testid="cal-empty">
-      <p className="source-state-title">{!allowed ? '“Look up new series online” is off' : hasOwn ? 'The famous works could not be read yet' : 'Nothing could be read yet'}</p>
+      <p className="source-state-title">{!allowed ? '“Look up new series online” is off' : hasOwn ? 'Popular series could not be loaded yet' : 'Could not load anything yet'}</p>
       {allowed && <p className="source-state-text">{offline ? 'You seem to be offline.' : 'AniList did not answer.'}</p>}
       <button type="button" className="reader-control" data-testid="look-now" onClick={onLook}>{allowed ? 'Try again' : 'Look it up now'}</button>
     </div>

@@ -46,7 +46,7 @@ export class Updates {
       automatic: options.automatic,
       status: options.updater
         ? { kind: 'idle' }
-        : { kind: 'disabled', message: options.unavailableReason ?? 'Update checks are unavailable in this build.' }
+        : { kind: 'disabled', message: options.unavailableReason ?? 'Update checks are not available in this version.' }
     }
     options.updater?.on('download-progress', ({ percent }) => {
       const status = this.snapshot.status

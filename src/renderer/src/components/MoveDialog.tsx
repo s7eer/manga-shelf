@@ -133,7 +133,7 @@ function Question({ from, target: { source, work }, wanted, look, onClose }: Pro
       {error && <p className="dialog-error" role="alert">{error}</p>}
       <div className="settings-actions">
         {look ? <button type="button" className="reader-control" data-testid="move-look" onClick={() => { onClose(); look.run() }}>{look.label}</button>
-          : <button type="button" className="reader-control" onClick={onClose}>Leave it as it is</button>}
+          : <button type="button" className="reader-control" onClick={onClose}>Cancel</button>}
         <button type="button" className="button" data-testid="move-accept" data-first-focus={unsure ? undefined : true} disabled={busy || unsure} onClick={() => void go()}>{busy ? 'One moment…' : plan ? 'Read here from now on' : 'Follow it here'}</button>
       </div>
     </>
@@ -156,7 +156,7 @@ function Note({ plan, facts: { hole, next }, place, open }: { plan: MovePlan; fa
     </p>
   )
   if (!place) return null
-  if (isMissing(plan, place)) return <p className="dialog-note" data-testid="move-waits">{nameOf(place)} is not there{next?.step === 'next' ? ': reading goes on with the one after it' : '. Your place waits for it'}.</p>
+  if (isMissing(plan, place)) return <p className="dialog-note" data-testid="move-waits">{nameOf(place)} is not there{next?.step === 'next' ? ': reading goes on with the one after it' : '. Your reading progress is kept until it appears'}.</p>
   return next?.step === 'next' ? <p className="dialog-note" data-testid="move-next">{apart(next.chapter.label)} is next there.</p> : null
 }
 
@@ -199,12 +199,12 @@ function Pages({ plan, place, here, there, unsure, children }: { plan: MovePlan;
       {theirs && goes ? (
         <PagePeek peek={theirs} site={`Then on ${there}`} name={goes.name} testId="peek-there">
           {theirs.state === 'there' && <span>{words(theirs, theirs.pages)}</span>}
-          {theirs.state === 'failed' && <span>It did not open just now</span>}
+          {theirs.state === 'failed' && <span>It could not be opened</span>}
           {children}
         </PagePeek>
       ) : (
         <div className="peek">
-          <span className="peek-page"><span className="peek-none">{unsure ? `${there} counts its chapters in another way.` : `${there} has nothing after it yet.`}</span></span>
+          <span className="peek-page"><span className="peek-none">{unsure ? `${there} numbers its chapters differently.` : `${there} has no chapter after this one yet.`}</span></span>
         </div>
       )}
     </div>

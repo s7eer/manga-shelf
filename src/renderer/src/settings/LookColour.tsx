@@ -9,7 +9,7 @@ import { ColourField, type Hex } from './ColourField'
 import { Item } from './parts'
 
 const FOUND: { id: ColourChoice; name: string }[] = [
-  { id: 'design', name: 'The design’s own' }, { id: 'windows', name: 'From Windows' }, { id: 'work', name: 'From the work you read' }
+  { id: 'design', name: 'The design’s own' }, { id: 'windows', name: 'From Windows' }, { id: 'work', name: 'From the series you read' }
 ]
 
 export function LookColour({ look, save }: { look: Look; save: (work: () => Promise<void>) => Promise<void> }) {
@@ -23,7 +23,7 @@ export function LookColour({ look, save }: { look: Look; save: (work: () => Prom
   /** One of the eight keeps the last own colour for later, a design of one's own has it anyway. */
   const last = own ? worn.colour : choice.own ?? worn.colour, isListed = COLOURS.some(({ colour }) => colour === isOn)
   return (
-    <Item title={own ? 'Your place' : 'Colour'} testId="look-colour">
+    <Item title={own ? 'Accent colour' : 'Colour'} testId="look-colour">
       <div className="look-found" role="group" aria-label="Where the colour comes from">
         {FOUND.map(({ id, name }) => (
           <button key={id} type="button" className="reader-control" aria-pressed={isOn === id} data-testid={`colour-${id}`} onClick={choose(id)}>
@@ -45,4 +45,4 @@ export function LookColour({ look, save }: { look: Look; save: (work: () => Prom
 }
 
 /** Said beside a colour that is not quite the one somebody asked for. */
-export const Moved = () => <small className="look-moved" role="status">Moved a little, so that it can be read.</small>
+export const Moved = () => <small className="look-moved" role="status">Adjusted slightly so it stays readable.</small>

@@ -39,23 +39,23 @@ export function DownloadMatchDialog({ request, onChoose }: { request: DownloadMa
         <>
           <p className="dialog-note">
             <strong dir="auto">{request.name}</strong>, {plural(request.chapterCount, 'chapter')}. {request.similar
-              ? 'Your library has a series with a similar name. Is it the same work?'
+              ? 'Your library has a series with a similar name. Is it the same series?'
               : 'More than one series in your library is called that.'}
           </p>
           {request.inside && (
             <p className="dialog-note" data-testid="download-match-inside">
-              A new work takes its chapters out of <strong dir="auto">{request.inside}</strong>.
+              A new series will use the chapters inside <strong dir="auto">{request.inside}</strong>.
             </p>
           )}
           <div className="set-choices" role="group" aria-label={`Library series for ${request.name}`}>
-            {request.similar && choice(NEW, 'A new work', 'download-match-new')}
+            {request.similar && choice(NEW, 'A new series', 'download-match-new')}
             {request.candidates.map((candidate) => choice(candidate.id, candidate.title, 'download-match-choice', candidate.rootPath))}
-            {!request.similar && choice(NEW, 'A new work', 'download-match-new')}
+            {!request.similar && choice(NEW, 'A new series', 'download-match-new')}
           </div>
           <div className="settings-actions">
             <button type="button" className="button" disabled={!selected} data-testid="download-match-confirm"
               onClick={() => selected && onChoose(selected)}>
-              {chosen ? <>Add to <bdi>{chosen.title}</bdi></> : 'Add as a new work'}
+              {chosen ? <>Add to <bdi>{chosen.title}</bdi></> : 'Add as a new series'}
             </button>
           </div>
         </>

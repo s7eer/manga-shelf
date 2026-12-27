@@ -37,21 +37,21 @@ export function LookOwn({ own, worn, save }: { own: OwnDesign; worn: Worn; save:
         <button type="button" className="reader-control" disabled={!canUndo(own.id)} data-testid="own-undo" onClick={() => void save(() => undoOwn(own.id))}>Undo</button>
         <button type="button" className="reader-control" disabled={isReset(own)} data-testid="own-reset" onClick={() => void save(() => resetOwn(own))}>Back to {from.name}</button>
         <button type="button" className="reader-control" data-testid="own-copy" onBlur={() => setCopied(false)} onClick={() => void save(async () => { await window.mangaShelf.copyText(lineOf(own)); setCopied(true) })}>{copied ? 'Copied' : 'Copy'}</button>
-        <button type="button" className="reader-control danger" data-testid="own-delete" onClick={() => void save(() => deleteOwn(own))}>Delete</button>
+        <button type="button" className="reader-control danger" data-testid="own-delete" onClick={() => void save(() => deleteOwn(own))}>Remove</button>
       </div>
-      <Part name="Ground" moved={is(worn, 'ground') || is(worn, 'second')}>
-        {field('ground', 'Ground', ground.flow?.[0] ?? ground.bg)}
+      <Part name="Background" moved={is(worn, 'ground') || is(worn, 'second')}>
+        {field('ground', 'Background', ground.flow?.[0] ?? ground.bg)}
         {ground.flow
-          ? <>{field('second', 'Second colour of the ground', ground.flow[1])}<button type="button" className="reader-control small" data-testid="own-second-off" onClick={() => change('second', undefined)}>One colour</button></>
+          ? <>{field('second', 'Second colour of the background', ground.flow[1])}<button type="button" className="reader-control small" data-testid="own-second-off" onClick={() => change('second', undefined)}>One colour</button></>
           : <button type="button" className="reader-control small" data-testid="own-second-on" onClick={() => change('second', secondFor(worn))}>Two colours</button>}
       </Part>
-      <Part name="Cards and plates" moved={is(worn, 'cards')}>{field('cards', 'Cards and plates', ground.surface)}{auto('cards', 'Cards and plates')}</Part>
+      <Part name="Cards and panels" moved={is(worn, 'cards')}>{field('cards', 'Cards and panels', ground.surface)}{auto('cards', 'Cards and panels')}</Part>
       <Part name="Words" moved={is(worn, 'words')}>{field('words', 'Words', ground.text)}{auto('words', 'Words')}</Part>
       <Part name="New chapters" moved={!!own.fresh && values['--leaf'] !== own.fresh}>{field('fresh', 'New chapters', values['--leaf'])}{auto('fresh', 'New chapters')}</Part>
-      <Part name="Large numbers">{pick('numbers', 'Large numbers', [[undefined, 'Pictures'], ['words', 'Like the words'], ['place', 'Like your place']])}</Part>
+      <Part name="Large numbers">{pick('numbers', 'Large numbers', [[undefined, 'Pictures'], ['words', 'Like the words'], ['place', 'Same as the accent colour']])}</Part>
       <Part name="Corners">{pick('corners', 'Corners', [['sharp', 'Sharp'], [undefined, 'Usual'], ['round', 'Round']])}</Part>
       <Part name="Round a page" moved={is(worn, 'around')}>
-        {pick('around', 'Round a page', [[undefined, 'Black'], ['ground', 'The ground'], [own.around?.startsWith('#') ? own.around : ground.surface, 'A colour']])}
+        {pick('around', 'Round a page', [[undefined, 'Black'], ['ground', 'The background'], [own.around?.startsWith('#') ? own.around : ground.surface, 'A colour']])}
         {own.around?.startsWith('#') && around && field('around', 'Colour round a page', around.bg)}
       </Part>
     </div>

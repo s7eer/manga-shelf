@@ -158,9 +158,9 @@ ok(/Current split: 2 volumes/.test(proposal) && /From Inkwell: 4 volumes/.test(p
 await shot(page, 'site-volumes-proposal')
 
 await page.click('[data-testid=use-site-split]')
-ok(await waitText(page, '[data-testid=volume-split-message]', /Volume split updated from Inkwell/, 30000),
+ok(await waitText(page, '[data-testid=volume-split-message]', /Volume split from Inkwell/, 30000),
   `the split is applied: ${await text(page, '[data-testid=volume-split-message]')}`)
-ok(await waitNotice(page, /Volume split updated from Inkwell/), 'the notice offers an Undo for the new split')
+ok(await waitNotice(page, /Volume split from Inkwell/), 'the notice offers an Undo for the new split')
 library = await waitLibrary(savedLibrary, (lib) => JSON.stringify(lib.series.find((entry) => entry.title === 'Choujin X')?.volumeMap) === '[6,6,6]')
 series = library.series.find((entry) => entry.title === 'Choujin X')
 ok(series?.volumeMapSource === 'site', `the applied split says where it is from (${series?.volumeMapSource})`)
@@ -168,8 +168,8 @@ ok((await inputValue(page, '#settings-dialog textarea')) === '6, 6, 6', 'the set
 await page.keyboard.press('Escape')
 await page.waitForTimeout(400)
 
-ok(await action(page, 'Volume split updated from Inkwell', 'Undo').count() === 1, 'the notice has exactly one Undo')
-await action(page, 'Volume split updated from Inkwell', 'Undo').click()
+ok(await action(page, 'Volume split from Inkwell', 'Undo').count() === 1, 'the notice has exactly one Undo')
+await action(page, 'Volume split from Inkwell', 'Undo').click()
 library = await waitLibrary(savedLibrary, (lib) => lib.series.find((entry) => entry.title === 'Choujin X')?.volumeMap === null)
 series = library.series.find((entry) => entry.title === 'Choujin X')
 ok(series?.volumeMapSource === 'manual', `Undo restores the reader's split and its source (${series?.volumeMapSource})`)
@@ -261,7 +261,7 @@ const frozenLibrary = () => JSON.parse(readFileSync(join(FROZEN_DATA, 'library.j
 // Series settings is open meanwhile, and only the title is changed there.
 await page.click('.series-card:has-text("Choujin X")')
 await openSeriesSettings(page)
-ok(await waitNotice(page, /The chapters of Choujin X now stand in their real volumes/), `an old split repairs itself after the start: ${(await page.locator('[data-testid=notice]').allTextContents()).join(' | ')}`)
+ok(await waitNotice(page, /The chapters of Choujin X are now in the right volumes/), `an old split repairs itself after the start: ${(await page.locator('[data-testid=notice]').allTextContents()).join(' | ')}`)
 library = await waitLibrary(frozenLibrary, (lib) => JSON.stringify(lib.series[0]?.volumeMap) === '[6,6,6]')
 ok(library.series[0].volumesByNumber === true && library.series[0].chapters.length === 21, 'by chapter number, and every chapter stays')
 ok((await inputValue(page, '#settings-dialog textarea')) === '6, 6, 6', 'the settings that are open show it at once')
@@ -269,7 +269,7 @@ await page.fill('#settings-dialog input[type=text] >> nth=0', 'Choujin X by me')
 await page.click('#settings-dialog button[type=submit]')
 library = await waitLibrary(frozenLibrary, (lib) => lib.series[0]?.title === 'Choujin X by me')
 ok(library.series[0].volumeMapSource === 'earlier' && JSON.stringify(library.series[0].volumeMap) === '[6,6,6]', 'and Save does not bring the old split back')
-await action(page, 'real volumes', 'Undo').click()
+await action(page, 'right volumes', 'Undo').click()
 library = await waitLibrary(frozenLibrary, (lib) => JSON.stringify(lib.series[0]?.volumeMap) === '[2]')
 ok(library.series[0].volumeMapSource === 'earlier' && !('volumesByNumber' in library.series[0]), 'Undo brings the old split back')
 const again = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('manga-shelf:volume-checks') ?? '{}')))

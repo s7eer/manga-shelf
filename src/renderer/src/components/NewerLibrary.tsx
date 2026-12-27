@@ -14,7 +14,7 @@ export function NewerLibrary({ recovery, onOpenFolder, onCheckAgain }: { recover
   return (
     <div className="fatal-screen" role="alert" id="library-recovery" data-newer>
       <p className="eyebrow">Manga Shelf</p>
-      <h1 className="section-title">Your library needs the newer version</h1>
+      <h1 className="section-title">This library needs a newer version of Manga Shelf</h1>
       <p className="fatal-text">{recovery.message}</p>
       {updates && <UpdateNeeded status={updates.status} />}
       <div className="fatal-actions">

@@ -185,7 +185,7 @@ export class EnhanceManager {
         continue
       }
       if (!ENGINE_INPUT.has(identity.extension) && identity.kind !== 'pdf') {
-        results.push({ sourceUrl: source.url, page, status: 'skipped', error: 'This image type cannot be enhanced.' })
+        results.push({ sourceUrl: source.url, page, status: 'skipped', error: 'This image type cannot be upscaled.' })
         continue
       }
       const cached = await this.options.cache.lookup(identity.name)
@@ -281,7 +281,7 @@ export class EnhanceManager {
       const status = await this.options.engine.detectUpscaler()
       if (run.cancelled) return
       if (!status.available) {
-        for (const page of pages) fail(page, status.reason ?? 'The upscaler is not available.')
+        for (const page of pages) fail(page, status.reason ?? 'Upscaling is not available.')
         return
       }
       await fsp.mkdir(inputDir, { recursive: true })
@@ -314,13 +314,13 @@ export class EnhanceManager {
       for (const item of inputs) {
         const file = result.files.find((entry) => entry.input === item.input)
         if (!file?.ok || !file.output) {
-          fail(item.page, file?.error ?? result.error ?? 'The upscaler produced no image.')
+          fail(item.page, file?.error ?? result.error ?? 'Upscaling made no image.')
           continue
         }
         try {
           await this.options.cache.put(item.name, file.output, protect)
         } catch (error) {
-          fail(item.page, `The enhanced page could not be saved. ${messageOf(error)}`)
+          fail(item.page, `The upscaled page could not be saved. ${messageOf(error)}`)
           continue
         }
         // A cache clear or chapter switch during the run: the page is cached, but nobody waits for it.
@@ -418,23 +418,23 @@ export class EnhanceManager {
   private async prepareInput(source: EnhanceSource, page: number, identity: PageIdentity, inputDir: string, runId: string): Promise<string> {
     if (identity.kind === 'web') {
       const fetchBytes = this.options.webImageBytes
-      if (!fetchBytes) throw new Error('Web pages can only be enhanced in the app window.')
+      if (!fetchBytes) throw new Error('Web pages can only be upscaled in the app window.')
       const fetched = await fetchBytes(identity.imageUrl!)
-      if (!fetched || !fetched.bytes.length) throw new Error(`Page ${page} could not be fetched.`)
-      if (fetched.bytes.byteLength > MAX_PAGE_BYTES) throw new Error(`Page ${page} is too large to enhance.`)
+      if (!fetched || !fetched.bytes.length) throw new Error(`Page ${page} could not be downloaded.`)
+      if (fetched.bytes.byteLength > MAX_PAGE_BYTES) throw new Error(`Page ${page} is too large to upscale.`)
       const extension = contentTypeExtension(fetched.contentType) ?? '.jpg'
       const target = join(inputDir, `p${page}${extension}`)
       await fsp.writeFile(target, Buffer.from(fetched.bytes))
       return target
     }
     if (identity.kind === 'images') {
-      if (!ENGINE_INPUT.has(identity.extension)) throw new Error('This image type cannot be enhanced.')
+      if (!ENGINE_INPUT.has(identity.extension)) throw new Error('This image type cannot be upscaled.')
       const target = join(inputDir, `p${page}${identity.extension}`)
       await fsp.copyFile(identity.imagePath!, target)
       return target
     }
     if (identity.kind === 'zip') {
-      if (!ENGINE_INPUT.has(identity.extension)) throw new Error('This image type cannot be enhanced.')
+      if (!ENGINE_INPUT.has(identity.extension)) throw new Error('This image type cannot be upscaled.')
       const entry = (await archivePages(source.path))[identity.entryIndex!]
       if (!entry) throw new Error(`Page ${page} does not exist.`)
       const bytes = await readEntry(source.path, entry)
@@ -444,12 +444,12 @@ export class EnhanceManager {
       return target
     }
     const request = this.options.requestPdfPage
-    if (!request) throw new Error('PDF pages can only be enhanced in the app window.')
+    if (!request) throw new Error('PDF pages can only be upscaled in the app window.')
     const response = await request({ requestId: randomUUID(), jobId: runId, sourceUrl: source.url, page })
     if (!response || !(response.png instanceof Uint8Array) || response.png.byteLength === 0) {
-      throw new Error(`Page ${page} could not be rendered as an image.`)
+      throw new Error(`Page ${page} could not be turned into an image.`)
     }
-    if (response.png.byteLength > MAX_PAGE_BYTES) throw new Error(`Page ${page} is too large to enhance.`)
+    if (response.png.byteLength > MAX_PAGE_BYTES) throw new Error(`Page ${page} is too large to upscale.`)
     const target = join(inputDir, `p${page}.png`)
     await fsp.writeFile(target, Buffer.from(response.png))
     return target

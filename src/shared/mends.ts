@@ -126,7 +126,7 @@ export interface Mended {
 export function mendLine(mends: readonly Mend[], lines: readonly TranslatedLine[], page: number, old: TranslatedLine, fresh: readonly TranslatedLine[], by: MendedBy): Mended {
   const tried = triedFor(mends, page, old)
   const written = fresh.flatMap(({ box, text }): MendedLine[] => { const clean = cleanLine(text); return clean ? [{ box, text: clean, by, tried }] : [] })
-  if (!written.length) throw new Error('There are no words for this bubble.')
+  if (!written.length) throw new Error('No words were found for this bubble.')
   const isGone = ({ box }: TranslatedLine): boolean => isSameBox(box, old.box) || (by === 'ai' && isUnder(box, written))
   const before = mends.filter((mend) => mend.page === page && mend.lines.some(isGone))
   const taken = [...before.flatMap((mend) => mend.over), ...lines.filter(isGone).map(({ box }) => box)]

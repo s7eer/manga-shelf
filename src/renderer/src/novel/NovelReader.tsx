@@ -314,7 +314,7 @@ export function NovelReader({ series, route, fullscreen, setFullscreen }: Props)
         <NovelLook open={panel === 'look'} prefs={prefs} onChange={(change: Partial<NovelPrefs>) => setNovelPrefs(change)} onSize={size}
           arabic={arabic.donePages > 0 && !arabic.already ? arabic.shown : null} onArabic={arabic.show}
           more={!arabic.already && <>
-            {arabic.donePages > 0 && !arabic.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { bars.setPanel(null); arabic.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}
+            {arabic.donePages > 0 && !arabic.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { bars.setPanel(null); arabic.again() }} title="Replaces this chapter's translation with a new one.">Translate this chapter again</button>}
             <TranslationPlates work={series} chapter={item?.chapter} laid={item?.laid} translation={arabic} />
           </>} />
         {panel === 'voice' && <VoicePanel voice={voice} />}

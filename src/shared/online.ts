@@ -98,27 +98,27 @@ export interface CoverDownloadResult {
 }
 
 const MESSAGES: Record<LookupErrorCode, string> = {
-  offline: "You seem to be offline. Check your internet connection and try again — you can still add the manga without online info.",
-  timeout: 'The website took too long to answer. Try again in a moment.',
+  offline: "You seem to be offline. Check your internet connection and try again. You can still add the series without online info.",
+  timeout: 'The site took too long to answer. Try again in a moment.',
   'bad-key': 'ComicVine did not accept the key. Check that you copied all of it in Settings.',
   'no-key': 'Covers need a free ComicVine key. You can add one in Settings.',
-  'rate-limited': 'The website asked us to slow down. Wait a few minutes and try again.',
+  'rate-limited': 'The site asked us to slow down. Wait a few minutes and try again.',
   'not-found': 'Nothing was found online for this title. Try a shorter or English title.',
-  'no-site': 'This site is not among your sites. Add it, and its works open again.',
-  server: 'The website had a problem answering. Try again later.',
+  'no-site': 'You have not added this site. Add it, and its series open again.',
+  server: 'The site could not answer. Try again later.',
   cancelled: 'Cancelled — nothing was changed.',
   'no-secure-storage': "This computer can't store the key securely, so it was not saved.",
   'invalid-key-format': "That doesn't look like a ComicVine key. It is a long string of letters and numbers.",
-  unauthorized: 'AniList did not accept the saved login. Connect AniList again in Settings.',
-  'no-client-id': 'Add your AniList app client ID in Settings first — it only takes a minute.',
+  unauthorized: 'AniList did not accept the saved sign-in. Sign in to AniList again in Settings.',
+  'no-client-id': 'Add your AniList app client ID in Settings first.',
   'human-check': 'This site asks visitors to prove they are human, so Manga Shelf can’t read it. Open it in your browser instead.',
-  explicit: 'This work is sexually explicit, so Manga Shelf doesn’t open it.',
+  explicit: 'This series is sexually explicit, so Manga Shelf doesn’t open it.',
   locked: 'This chapter is locked on its site. It may need an account there, or open later.',
-  moved: 'This site has another address now. Give it the new one in Sites: what you follow there stays.',
+  moved: 'This site has a new address now. Add it in Sites; the series you follow there stay.',
   down: 'The site is down or being repaired at the moment. Try again later.',
   refused: 'The site does not let Manga Shelf read this. It may still open in your browser.',
   closed: 'This site has closed.',
-  'other-page': 'Another page stands at this address now. The site may have moved or closed, or your internet provider blocks it.'
+  'other-page': 'Another page is at this address now. The site may have moved or closed, or your internet provider may block it.'
 }
 
 export const lookupMessage = (code: LookupErrorCode): string => MESSAGES[code]
@@ -127,11 +127,11 @@ export const lookupFailure = <T>(error: LookupErrorCode): LookupResult<T> => ({ 
 
 /** The sentences above speak of looking a title up. Somebody who wants to read on a site has asked for something else. */
 const AT_A_SITE: Partial<Record<LookupErrorCode, string>> = {
-  offline: 'The site could not be reached. Without a connection, what you have read or saved before still opens.',
+  offline: 'The site could not be reached. Without a connection, you can still open what you read or saved before.',
   'not-found': 'The site does not have this page any more.'
 }
 export const siteFailure = <T>(error: LookupErrorCode, movedTo?: string): LookupResult<T> => (movedTo
-  ? { ok: false, error, message: `Its address leads to ${new URL(movedTo).host} now. Give it the new one in Sites: what you follow there stays.`, movedTo }
+  ? { ok: false, error, message: `This site has a new address now: ${new URL(movedTo).host}. Add it in Sites; the series you follow there stay.`, movedTo }
   : { ok: false, error, message: AT_A_SITE[error] ?? MESSAGES[error] })
 
 /**

@@ -12,7 +12,7 @@ export function KindPicker({ series }: { series: Series }) {
   const kind = workKind && kindOf(series)
   return (
     <MenuButton
-      label="What this work is" testId="kind" focusKey="kind" small says={kind ? `${KIND_WORD[kind]}. Change what this work is` : 'Say what kind of work this is'}
+      label="What this series is" testId="kind" focusKey="kind" small says={kind ? `${KIND_WORD[kind]}. Change what this series is` : 'Choose what kind of series this is'}
       items={WORK_KINDS.map((entry) => ({ label: KIND_WORD[entry], checked: entry === kind, run: () => learnKind(series.id, { kind: entry, from: 'you' }) }))}
     >{kind ? KIND_WORD[kind] : 'What is it?'}</MenuButton>
   )

@@ -106,5 +106,5 @@ export function tellMoved(moved: readonly Moved[], beside = false): void {
     return
   }
   const folder = folderAround(moved.map(({ place }) => place))
-  showNotice(`${moved.length} ${beside ? 'more ' : ''}works are read from ${folder ? shortPath(folder) : 'their new folders'} now.`, [undo])
+  showNotice(`${moved.length} ${beside ? 'more ' : ''}series are read from ${folder ? shortPath(folder) : 'their new folders'} now.`, [undo])
 }

@@ -170,7 +170,7 @@ export function LibraryShelf({ onAdd, now, width }: { onAdd(): void; now: number
       </div>
       {works.length > 0 && shown.length === 0 && (
         <div className="source-state" role="status">
-          <p className="source-state-title">{query ? <>Nothing is called “<bdi>{query}</bdi>”</> : 'Nothing here now'}</p>
+          <p className="source-state-title">{query ? <>No series is called “<bdi>{query}</bdi>”</> : 'Nothing here now'}</p>
           <button type="button" className="reader-control" onClick={() => change({ query: '', shelf: null, kind: null })}>Show the whole library</button>
         </div>
       )}

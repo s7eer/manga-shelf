@@ -254,7 +254,7 @@ part('shift', async () => {
   await nap(900)
   ok(!('pairedFrom' in again.library().series[0].chapters[0]), 'and nothing is left of it in the library')
   // What is chosen for the whole work counts where nobody shifted a chapter.
-  await pageView(again.page, '.reader-tools [role=switch]:has-text("Offset")')
+  await pageView(again.page, '.reader-tools [role=switch]:has-text("Shift pages by one")')
   await shown(again.page)
   ok(await spread(again.page) === '1', `the offset of the whole work still counts (${await spread(again.page)})`)
   await again.page.keyboard.press('s')

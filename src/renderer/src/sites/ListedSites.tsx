@@ -6,7 +6,7 @@ import { choose, closeList, takeChosen, useKeptLists, watchList, type OpenList }
 import { dayOf } from '../settings/words'
 import { actWords, doneWords, endWords, groupOf, isWell, placeWords } from './list-words'
 
-const TITLES = { other: 'About sites you have', new: 'Sites you do not have', here: 'Yours already' } as const
+const TITLES = { other: 'About sites you have', new: 'Sites you do not have', here: 'Already yours' } as const
 /** More rows of what one has already stand behind one line. */
 const FEW = 3
 
@@ -48,22 +48,22 @@ export function ListedSites({ list, onTaken, onElsewhere }: Props) {
       <p className="listed-from" ref={head} tabIndex={-1} data-testid="listed-from">
         {look.name && <b><bdi>{look.name}</bdi></b>}{look.place && <bdi>{look.place}</bdi>}<span>{count}</span>{look.made && <bdi>{look.made}</bdi>}
       </p>
-      {look.since !== undefined && <p className="dialog-note listed-note">Its address gives no list just now. This is what it said on {dayOf(look.since)}.</p>}
+      {look.since !== undefined && <p className="dialog-note listed-note">Its address gives no site list just now. This is what it said on {dayOf(look.since)}.</p>}
       <div className="listed-rows">
         {groups.map(({ group, rows }) => (
           <Group key={group} title={TITLES[group]} rows={rows} list={list} canChoose={group !== 'here'} onElsewhere={look.place ? undefined : onElsewhere} />
         ))}
-        {!look.rows.length && <p className="dialog-note">There is no site in it that can be used.</p>}
+        {!look.rows.length && <p className="dialog-note">The site list has no sites Manga Shelf can use.</p>}
         {look.skipped.length > 0 && (
           <details className="listed-more" data-testid="listed-skipped">
-            <summary>{look.skipped.length === 1 ? '1 thing in it does not count' : `${look.skipped.length} things in it do not count`}</summary>
+            <summary>{look.skipped.length === 1 ? '1 item in it cannot be used' : `${look.skipped.length} items cannot be used`}</summary>
             <ul>{look.skipped.map((why) => <li key={why} dir="auto">{why}</li>)}</ul>
           </details>
         )}
       </div>
       {look.address && (
         <label className="set-row listed-keep">
-          <span className="set-words"><span className="set-name">Keep this list</span><span className="set-text">Looked at once a day.</span></span>
+          <span className="set-words"><span className="set-name">Keep this site list</span><span className="set-text">Looked at once a day.</span></span>
           <input type="checkbox" role="switch" className="switch" checked={isKept} data-testid="keep-list" onChange={(event) => void keep(event.target.checked)} />
         </label>
       )}
@@ -86,7 +86,7 @@ export function ListedSites({ list, onTaken, onElsewhere }: Props) {
 function Group({ title, rows, list: { chosen, states, places, phase }, canChoose, onElsewhere }: { title: string; rows: readonly ListedRow[]; list: OpenList; canChoose: boolean; onElsewhere?: Props['onElsewhere'] }) {
   const label = useId(), isAll = rows.every(({ id }) => chosen.has(id))
   const list = <ul>{rows.map((row) => <Row key={row.id} row={row} isChosen={chosen.has(row.id)} state={states[row.id]} at={places[row.id]} phase={phase} canChoose={canChoose} onElsewhere={onElsewhere} />)}</ul>
-  if (!canChoose && rows.length > FEW) return <details className="listed-more" data-testid="listed-here"><summary>{rows.length} are yours already</summary>{list}</details>
+  if (!canChoose && rows.length > FEW) return <details className="listed-more" data-testid="listed-here"><summary>{rows.length} are already yours</summary>{list}</details>
   return (
     <section role="group" aria-labelledby={label}>
       <GroupHead id={label} title={title} all={canChoose && phase === 'choosing' && rows.length > 1 ? { count: rows.length, isAll, onAll: (on) => choose(rows.map(({ id }) => id), on) } : undefined} />
@@ -118,7 +118,7 @@ function Row({ row, isChosen, state, at, phase, canChoose, onElsewhere }: RowPro
       {canChoose && (
         <span className={`listed-end${isWrong ? ' is-wrong' : ''}`}>
           {phase === 'done' && isChosen && !state ? 'Not looked at' : endWords(row, state)}
-          {onElsewhere && isWrong && phase === 'done' && <button type="button" className="link-button" data-testid="listed-elsewhere" onClick={() => onElsewhere(row, byList)}>{byList ? 'Open a list…' : 'Another address…'}</button>}
+          {onElsewhere && isWrong && phase === 'done' && <button type="button" className="link-button" data-testid="listed-elsewhere" onClick={() => onElsewhere(row, byList)}>{byList ? 'Open a site list…' : 'Another address…'}</button>}
         </span>
       )}
     </>

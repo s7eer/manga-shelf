@@ -60,7 +60,7 @@ export async function makeMine(): Promise<void> {
   if (!design || isFull()) return
   await add({ ...copyOf(design, newId(), mine()), ...(choice.colour === 'design' ? {} : { place: choice.colour }) })
 }
-export const FULL = `${MOST_OWN} designs are the most.`
+export const FULL = `You can have up to ${MOST_OWN} designs.`
 /** The design somebody copied. Gives back what to say when there is none. */
 export async function pasteOwn(): Promise<string> {
   if (isFull()) return FULL
@@ -77,5 +77,5 @@ export async function deleteOwn(own: OwnDesign): Promise<void> {
   const places = (['design', 'light', 'dark'] as const).filter((place) => choice[place] === own.id)
   const put = (id: string) => Object.fromEntries(places.map((place) => [place, id]))
   await chooseLook({ mine: mine().filter(({ id }) => id !== own.id), ...put(own.from) })
-  showNotice(`“${own.name}” is gone.`, [{ label: 'Undo', run: () => { void chooseLook({ mine: [...mine().slice(0, at), own, ...mine().slice(at)], ...put(own.id) }) } }])
+  showNotice(`“${own.name}” was removed.`, [{ label: 'Undo', run: () => { void chooseLook({ mine: [...mine().slice(0, at), own, ...mine().slice(at)], ...put(own.id) }) } }])
 }

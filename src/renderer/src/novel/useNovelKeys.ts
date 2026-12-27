@@ -39,10 +39,10 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
   {
     title: 'Reading',
     items: [
-      { keys: ['Space'], label: 'A window further' },
-      { keys: ['Shift', 'Space'], label: 'A window back' },
-      { keys: [rtl ? '←' : '→', rtl ? '→' : '←'], label: 'A window further, or back' },
-      { keys: ['↓', '↑'], label: 'A few lines, or on while held' },
+      { keys: ['Space'], label: 'One screen forward' },
+      { keys: ['Shift', 'Space'], label: 'One screen back' },
+      { keys: [rtl ? '←' : '→', rtl ? '→' : '←'], label: 'One screen forward or back' },
+      { keys: ['↓', '↑'], label: 'A few lines, or scroll while held' },
       { keys: ['Home', 'End'], label: 'Start and end of the chapter' },
       { keys: ['N', 'P'], label: 'Next and previous chapter' },
       { keys: ['C'], label: 'Contents' },
@@ -55,7 +55,7 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
     items: [
       { keys: ['R'], label: 'Read aloud from here, or stop' },
       { keys: ['Space'], label: 'Pause and go on' },
-      { keys: [rtl ? '←' : '→', rtl ? '→' : '←'], label: 'A sentence further, or back' }
+      { keys: [rtl ? '←' : '→', rtl ? '→' : '←'], label: 'One sentence forward or back' }
     ]
   },
   {
@@ -72,7 +72,7 @@ export const novelShortcuts = (rtl: boolean): Group[] => [
   }
 ]
 
-export const NOVEL_MOUSE = 'Mouse: a press on the text shows or hides the bars, Ctrl with the wheel changes the letter size.'
+export const NOVEL_MOUSE = 'Mouse: a press on the text shows or hides the controls, Ctrl with the wheel changes the letter size.'
 
 /** Ignored while a dialog is open or a text field has focus, like the keys of the other readers. */
 export function useNovelKeys(actions: NovelKeyActions): void {

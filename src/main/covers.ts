@@ -138,8 +138,8 @@ export class CoverStore {
     const bytes = await fsp.readFile(path)
     // The name may lie: an iPhone photo that was sent on as "IMG_1234.jpg", the page of a site that was saved as "cover.jpg".
     const kind = isHeic(bytes) ? null : pictureKind(bytes)
-    if (!kind) throw new Error(isHeic(bytes) ? 'This is a photo of an iPhone (HEIC), which Manga Shelf cannot show. Save it as a JPG or PNG first.' : 'This file is no picture that Manga Shelf can show. Choose a JPG, PNG, WebP, GIF or AVIF image.')
-    if (!isWholePicture(bytes, kind)) throw new Error('This picture is not complete. Perhaps it was not downloaded to the end.')
+    if (!kind) throw new Error(isHeic(bytes) ? 'This is an iPhone photo (HEIC), which Manga Shelf cannot open. Save it as a JPG or PNG first.' : 'This file is not a picture that Manga Shelf can show. Choose a JPG, PNG, WebP, GIF or AVIF image.')
+    if (!isWholePicture(bytes, kind)) throw new Error('This picture is incomplete. It may not have finished downloading.')
     return this.store(seriesId, volume, bytes, PICTURE_ENDINGS[kind])
   }
 

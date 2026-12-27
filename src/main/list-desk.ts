@@ -74,7 +74,7 @@ export class ListDesk {
   /** `tell`: how it goes with each, and where it was found when it leads on from there. Answers when all of them were looked at, or somebody has stopped it. Throws when nothing could be written down. */
   async take(turn: number, ids: readonly string[], tell: (id: string, state: TakingState, at?: string) => void): Promise<TakenSites> {
     const { open } = this
-    if (!open || open.turn !== turn) throw new Error('This list is no longer open. Open it again.')
+    if (!open || open.turn !== turn) throw new Error('This site list is no longer open. Open it again.')
     const mine = ++this.taking, isWanted = (): boolean => mine === this.taking
     const chosen = new Set(ids), waiting = rowsOf(open.list, this.sites.own()).filter(({ id, state }) => chosen.has(id) && state !== 'here')
     const taken: string[] = [], moves: SiteMove[] = [], changed: string[] = [], failed: unknown[] = []
@@ -107,8 +107,8 @@ export class ListDesk {
   keep(address: string, on: boolean): void {
     if (!on) { this.sites.dropList(address); this.lists.forget(address); return }
     const { open } = this
-    if (open?.address !== address) throw new Error('Open the list first.')
-    if (!this.sites.keepList({ address, name: open.list.name })) throw new Error('These are as many lists as can be kept. Remove one first.')
+    if (open?.address !== address) throw new Error('Open the site list first.')
+    if (!this.sites.keepList({ address, name: open.list.name })) throw new Error('You cannot keep any more site lists. Remove one first.')
     if (!this.lists.of(address)) this.lists.begin(address, open)
     this.saw(address)
   }

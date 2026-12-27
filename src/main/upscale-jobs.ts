@@ -147,7 +147,7 @@ export function checkFreeSpace(freeBytes: number, requiredBytes: number): { ok: 
   if (freeBytes >= requiredBytes) return { ok: true }
   return {
     ok: false,
-    message: `Not enough free disk space: ${gb(requiredBytes)} is needed but only ${gb(Math.max(0, freeBytes))} is free on the output drive.`
+    message: `Not enough free space on the output drive: ${gb(requiredBytes)} is needed, but only ${gb(Math.max(0, freeBytes))} is free.`
   }
 }
 
@@ -370,8 +370,8 @@ export class UpscaleJobManager {
     if (!series) throw new Error('This series is no longer in your library.')
     const chapter = series.chapters.find((item) => item.key === chapterKey)
     if (!chapter) throw new Error('This chapter is no longer in your library.')
-    if (chapter.kind === 'text') throw new Error('A novel has no pages to enlarge.')
-    if (series.web && !chapter.absolutePath) throw new Error('Only a chapter that was downloaded can be upscaled. Turn on Enhance in the reader instead.')
+    if (chapter.kind === 'text') throw new Error('A novel has no pages to upscale.')
+    if (series.web && !chapter.absolutePath) throw new Error('Only a chapter that was downloaded can be upscaled. Press Upscale in the reader instead.')
 
     const active = this.jobs.find(
       (job) => job.seriesId === seriesId && job.chapterKey === chapterKey && (job.status === 'queued' || job.status === 'running')
@@ -390,7 +390,7 @@ export class UpscaleJobManager {
       if (owned.web) continue
       const root = resolve(owned.rootPath)
       if (outputRoot === root || isPathInside(root, outputRoot)) {
-        throw new Error(`Choose an output folder outside your manga folders. ${outputRoot} is inside ${owned.rootPath}.`)
+        throw new Error(`Choose an output folder outside your series folders. ${outputRoot} is inside ${owned.rootPath}.`)
       }
     }
     // A manga folder that lives inside the output folder must not collide with the
@@ -403,12 +403,12 @@ export class UpscaleJobManager {
       if (owned.web) continue
       const root = resolve(owned.rootPath)
       if (plannedChapterDir === root || isPathInside(root, plannedChapterDir)) {
-        throw new Error(`Choose another output folder: ${plannedChapterDir} is a manga folder.`)
+        throw new Error(`Choose another output folder: ${plannedChapterDir} is a series folder.`)
       }
     }
 
     const status = await this.options.engine.detectUpscaler()
-    if (!status.available) throw new Error(status.reason ?? 'The upscaler is not ready.')
+    if (!status.available) throw new Error(status.reason ?? 'Upscaling is not ready.')
 
     const stat = await fsp.stat(sourcePath).catch(() => null)
     if (!stat || !(kind === 'pdf' ? stat.isFile() : stat.isDirectory() || stat.isFile())) {
@@ -476,7 +476,7 @@ export class UpscaleJobManager {
   retry(id: string): UpscaleJobState {
     const job = this.jobs.find((item) => item.id === id)
     if (!job) throw new Error('This upscale job no longer exists.')
-    if (job.status !== 'failed') throw new Error('Only a failed job can be retried.')
+    if (job.status !== 'failed') throw new Error('Only a failed job can be tried again.')
     job.status = 'queued'
     job.stage = 'extracting'
     job.error = undefined
@@ -836,11 +836,11 @@ export class UpscaleJobManager {
         response = await request({ requestId: randomUUID(), jobId: job.id, sourceUrl, page })
       } catch (error) {
         if (signal.aborted) throw new CancelledError()
-        throw new Error(`Page ${page} could not be rendered. ${describeJobError(error)}`)
+        throw new Error(`Page ${page} could not be shown. ${describeJobError(error)}`)
       }
       if (signal.aborted) throw new CancelledError()
       if (!response || !(response.png instanceof Uint8Array) || response.png.byteLength === 0) {
-        throw new Error(`Page ${page} could not be rendered as an image.`)
+        throw new Error(`Page ${page} could not be turned into an image.`)
       }
       if (response.png.byteLength > 200 * MEGABYTE) throw new Error(`Page ${page} is too large to upscale.`)
       if (response.pageCount >= 1) pageCount = response.pageCount
@@ -849,7 +849,7 @@ export class UpscaleJobManager {
       try {
         await fsp.writeFile(target, Buffer.from(response.png))
       } catch (error) {
-        throw new Error(`Page ${page} could not be stored for upscaling. ${messageOf(error)}`)
+        throw new Error(`Page ${page} could not be saved for upscaling. ${messageOf(error)}`)
       }
       inputs.push(target)
       job.pageCount = pageCount || null
@@ -910,7 +910,7 @@ const windowlessClearTimeout = (timer: NodeJS.Timeout | undefined): void => {
 function describeJobError(error: unknown): string {
   const code = (error as NodeJS.ErrnoException | undefined)?.code
   if (code === 'ENOENT' || code === 'ENOTDIR') return 'This chapter can no longer be found. Was it moved or deleted?'
-  if (code === 'EACCES' || code === 'EPERM') return 'Windows did not allow Manga Shelf to read this chapter.'
+  if (code === 'EACCES' || code === 'EPERM') return 'Windows did not allow Manga Shelf to read this chapter. Check its permissions.'
   if (code === 'EBUSY') return 'This file is in use by another program. Try again in a moment.'
   if (error instanceof Error && error.message) return error.message
   return messageOf(error)

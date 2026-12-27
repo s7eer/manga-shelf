@@ -155,7 +155,7 @@ const search = async (page, name) => { await page.fill('[data-testid=anilist-sea
   ok(now().anilist.noSync === true, '“Don’t sync my progress” stays as it was')
   const before = asked.length
   await page.click('[data-testid=refresh-anilist]')
-  ok(await until(async () => /updated/.test(await text(page, '[data-testid=anilist-settings-message]'))), '“Refresh info” updates it')
+  ok(await until(async () => /info saved/.test(await text(page, '[data-testid=anilist-settings-message]'))), '“Refresh info” updates it')
   ok(now().anilist.id === 65573 && now().anilist.manual === true && JSON.stringify(asked.slice(before)) === '[65573]', `the same entry is asked for, and the choice stays (${JSON.stringify(asked.slice(before))})`)
   await page.keyboard.press('Escape')
   ok(await until(async () => /Ichigo Takano/.test(await text(page, '[data-testid=anilist-author]'))), 'the page of the work names the right author')

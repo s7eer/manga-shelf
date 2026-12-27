@@ -20,7 +20,7 @@ describe('what is missing here', () => {
   it('is said with the sites that have it, in one language', () => {
     expect(noteOf(late, others)).toMatchObject({ title: 'Chapters 1 to 126 are not on hazelwood', small: 'In English they are on marble, northwind and poplar' })
     expect(noteOf(late, [...others, place('team', 'ar', [1, 291])])).toMatchObject({ small: 'They are on team' })
-    expect(noteOf(early, [place('northwind', 'en', [1, 327])])).toMatchObject({ title: 'After 78 it goes on in English', small: 'northwind' })
+    expect(noteOf(early, [place('northwind', 'en', [1, 327])])).toMatchObject({ title: 'After 78 it continues in English', small: 'northwind' })
     expect(noteOf(lineOf(chapters(...range(1, 83), ...range(85, 100)), { last: 100 }), [place('northwind', 'en', [1, 100])])?.title).toBe('Chapter 84 is not on hazelwood')
   })
   it('is not said when nobody has it, or nothing is missing', () => {
@@ -48,7 +48,7 @@ describe('the other words', () => {
   })
   it('of a silent site it is said why, and what can be read all the same', () => {
     expect([null, 'away', 'offline', 'not-found', 'refused', 'moved', 'closed'].map((code) => silentWords('hazelwood', code, ''))).toEqual([
-      'hazelwood has not answered yet.', 'No connection.', 'hazelwood does not answer right now.', 'hazelwood has no page for this work any more.', 'hazelwood keeps Manga Shelf out.', 'hazelwood has another address now.', 'hazelwood has closed.'
+      'hazelwood has not answered yet.', 'No connection.', 'hazelwood does not answer right now.', 'hazelwood has no page for this series any more.', 'hazelwood does not allow Manga Shelf.', 'hazelwood has another address now.', 'hazelwood has closed.'
     ])
     const line = lineOf(chapters(...range(1, 9)), { last: 9 }), here = (...numbers: number[]) => hereWords(line, (url) => numbers.some((number) => url === `https://a.test/${number}`))
     expect([here(), here(4), here(4, 5, 6), here(1, 5, 9)]).toEqual([null, 'Chapter 4 is on this PC.', 'Chapters 4 to 6 are on this PC.', '3 chapters are on this PC.'])

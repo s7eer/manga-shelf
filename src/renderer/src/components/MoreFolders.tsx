@@ -31,7 +31,7 @@ export function MoreFolders({ series }: { series: Series }) {
       <span className="micro">Also from</span>
       <span className="folder-path edition-path" title={folder}>{folder}</span>
       {gone.has(folder) ? <span className="edition-missing">Folder not found</span> : <span className="micro">{plural(partIn(series, folder).chapters.length, 'file')}</span>}
-      <button type="button" className="reader-control small" aria-label={`Take the files in ${folder} out of this work`} data-testid="take-out-folder" onClick={() => takeOut(folder)}>Take out</button>
+      <button type="button" className="reader-control small" aria-label={`Remove the files in ${folder} from this series`} data-testid="take-out-folder" onClick={() => takeOut(folder)}>Remove</button>
     </div>
   ))
 }

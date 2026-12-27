@@ -37,7 +37,7 @@ function shortcutGroups(rtl: boolean, bookmarks: boolean, downwards: boolean, pa
       items: [
         ...pages,
         { keys: ['N', 'P'], label: 'Next / previous chapter' },
-        { keys: ['G'], label: downwards ? 'The whole chapter, small' : 'All pages, small' },
+        { keys: ['G'], label: downwards ? 'Chapter thumbnails' : 'All page thumbnails' },
         { keys: ['C'], label: 'List of chapters' },
         { keys: ['Backspace'], label: 'Back to where you were reading' }
       ]
@@ -52,8 +52,8 @@ function shortcutGroups(rtl: boolean, bookmarks: boolean, downwards: boolean, pa
         { keys: ['Shift', 'R'], label: 'Rotate it to the left' },
         { keys: ['F'], label: 'Fullscreen on / off' },
         ...(bookmarks ? [{ keys: ['B'], label: 'Bookmark this page' }] : []),
-        { keys: ['E'], label: 'Enhance on / off (AI sharpening)' },
-        { keys: ['T'], label: 'Translate, or show the original' },
+        { keys: ['E'], label: 'Upscaling on / off' },
+        { keys: ['T'], label: 'Translate, or show original' },
         { keys: ['Esc'], label: 'Exit fullscreen, or leave the reader' },
         { keys: ['?'], label: 'Show this list' }
       ]

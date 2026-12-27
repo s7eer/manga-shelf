@@ -171,7 +171,7 @@ export class BringBack {
     const total = [...pictures.map((name) => `${COVERS}/${name}`), ...TEXT_FOLDERS.flatMap((folder) => this.textsIn(folder))].reduce((sum, name) => sum + source.size(name), 0)
     const room = await free(userData)
     const drive = /^[a-z](?=:)/i.exec(userData)?.[0].toUpperCase()
-    if (room !== null && room < total + KEEP_FREE) throw new BackupError(`Restoring needs ${sizeWords(total + KEEP_FREE)}${drive ? ` on drive ${drive}` : ''}, and ${sizeWords(room)} are free there. Free some space, then try again.`)
+    if (room !== null && room < total + KEEP_FREE) throw new BackupError(`Manga Shelf needs ${sizeWords(total + KEEP_FREE)} free${drive ? ` on Drive ${drive}:` : ''} to restore this backup, but only ${sizeWords(room)} is free there. Free some space, then try again.`)
 
     const { here, away } = await this.otherFolders()
     const table = await this.tableToBring()
@@ -195,7 +195,7 @@ export class BringBack {
         else written.push(name)
         taken(`${COVERS}/${name}`)
       }
-      await part('names', () => this.bringNames(planned, taken))
+      await part('your saved names', () => this.bringNames(planned, taken))
       await part('translations', () => this.bringTranslations(taken))
       // Nothing in it that is not here already: then there is nothing to write, and no copy to keep.
       if (changed || library.hasLaterOf(this.backup.library, planned.library)) library.bringIn(this.backup.library, (own) => (joined = this.join(own)).library)
@@ -214,14 +214,14 @@ export class BringBack {
     })
     await part('sites', () => sites.bringIn(this.backup.sites))
     await part('reminders', () => reminders.bringIn(this.backup.reminders))
-    await part('table of known works', () => { if (table) writeTextDurablySync(join(userData, PARTS.known), table, { backup: false }) })
+    await part('the list of known series', () => { if (table) writeTextDurablySync(join(userData, PARTS.known), table, { backup: false }) })
     // By the folder of the work: a work that was only read says nothing of them in the library.
     await part('downloads', () => saved.bringIn(this.backup.saved, (path) => { const folder = here.get(dirname(path)); return folder ? join(folder, basename(path)) : null }))
 
-    const manyWorks = (number: number, one: string, more: string): string[] => (number ? [`${count(number, 'work')} ${number === 1 ? one : more}`] : [])
+    const manyWorks = (number: number, one: string, more: string): string[] => (number ? [`${number.toLocaleString('en-US')} series ${number === 1 ? one : more}`] : [])
     const came = list([
       ...manyWorks(added.filter((id) => works.get(id)?.web?.shelved !== false).length, 'was added', 'were added'),
-      ...manyWorks(further.length, 'is further on than before', 'are further on than before'),
+      ...manyWorks(further.length, 'has more progress than before', 'have more progress than before'),
       ...manyWorks(before.series.filter(({ id, rootPath }) => works.get(id)?.rootPath !== rootPath).length, 'has its folder again', 'have their folder again')
     ])
     const lostCovers = damagedCovers + (this.backup.cut ? this.backup.missingCovers : 0)
@@ -230,12 +230,12 @@ export class BringBack {
     return {
       choices: this.backup.choices,
       notice: [
-        wasFresh ? `Your library is back: ${count(this.backup.holds.works, 'work')}.`
-          : !changed ? 'All works in that backup were here already.'
+        wasFresh ? `Your library is back: ${this.backup.holds.works.toLocaleString('en-US')} series.`
+          : !changed ? 'All series in that backup were here already.'
             : `Restored${came ? `: ${came}` : ''}. What you had before is kept in Settings, Library, under “Go back to an older copy”.`,
         lostCovers ? `${count(lostCovers, 'cover')} ${lostCovers === 1 ? 'was' : 'were'} missing or damaged in the file.` : '',
-        left.length ? `Not taken over, because the file is damaged there or the disk refused it: ${list([...new Set(left)])}.` : '',
-        accounts.length ? `Connect ${list(accounts)} again in Settings, Accounts.` : '',
+        left.length ? `Not restored, because the file is damaged there or the disk refused it: ${list([...new Set(left)])}.` : '',
+        accounts.length ? `Sign in to ${list(accounts)} again in Settings, Accounts.` : '',
         weekly && !settings.get().weeklyBackupFolder ? 'Choose the folder of your weekly backup again in Settings, Library.' : ''
       ].filter(Boolean).join(' ')
     }

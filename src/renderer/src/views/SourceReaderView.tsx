@@ -557,7 +557,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
     })
   }, [chapters, known, readKeys, chapterUrl])
 
-  if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
+  if (!hasBackend()) return <p className="boot-status">Sites need the desktop app.</p>
 
   const leftIn = where.back?.inside ? known?.find((entry) => entry.key === where.back!.chapterKey) : undefined
   const previousEntry = stack[stack.length - 2]?.route
@@ -639,7 +639,7 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
         onClick={(event) => { if (isBesidePages(event) || (downwards && !(event.target as Element).closest('button'))) onPageClick(event) }}
         style={{ touchAction: !downwards && layout && layout.width <= available.width ? 'pan-y pinch-zoom' : undefined }}
         role="group"
-        aria-label={downwards ? 'Manga pages' : 'Manga spread'}
+        aria-label={downwards ? 'Manga pages' : 'Manga double page'}
         aria-describedby="source-reader-hint"
       >
         {error && (
@@ -720,9 +720,9 @@ export function SourceReaderView({ sourceId, mangaUrl, chapterUrl, page, share, 
         <ReaderTools
           open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
-          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other works open like this now.') }}
+          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other series open like this now.') }}
           onDirection={(value) => setWorkPrefs({ direction: value ? 'rtl' : 'ltr' })} onOffset={() => setWorkPrefs({ offset: !offset })} onShift={shiftHere}
-          more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { setPanel(null); translation.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}<SitePlates series={series} details={work.details} chapterUrl={chapterUrl} reader={error ? null : pageReader} translation={translation} /><a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
+          more={<>{translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { setPanel(null); translation.again() }} title="Replaces this chapter's translation with a new one.">Translate this chapter again</button>}<SitePlates series={series} details={work.details} chapterUrl={chapterUrl} reader={error ? null : pageReader} translation={translation} /><a className="reader-control small" id="source-reader-open-site" href={chapterUrl} target="_blank" rel="noreferrer">Open this chapter on the site</a></>}
         >
           <NextChapterSwitch isOpen={chrome.panel === 'view'} reader={error ? null : pageReader} title={{ work: title, chapter: currentChapter ? chapterLabel(currentChapter) : '' }} page={currentPage} translation={translation}
             next={next ? nextOnSite(sourceId, site, next, title) : chapters ? null : undefined} />

@@ -5,7 +5,7 @@ on the web. The app has no list of its own and suggests none: it opens the ones 
 
 **Sites**, the plate at the top right:
 
-- **Add** takes the address of a list, or of a site. **Open a list…** takes a file.
+- **Add** takes the address of a list, or of a site. **Open a site list…** takes a file.
 - **Save my sites…** writes such a file from one's own sites.
 
 ## The shortest way to a list
@@ -94,35 +94,35 @@ Entries can stay for as long as somebody may have the old address. Put a site un
 
 ## What the app does with a list
 
-- **It shows what is in it first.** Nobody is asked but the address of the list, and nothing is ticked. A site one has already stands under "Yours already". What the
+- **It shows what is in it first.** Nobody is asked but the address of the list, and nothing is ticked. A site one has already stands under "Already yours". What the
   list says otherwise of such a site comes first: "New address", "Read in another way", "Has closed".
 - **It takes only what is ticked**, and checks each site as if its address had been typed: its works, a work and a chapter have to open. A site that asks for proof that
-  one is human, keeps programs out or is mostly sexually explicit is not added, whatever a list says.
+  one is human, does not allow apps or is mostly adult series is not added, whatever a list says.
 - **`robots.txt` counts.** Works that a site lists at an address it closes to programs are not asked for there, nor is a search, and a site that closes everything is not added
   (`src/main/sources/closed-lists.ts`).
 - **A site one has is changed only when one says so.** It keeps its id and its name, and whatever the list says nothing of. Where the list has another address and another way to read
   it, the row says both. If the new address does not work, everything stays as it was.
 - **It believes nothing.** Only `https`, only public names, checked as in "Add a site" and by the address guard (`docs/library-safety.md`). An entry that is wrong is left
-  out, and the rest counts: "2 things in it do not count" names each with its reason. Of two entries for one site the first one counts.
+  out, and the rest counts: "2 items cannot be used" names each with its reason. Of two entries for one site the first one is used.
 - **It has limits:** 512 KB, 300 sites, 20 hosts for the pictures of each.
 
 What can be wrong with the whole list, in the words of the app:
 
 | It says | That means |
 | --- | --- |
-| A web page lies at that address | The address leads to a page that shows the file. Where that is so, "Raw" or "Download" leads to the file itself. |
-| Cut off, or has a slip in it | It is not valid JSON. The line stands beside it. |
-| No list of sites | There is no `version` or no `sites` in it. |
-| Made for a newer version | `version` is above 1. |
+| That link opens a web page, not a site list | The address leads to a web page. If the page shows a file, copy the link for "Raw" or "Download". |
+| That site list is incomplete or has an error | It is not valid JSON. The line stands beside it. |
+| There is no site list in that file | There is no `version` or no `sites` in it. |
+| That site list was made for a newer version of Manga Shelf | `version` is above 1. |
 
 ## A list that is kept
 
-"Keep this list" notes its address, at most 20 of them, in `sites.json`, which also goes into the backup. From then on:
+"Keep this site list" notes its address, at most 20 of them, in `sites.json`, which also goes into the backup. From then on:
 
 - **It is asked for once a day**, after a site was asked, and once more when a site has moved, is down, refuses or does not answer, at most every six hours. Whoever reads only
   files asks for nothing. The request names the app, and has no cookie and nothing about the person.
 - **It changes nothing by itself.** A gold point on the plate and "2 new" at **Add** say that there is something to see, once. Where a site does not answer, its page, the page of
-  a work and the reader say what the list knows: "“Quiet corner” has it at new-moon.example." One press opens the list with that site ticked.
+  a work and the reader say what the list knows: "“Quiet corner” lists it at new-moon.example." One press opens the list with that site ticked.
 - **The last good one stays** in `site-lists.json`. When something else comes from the address, or nothing, the app shows what it said last, and says so.
 
 Keep the address of a list the same for as long as people use it.

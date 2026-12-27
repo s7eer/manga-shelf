@@ -636,8 +636,8 @@ async function showFinalSaveFailure(win: BrowserWindow): Promise<void> {
       type: 'error',
       title: 'Manga Shelf',
       message: 'Manga Shelf could not save your reading progress.',
-      detail: `${describeError(finalSaveError)}\n\nYour latest changes are still in this window. Retry the save, keep the app open to try again later, or quit and lose the latest changes.`,
-      buttons: ['Retry', 'Keep the app open', 'Quit without saving'],
+      detail: `${describeError(finalSaveError)}\n\nYour latest changes are still in this window. Try again to save them, keep the app open to try later, or quit and lose the latest changes.`,
+      buttons: ['Try again', 'Keep the app open', 'Quit without saving'],
       defaultId: 0,
       cancelId: 1,
       noLink: true
@@ -777,9 +777,9 @@ function createWindow(): void {
     void dialog.showMessageBox(win, {
       type: 'error',
       title: 'Manga Shelf could not start',
-      message: 'Manga Shelf could not load its window.',
+      message: 'Manga Shelf could not open its window.',
       detail: `${describeError(error)}\n\nClose Manga Shelf and open it again.`,
-      buttons: ['Reload', 'Quit'],
+      buttons: ['Try again', 'Quit'],
       defaultId: 0,
       cancelId: 1
     }).then(({ response }) => {
@@ -800,7 +800,7 @@ function createWindow(): void {
       return
     }
     showWindow()
-    dialog.showErrorBox('Manga Shelf', 'The reader stopped unexpectedly. Please close and open Manga Shelf again.')
+    dialog.showErrorBox('Manga Shelf', 'Manga Shelf stopped unexpectedly. Close it and open it again.')
   })
   win.webContents.on('did-fail-load', (_event, code, description, validatedURL, isMainFrame) => {
     if (!isMainFrame || code === -3) return // -3 = user/renderer aborted a navigation
@@ -814,8 +814,8 @@ function createWindow(): void {
       type: 'warning',
       title: 'Manga Shelf',
       message: 'Manga Shelf is not responding.',
-      detail: 'You can wait for it to finish, or reload the window. Your library is saved separately.',
-      buttons: ['Wait', 'Reload'],
+      detail: 'You can wait for it to finish, or restart Manga Shelf. Your library is saved separately.',
+      buttons: ['Wait', 'Restart'],
       defaultId: 0,
       cancelId: 0
     }).then(({ response }) => {
@@ -858,7 +858,7 @@ function createWindow(): void {
   })
   // A reload drops the renderer that answers PDF page requests; wait for the next ready signal.
   win.webContents.on('did-start-loading', () => {
-    rejectPendingPdfPages('The window is reloading.')
+    rejectPendingPdfPages('The window is opening again.')
     rendererReady = false
   })
   win.webContents.on('will-navigate', (event, url) => {
@@ -892,12 +892,12 @@ function rejectPendingPdfPages(reason: string): void {
 function requestRendererPdfPage(request: UpscalePdfPageRequest): Promise<UpscalePdfPageResult> {
   const win = mainWindow
   if (!win || win.isDestroyed() || !rendererReady) {
-    return Promise.reject(new Error('The app window is not ready to render PDF pages.'))
+    return Promise.reject(new Error('The window is not ready yet.'))
   }
   return new Promise((resolvePromise, rejectPromise) => {
     const timer = setTimeout(() => {
       pendingPdfPages.delete(request.requestId)
-      rejectPromise(new Error('The page took too long to render.'))
+      rejectPromise(new Error('The page took too long to show.'))
     }, 180_000)
     timer.unref()
     pendingPdfPages.set(request.requestId, { resolve: resolvePromise, reject: rejectPromise, timer })
@@ -922,7 +922,7 @@ async function pickFiles(): Promise<string[]> {
   const novels = { name: 'Novels', extensions: ['epub', 'txt'] }
   const all = { name: 'Comics and novels', extensions: [...comics.extensions, ...novels.extensions, TRANSLATION_ENDING.slice(1)] }
   const options: Electron.OpenDialogOptions = {
-    title: 'Choose comics or books', properties: ['openFile', 'multiSelections'], filters: [all, comics, novels]
+    title: 'Choose comics or novels', properties: ['openFile', 'multiSelections'], filters: [all, comics, novels]
   }
   const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
   return result.canceled ? [] : result.filePaths
@@ -974,14 +974,14 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
   })
   ipcMain.handle('updates:open-release', () => openRelease())
 
-  const FOLDER_FOR = new Map<unknown, string>([['edition', 'Choose an edition folder'], ['backups', 'Choose a folder for your backups'], ['moved', 'Where is your manga now?']])
+  const FOLDER_FOR = new Map<unknown, string>([['edition', 'Choose an edition folder'], ['backups', 'Choose a folder for your backups'], ['moved', 'Where is your series now?']])
   ipcMain.handle('dialog:pick-folder', async (_event, purpose: unknown) => {
     const edition = purpose === 'edition'
     if (edition && process.env.MANGA_SHELF_PICK_EDITION) return process.env.MANGA_SHELF_PICK_EDITION
     if (process.env.MANGA_SHELF_PICK) return process.env.MANGA_SHELF_PICK
     try {
       const options: Electron.OpenDialogOptions = {
-        title: FOLDER_FOR.get(purpose) ?? 'Choose a manga folder',
+        title: FOLDER_FOR.get(purpose) ?? 'Choose a series folder',
         properties: ['openDirectory']
       }
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
@@ -1347,7 +1347,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       const { model, scale } = upscaleModelConfig()
       const result = await upscaler.start({ id: `try-${randomUUID()}`, inputs: [input], outputDir: join(folder, 'out'), model, scale, format: 'jpg', interactive: true })
       const made = result.files[0]
-      if (!made?.ok || !made.output) throw new Error(made?.error ?? result.error ?? 'The upscaler made no picture.')
+      if (!made?.ok || !made.output) throw new Error(made?.error ?? result.error ?? 'Upscaling made no image.')
       return new Uint8Array(await fsp.readFile(made.output))
     } finally {
       await fsp.rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
@@ -1372,7 +1372,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
       if (series.web) continue
       const root = resolve(series.rootPath)
       if (full === root || isPathInside(root, full)) {
-        throw new Error('Choose a folder outside your manga folders. Nothing is ever written inside them.')
+        throw new Error('Choose a folder outside your series folders. Nothing is ever written inside them.')
       }
     }
     const stat = await fsp.stat(full).catch(() => null)
@@ -1403,7 +1403,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
     if (!pending) return
     pendingPdfPages.delete(requestId)
     clearTimeout(pending.timer)
-    pending.reject(new Error(typeof message === 'string' && message ? message.slice(0, 300) : 'The page could not be rendered.'))
+    pending.reject(new Error(typeof message === 'string' && message ? message.slice(0, 300) : 'The page could not be shown.'))
   })
   ipcMain.on('upscale:reading', (_event, active: unknown) => {
     upscaleJobs.setReading(active === true)
@@ -1411,7 +1411,7 @@ function registerIpc({ updates, openRelease }: UpdateRuntime): void {
 
   /* Enhance while reading: per-page upscaling with a size-capped cache. */
   ipcMain.handle('enhance:request', (_event, request: unknown) => {
-    if (settings.get().enhanceWhileReading !== true) throw new Error('Enhance is turned off.')
+    if (settings.get().enhanceWhileReading !== true) throw new Error('Upscaling is turned off.')
     return enhance.request(request)
   })
   ipcMain.on('enhance:cancel', () => enhance.cancel())
@@ -1553,7 +1553,7 @@ function registerAniListIpc(): void {
 
   ipcMain.handle('anilist:authorize', () => {
     const clientId = settings.get().anilistClientId
-    if (!clientId) return { ok: false, error: 'no-client-id', message: 'Add your AniList app client ID first — it only takes a minute.' } satisfies LookupResult<true>
+    if (!clientId) return { ok: false, error: 'no-client-id', message: 'Add your AniList app client ID in Settings first.' } satisfies LookupResult<true>
     openAniListPage(anilistAuthorizeUrl(clientId))
     return { ok: true, value: true } satisfies LookupResult<true>
   })
@@ -1696,7 +1696,7 @@ function registerSourceIpc(): void {
   ipcMain.handle('sources:manga', (_event, raw: unknown, url: unknown) =>
     guard(async () => {
       const target = typeof url === 'string' ? url.trim() : ''
-      if (!target) return { ok: false, error: 'not-found', message: 'No work was given to open.' } satisfies LookupResult<never>
+      if (!target) return { ok: false, error: 'not-found', message: 'No series was given to open.' } satisfies LookupResult<never>
       const work = await sourceService.details(typeof raw === 'string' ? raw : '', target)
       if (work.ok) sourceDownloads.adopt([{ url: work.value.url, chapters: work.value.chapters.map((chapter) => chapter.url) }])
       return work
@@ -2030,7 +2030,7 @@ if (!hasInstanceLock) {
           if (!isAllowedFile(book)) return { ok: false, error: 'not-found', message: 'This book is not in your library.' }
           try {
             const text = await readBookChapter(book, id)
-            return text ? { ok: true, value: text } : { ok: false, error: 'not-found', message: 'This chapter is no longer in the book. Rescan the series to find its chapters again.' }
+            return text ? { ok: true, value: text } : { ok: false, error: 'not-found', message: 'This chapter is no longer in the book. Check the series folder again to find its chapters.' }
           } catch (error) {
             return { ok: false, error: 'not-found', message: friendlyError(error).message }
           }

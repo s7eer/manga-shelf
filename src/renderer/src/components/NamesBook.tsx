@@ -90,7 +90,7 @@ function NameRow({ entry, onSave }: { entry: KnownName; onSave(name: string, ara
           // Escape takes the change back and does not leave the page.
           if (event.key === 'Escape') { event.preventDefault(); setText(entry.arabic) }
         }} />
-      <button type="button" className="bookmark-remove" aria-label={`Forget ${entry.name}`} title="Forget this name" onClick={() => void onSave(entry.name, null)}>&#215;</button>
+      <button type="button" className="bookmark-remove" aria-label={`Remove ${entry.name}`} title="Remove this name" onClick={() => void onSave(entry.name, null)}>&#215;</button>
     </li>
   )
 }
@@ -101,7 +101,7 @@ function NewName({ onSave }: { onSave(name: string, arabic: string): Promise<voi
   const submit = (event: FormEvent): void => { event.preventDefault(); void onSave(name.trim(), arabic.trim()) }
   return (
     <form className="novel-name is-new" onSubmit={submit}>
-      <input type="text" dir="auto" maxLength={60} value={name} placeholder="As it is written there" aria-label="The name as it is written there" autoFocus onChange={(event) => setName(event.target.value)} />
+      <input type="text" dir="auto" maxLength={60} value={name} placeholder="Name in the original language" aria-label="Name in the original language" autoFocus onChange={(event) => setName(event.target.value)} />
       <input type="text" dir="rtl" lang="ar" maxLength={60} value={arabic} placeholder="بالعربية" aria-label="The name in Arabic" onChange={(event) => setArabic(event.target.value)} />
       <button type="submit" className="reader-control small" disabled={!name.trim() || !arabic.trim()}>Add</button>
     </form>

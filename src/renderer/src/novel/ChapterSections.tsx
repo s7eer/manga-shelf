@@ -69,7 +69,7 @@ export function ChapterSections({ sections, chapters, query, current, note, left
     const plates = isPage ? list.map(rowOf) : null
     return (
       <ol className={`chapters${plates ? ` is-rows${plates.some(({ number }) => number) ? '' : ' is-named'}` : ''}`}>
-        {folded > 0 && <li className="chapter-earlier"><button type="button" className="reader-control small" data-testid="earlier-chapters" onClick={() => setWhole(true)}>{folded} earlier</button></li>}
+        {folded > 0 && <li className="chapter-earlier"><button type="button" className="reader-control small" data-testid="earlier-chapters" onClick={() => setWhole(true)}>Show {folded} earlier chapter{folded === 1 ? '' : 's'}</button></li>}
         {list.flatMap((chapter, at) => {
           const here = chapter.key === current
           const isRead = read.has(chapter.key)

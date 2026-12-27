@@ -16,13 +16,13 @@ When it stops, it says why:
 | It says | That means |
 | --- | --- |
 | The site didn't answer | The address is wrong, or the site is down. Open it in your browser |
-| It asks to prove that you are human, or turns programs away | The app leaves such a site alone. There is no way round it |
-| It is mostly sexually explicit | It cannot be added |
-| No works, no chapters, no pages | The app cannot work out how this site is read. It needs a recipe, see below. Chapters that are sold stay closed with one, too |
+| It asks to prove that you are human, or does not allow apps | The app leaves such a site alone. There is no way round it |
+| It is mostly adult series | It cannot be added |
+| No series, no chapters, no pages | The app cannot work out how this site is read. It needs a recipe, see below. Chapters that are sold stay closed with one, too |
 
 What the app finds out is a **recipe**: a few lines of data that say where the site has what. It is no program.
 
-- **Several sites at once:** a [list of sites](site-list.md) is a file, or an address where such a file lies. **Add** and **Open a list…** open it, show what is
+- **Several sites at once:** a [site list](site-list.md) is a file, or an address where such a file lies. **Add** and **Open a site list…** open it, show what is
   in it, and add only what you tick. The app suggests no list.
 - **Your own sites as a file:** **Save my sites…**, for your next computer. The backup has them as well.
 - **The site has a new address:** **Change address** in its options. What you follow, read and saved there goes along.
@@ -57,7 +57,7 @@ It needs a text editor, a browser and a copy of this project ([CONTRIBUTING.md](
    ```
 
    Change the entry until every line says PASS.
-4. **Open the file in the app:** **Sites**, **Open a list…**.
+4. **Open the file in the app:** **Sites**, **Open a site list…**.
 
 ## Trying a site
 
@@ -130,7 +130,7 @@ Nothing that gets past a human check, a sign-in, a paid chapter or a refusal is 
 
 ما يعرفه التطبيق عن الموقع اسمه **وصفة** (recipe): بضعة أسطر من البيانات تقول أين كل شيء في الموقع. ليست برنامجًا.
 
-- **عدة مواقع مرة واحدة:** [قائمة المواقع](site-list.md) ملف، أو عنوان فيه ملف كهذا. تفتحها بـ **Add** أو **Open a list…**، فيعرض التطبيق ما فيها ولا يضيف إلا ما تختاره. ولا يقترح التطبيق أي قائمة.
+- **عدة مواقع مرة واحدة:** [قائمة المواقع](site-list.md) ملف، أو عنوان فيه ملف كهذا. تفتحها بـ **Add** أو **Open a site list…**، فيعرض التطبيق ما فيها ولا يضيف إلا ما تختاره. ولا يقترح التطبيق أي قائمة.
 - **مواقعك في ملف:** الزر **Save my sites…**، لجهازك القادم. وهي في النسخة الاحتياطية أيضًا.
 - **تغيّر عنوان الموقع:** **Change address** في خيارات الموقع. وينتقل معه ما تتابعه وما قرأته وما حفظته هناك.
 - **تغيّر شكل الموقع** وصار يُقرأ خطأ: احذفه وأضفه من جديد. يتعرف التطبيق عليه مرة أخرى، ويستمر ما تتابعه هناك.
@@ -151,7 +151,7 @@ Nothing that gets past a human check, a sign-in, a paid chapter or a refusal is 
    ```
 
    </div>
-4. **افتح الملف في التطبيق:** صفحة **Sites** ثم **Open a list…**.
+4. **افتح الملف في التطبيق:** صفحة **Sites** ثم **Open a site list…**.
 
 إذا كانت الوصفة صحيحة والتطبيق يقرأ الصفحة خطأ فهذا خلل في التطبيق، وبلاغك عنه ينفع. لا تذكر أي موقع هو: يكفي شكل الصفحة.
 

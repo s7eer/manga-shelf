@@ -38,8 +38,8 @@ describe('a picture that is chosen as a cover', () => {
     const before = readdirSync(join(dir, 'covers')).length
     // An iPhone photo that was sent as a JPG, a page of a site that was saved as one, and one that was cut off on its way.
     for (const photo of [box('heic', ['mif1', 'heic']), box('mif1', ['heic']), box('msf1', ['hevc'])]) await expect(choose('IMG_1234.jpg', photo)).rejects.toThrow(/HEIC.*Save it as a JPG/)
-    await expect(choose('cover.jpg', Buffer.from('<html>403 Forbidden</html>'.repeat(20)))).rejects.toThrow('This file is no picture')
-    await expect(choose('half.png', makePng(300, 450).subarray(0, 400))).rejects.toThrow('not complete')
+    await expect(choose('cover.jpg', Buffer.from('<html>403 Forbidden</html>'.repeat(20)))).rejects.toThrow('This file is not a picture that Manga Shelf can show. Choose a JPG, PNG, WebP, GIF or AVIF image.')
+    await expect(choose('half.png', makePng(300, 450).subarray(0, 400))).rejects.toThrow('This picture is incomplete')
     expect(readdirSync(join(dir, 'covers'))).toHaveLength(before)
   })
 })

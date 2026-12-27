@@ -60,7 +60,7 @@ function UpdateAction({ status, next = false }: { status: UpdateStatus; next?: b
 export function UpdateNeeded({ status }: { status: UpdateStatus }) {
   const busy = status.kind === 'checking' || status.kind === 'downloading'
   const there = status.kind === 'ready' || status.kind === 'available'
-  const text = status.kind === 'up-to-date' ? 'No newer version was found. Try again later.' : status.kind === 'idle' ? '' : statusText(status)
+  const text = status.kind === 'up-to-date' ? 'No newer version was found yet. Try again later.' : status.kind === 'idle' ? '' : statusText(status)
   return (
     <div className="fatal-actions" data-testid="update-needed">
       {there ? <UpdateAction status={status} next /> : (
@@ -94,7 +94,7 @@ export function UpdateSettings({ snapshot }: { snapshot: UpdateSnapshot }) {
     try {
       await window.mangaShelf.setAutoUpdate(on)
     } catch {
-      setError('Could not save your update preference. Try again in a moment.')
+      setError('Could not save this update setting. Try again in a moment.')
     } finally {
       setSaving(false)
     }

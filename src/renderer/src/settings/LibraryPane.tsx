@@ -36,7 +36,7 @@ export function LibraryPane() {
       <p className="set-lead">Your files are only read, never moved or changed.</p>
       <SaveError error={error} />
       <AutoImportItem settings={settings} off={off} save={save} onSettings={setSettings} />
-      <Item title="Downloads from Sites" testId="web-downloads"
+      <Item title="Downloads from sites" testId="web-downloads"
         text={saved ? 'New chapters are saved here. The ones you have stay where they are.' : 'You are asked with your first download.'}
         side={
           <button type="button" className="reader-control" disabled={off} data-testid="choose-web-downloads"
@@ -48,7 +48,7 @@ export function LibraryPane() {
         </p>}
       </Item>
       <Item title="Download folders" testId="download-folders"
-        text="Of Mihon, HakuNeko or another downloader. New chapters join your library by themselves."
+        text="Folders from Mihon, HakuNeko or another downloader. New chapters are added automatically."
         side={
           <button type="button" className="reader-control" disabled={off} data-testid="choose-download-folder"
             onClick={() => void save(async () => {
@@ -58,7 +58,7 @@ export function LibraryPane() {
               await refresh()
             })}>Add folder&#8230;</button>
         }>
-        {added.length === 0 && <p className="set-path">No download folder linked yet.</p>}
+        {added.length === 0 && <p className="set-path">No download folder added yet.</p>}
         {added.map((folder) => (
           <div className="set-folder" key={folder.path} data-testid="download-folder-row" data-layout={folder.layout}>
             <div>
@@ -77,22 +77,22 @@ export function LibraryPane() {
           {added.length > 0 && <button type="button" className="reader-control small" disabled={saving || !hasBackend()} onClick={() => void refresh()} data-testid="refresh-download-folders">Check again</button>}
           {learned > 0 && (
             <button type="button" className="reader-control small" disabled={off} data-testid="forget-download-mappings"
-              title="The next ambiguous download will ask which series it belongs to"
-              onClick={() => void save(async () => { setSettings(await window.mangaShelf.clearDownloadMappings()) })}>Forget learned matches</button>
+              title="The app asks again when a download could belong to more than one series"
+              onClick={() => void save(async () => { setSettings(await window.mangaShelf.clearDownloadMappings()) })}>Reset learned matches</button>
           )}
         </div>}
       </Item>
-      <SwitchItem title="Look up new series online" text="Covers, volumes, and the days in Calendar." testId="auto-lookup-online"
+      <SwitchItem title="Look up new series online" text="Covers, volumes and release dates in Calendar." testId="auto-lookup-online"
         checked={settings?.autoLookupOnline !== false} disabled={off}
         onChange={(on) => save(async () => { setSettings(await window.mangaShelf.setAutoLookupOnline(on)) })} />
-      <Item title="Series without covers" testId="find-online-all" text="Looks up the series you already have." side={
+      <Item title="Missing covers and volumes" testId="find-online-all" text="Looks up series that need covers or volumes." side={
         <button type="button" className="reader-control" disabled={!settings || !!bulkLookup?.running} onClick={findOnlineInfoForAll} data-testid="find-online-all-button">Find online info</button>
       }>
         {bulkLookup && (
           <p className="micro" aria-live="polite" data-testid="find-online-progress">
             {bulkLookup.running
               ? `Looking up ${Math.min(bulkLookup.done + 1, bulkLookup.total)} of ${bulkLookup.total}…`
-              : `${bulkLookup.updated} updated · ${bulkLookup.review} need review`}
+              : `${bulkLookup.updated} got new info · ${bulkLookup.review} ${bulkLookup.review === 1 ? 'needs' : 'need'} review`}
           </p>
         )}
       </Item>

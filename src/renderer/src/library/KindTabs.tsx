@@ -14,7 +14,7 @@ export function KindTabs({ works, chosen, onChoose }: Props) {
   const kinds = countKinds(works)
   if (kinds.length < 2) return null
   return (
-    <div className="switcher kind-tabs" role="group" aria-label="Kind of work" data-testid="kind-tabs">
+    <div className="switcher kind-tabs" role="group" aria-label="Kind of series" data-testid="kind-tabs">
       <button type="button" data-kind="all" aria-pressed={chosen === null} onClick={() => onChoose(null)}>All <small>{works.length}</small></button>
       {kinds.map(({ key, count }) => (
         <button key={key} type="button" data-kind={key} aria-pressed={chosen === key} onClick={() => onChoose(key)}>{KIND_NAMES[key]} <small>{count}</small></button>

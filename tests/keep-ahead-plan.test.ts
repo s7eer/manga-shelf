@@ -138,7 +138,7 @@ describe('what Settings says', () => {
     ['1 chapter ready · 20 MB', { ready: ['a'], bytes: 20e6 }],
     // Of a novel only the text is here.
     ['3 chapters ready', { ready: ['a', 'b', 'c'], bytes: 0 }],
-    ['2 chapters ready · 40 MB · paused on a metered connection', { ready: ['a', 'b'], bytes: 40e6, waits: 'metered' }],
+    ['2 chapters ready · 40 MB · paused to save data', { ready: ['a', 'b'], bytes: 40e6, waits: 'metered' }],
     ['None yet · waiting for a connection', { ready: [], bytes: 0, waits: 'offline' }],
     ['1 chapter ready · 9 MB · the drive is nearly full', { ready: ['a'], bytes: 9e6, waits: 'room' }]
   ])('%s', (words, state) => expect(aheadWords(state, (bytes) => `${bytes / 1e6} MB`)).toBe(words))

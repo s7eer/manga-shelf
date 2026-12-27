@@ -138,7 +138,7 @@ const ioFrom = (overrides?: Partial<DurableIo>): DurableIo => ({ ...nodeDurableI
 /** The current library/settings could not be verified on disk after the write. */
 export class FileVerificationError extends Error {
   constructor(readonly path: string, detail: string) {
-    super(`The file could not be verified after saving (${detail}). The previous copy was kept; try again.`)
+    super(`The file could not be checked after saving (${detail}). The previous copy was kept. Try again.`)
     this.name = 'FileVerificationError'
   }
 }
@@ -168,7 +168,7 @@ export const isSafeGeneration = (value: unknown): value is number =>
 /** The outbound generation is checked before anything is written or renamed. */
 export class UnsafeGenerationError extends Error {
   constructor(readonly generation: unknown) {
-    super('The save generation is invalid, so the existing file was not changed.')
+    super('This change was not saved. The file was left as it was.')
     this.name = 'UnsafeGenerationError'
   }
 }

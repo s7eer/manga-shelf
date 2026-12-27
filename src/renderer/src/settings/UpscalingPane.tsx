@@ -19,15 +19,15 @@ export function UpscalingPane() {
   }, [save])
 
   const status = settings
-    ? settings.status.available ? `Ready${settings.status.gpuName ? ` · ${settings.status.gpuName}` : ''}` : settings.status.reason ?? 'The upscaler is not available.'
-    : 'Checking the upscaler…'
+    ? settings.status.available ? `Ready${settings.status.gpuName ? ` · ${settings.status.gpuName}` : ''}` : settings.status.reason ?? 'Upscaling is not available.'
+    : 'Checking Upscaling…'
   return (
     <div className="set-with-preview">
     <div>
       <h2>Upscaling</h2>
       <SaveError error={error} />
-      <Item title="Make pages sharp for">
-        <Choices<ScreenId> label="Make pages sharp for" columns={2} disabled={!settings || saving}
+      <Item title="Sharpen pages for">
+        <Choices<ScreenId> label="Sharpen pages for" columns={2} disabled={!settings || saving}
           value={settings ? (settings.screen ? `${settings.screen}` : 'own') : null}
           choices={[
             { id: 'own', name: 'This screen', text: settings ? SCREEN_NAMES[settings.ownScreen][0] : 'Checking…', testId: 'upscale-screen-own' },
@@ -35,8 +35,8 @@ export function UpscalingPane() {
           ]}
           onChoose={(id) => void save(async () => { setSettings(await window.mangaShelf.setUpscaleScreen(id === 'own' ? null : (Number(id) as ScreenHeight))) })} />
       </Item>
-      <Item title="Drawing model">
-        <Choices<UpscalerModelChoice> label="Drawing model" columns={2} disabled={!settings || saving} value={settings?.model ?? null}
+      <Item title="Upscaling model">
+        <Choices<UpscalerModelChoice> label="Upscaling model" columns={2} disabled={!settings || saving} value={settings?.model ?? null}
           choices={[
             { id: 'animevideov3', name: 'Standard', text: 'Fast', testId: 'upscale-model-video' },
             { id: 'x4plus-anime', name: 'Strong lines', text: '3 times slower', testId: 'upscale-model-x4' }

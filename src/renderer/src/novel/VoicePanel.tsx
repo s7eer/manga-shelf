@@ -19,9 +19,9 @@ export function VoiceKeys({ voice }: { voice: VoiceControls }) {
   const still = voice.state === 'paused'
   return (
     <div className="dock-group" role="group" aria-label="Reading aloud" data-testid="voice-keys" data-state={voice.state}>
-      <button type="button" className="dock-button" title="A sentence back" onClick={() => voice.step(-1)}><Icon name="back" /><span className="sr-only">A sentence back</span></button>
-      <button type="button" className="dock-button" id="voice-pause" title={still ? 'Go on (Space)' : 'Pause (Space)'} onClick={voice.toggle}><Icon name={still ? 'play' : 'pause'} /><span className="sr-only">{still ? 'Go on' : 'Pause'}</span></button>
-      <button type="button" className="dock-button novel-onward" title="A sentence further" onClick={() => voice.step(1)}><Icon name="back" /><span className="sr-only">A sentence further</span></button>
+      <button type="button" className="dock-button" title="Previous sentence" onClick={() => voice.step(-1)}><Icon name="back" /><span className="sr-only">Previous sentence</span></button>
+      <button type="button" className="dock-button" id="voice-pause" title={still ? 'Continue (Space)' : 'Pause (Space)'} onClick={voice.toggle}><Icon name={still ? 'play' : 'pause'} /><span className="sr-only">{still ? 'Continue' : 'Pause'}</span></button>
+      <button type="button" className="dock-button novel-onward" title="Next sentence" onClick={() => voice.step(1)}><Icon name="back" /><span className="sr-only">Next sentence</span></button>
       <button type="button" className="dock-button" id="voice-stop" title="Stop reading aloud (R)" onClick={voice.stop}><span aria-hidden="true">&#215;</span><span className="sr-only">Stop reading aloud</span></button>
       <span className="sr-only" role="status">{voiceSays(voice) ?? 'Reading aloud'}</span>
     </div>
@@ -47,7 +47,7 @@ export function VoicePanel({ voice }: { voice: VoiceControls }) {
   }
   return (
     <div className="reader-tools novel-voice" id="novel-voice-panel" role="group" aria-label="Read aloud">
-      {voice.trouble && <p className="novel-voice-hint" role="alert">Windows could not read this aloud. Check the sound of this PC, then go on.</p>}
+      {voice.trouble && <p className="novel-voice-hint" role="alert">Windows could not read this aloud. Check the speakers and volume, then try again.</p>}
       <Option label="Speed">
         {SPEEDS.map((value) => <button key={value} type="button" data-testid={`speed-${value}`} aria-pressed={speed === value} onClick={() => voice.setSpeed(value)}>{value}&#215;</button>)}
       </Option>

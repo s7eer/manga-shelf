@@ -212,7 +212,7 @@ silent = 0
 const row = await box('.is-rows .chapter-row'), whole = await box('.ruler-bar')
 ok(row.width < whole.width * 0.62 && row.width > whole.width * 0.5, `a chapter and its name on the other side stand not too far from each other (${Math.round(row.width)} of ${Math.round(whole.width)})`)
 ok(!/new/.test(await text('.work-facts')) && await text('#chapters-title') === '1 new for you', 'what is new is said once')
-ok(await page.locator('.is-rows .chapter-row').count() === 6 && await text('.red-across') === 'You are at 86' && await text('[data-testid=earlier-chapters]') === '83 earlier', 'the chapters of a novel begin near the place of its reader, with the red line across them')
+ok(await page.locator('.is-rows .chapter-row').count() === 6 && await text('.red-across') === 'You are at 86' && await text('[data-testid=earlier-chapters]') === 'Show 83 earlier chapters', 'the chapters of a novel begin near the place of its reader, with the red line across them')
 ok(await page.locator('.is-rows .is-covered').count() === 2 && await text('.is-rows .is-active .chapter-name') === 'الفصل 87: ليلة 87', 'names further on are covered, the next one is not')
 // The mouse still rests where the work was opened, and what it points at is not covered.
 const lettersOf = () => page.locator('.is-rows .is-covered .chapter-name').evaluateAll((names) => names.map((name) => `${name.closest('.is-covered').matches(':hover') ? 'pointed at ' : ''}${getComputedStyle(name).forcedColorAdjust} ${getComputedStyle(name).color}`))

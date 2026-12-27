@@ -178,7 +178,7 @@ try {
   await page.click('button[title="Vertical scroll"]')
   await page.waitForSelector('.vpage .page-translate canvas')
   ok(true, 'vertical scroll shows the translation too')
-  await page.click('button[title="Spread"]')
+  await page.click('button[title="Double page"]')
 
   // A long chapter: the limit is reached after the first request.
   await open(page, '2')

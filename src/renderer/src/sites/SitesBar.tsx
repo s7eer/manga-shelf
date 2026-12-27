@@ -66,13 +66,13 @@ export function SitesBar({ sites, choice, states, art, offline, offers, news, on
       <div className="pick-small">
         <MenuButton label="Kind" testId="pick-kind" items={KIND_CHOICES.map((one) => ({ label: one.label, checked: one.value === choice.kind, run: () => kind(one.value) }))}>{KIND_CHOICES.find((one) => one.value === choice.kind)!.label}</MenuButton>
         <MenuButton label="Language" testId="pick-language" items={LANGUAGE_CHOICES.map((one) => ({ label: one.label, checked: one.value === choice.language, run: () => language(one.value) }))}>
-          {choice.language ? LANGUAGE_CHOICES.find((one) => one.value === choice.language)!.label : 'Arabic, English'}
+          {choice.language ? LANGUAGE_CHOICES.find((one) => one.value === choice.language)!.label : 'All languages'}
         </MenuButton>
       </div>
       <div className={`from${chosen ? ' has-choice' : ''}`} ref={from}>
         <button
           type="button" ref={plate} className="from-sites" data-testid="sites-plate" data-focus-key="sites-plate" aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? sheet : undefined}
-          aria-label={`Works from ${siteWords(now)}${news ? '. A list of sites has news' : ''}`} onClick={() => setOpen(!open)}
+          aria-label={`Series from ${siteWords(now)}${news ? '. A site list has news' : ''}`} onClick={() => setOpen(!open)}
         >
           {news > 0 && <i className="from-news" aria-hidden="true" data-testid="list-news" />}
           <span className="thin" aria-hidden="true" style={cssVars(thin(sites.length))}>

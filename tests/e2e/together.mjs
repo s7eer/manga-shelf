@@ -407,7 +407,7 @@ try {
   // The same through a folder that another program fills.
   for (const n of [1, 2]) for (const number of [1, 2]) put(join(INBOX, 'Silver Road re 2', `Chapter ${n}`, `${number}.png`), page1)
   await page.waitForSelector('#download-match-dialog[open]', { timeout: 30_000 })
-  ok(await page.getAttribute('[data-testid=download-match-new]', 'aria-pressed') === 'true', 'a folder of a similar name is asked about, with "A new work" chosen beforehand')
+  ok(await page.getAttribute('[data-testid=download-match-new]', 'aria-pressed') === 'true', 'a folder of a similar name is asked about, with "A new series" chosen beforehand')
   await look('which-series')
   await page.click('[data-testid=download-match-confirm]')
   ok(await until(() => named('Silver Road re 2')?.chapters.length === 2) && named('Silver Road:re').chapters.length === 3 && library().progress['road-re'].chapterKey === '2', 'the answer makes it a work of its own, and the other keeps its chapters and its place')

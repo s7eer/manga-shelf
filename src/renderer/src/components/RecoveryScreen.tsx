@@ -36,7 +36,7 @@ export function RecoveryScreen({
     try {
       await action()
     } catch (failure) {
-      setError(failure instanceof Error && failure.message ? failure.message : 'That choice could not be completed.')
+      setError(failure instanceof Error && failure.message ? failure.message : 'That could not be done. Try again.')
       setBusy(false)
     }
   }
@@ -52,7 +52,7 @@ export function RecoveryScreen({
         <h1 className="section-title">We couldn’t open your library</h1>
         <p className="fatal-text">{recovery.message}</p>
         <p className="fatal-text">
-          Nothing has been deleted. Choose which copy to open; open the folder first if you want to inspect the files.
+          Nothing has been deleted. Choose which copy to open, or open the folder to look at the files first.
         </p>
         <div className="fatal-actions">
           {empty.canUseBackup && (
@@ -92,7 +92,7 @@ export function RecoveryScreen({
       <p className="eyebrow">Manga Shelf</p>
       <h1 className="section-title">We couldn’t open your library</h1>
       <p className="fatal-text">{recovery.message}</p>
-      <p className="fatal-text">Nothing has been deleted. {recovery.olderCopies ? 'There are older copies of your library: choose one, or open the folder first to inspect the files.' : 'Open the folder to inspect the files before you decide.'}</p>
+      <p className="fatal-text">Nothing has been deleted. {recovery.olderCopies ? 'There are older copies of your library. Choose one, or open the folder to look at the files first.' : 'Open the folder to look at the files before you decide.'}</p>
       {!confirming ? (
         <div className="fatal-actions">
           {recovery.olderCopies && (
@@ -108,7 +108,7 @@ export function RecoveryScreen({
       ) : (
         <div className="fatal-actions" role="group" aria-label="Confirm starting a new empty library">
           <p className="fatal-text" id="recovery-confirm">
-            The damaged files will be kept in a dated folder, but the shelf will start empty. This cannot be undone.
+            The damaged files will be kept in a separate folder, and the library will start empty. This cannot be undone.
           </p>
           <button type="button" className="button" id="recovery-confirm-empty" disabled={busy} onClick={() => void run(onStartEmpty)}>
             {busy ? 'Starting…' : 'Yes, start empty'}

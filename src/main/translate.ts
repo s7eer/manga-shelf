@@ -203,7 +203,7 @@ export class Translator {
   /** `onArrival` hears of every page as soon as it is translated, where the program allows it. */
   async translate(raw: unknown, onArrival?: (arrival: PageArrival) => void): Promise<TranslateReply> {
     const request = validateRequest(raw)
-    if (this.running.size >= MAX_AT_ONCE) return { ok: false, reason: 'failed', message: 'Too much is being translated at once. Try again.' }
+    if (this.running.size >= MAX_AT_ONCE) return { ok: false, reason: 'failed', message: 'Too many translations are running at once. Try again in a moment.' }
     const control = new AbortController()
     this.running.add(control)
     try {
@@ -229,7 +229,7 @@ export class Translator {
   /** One bubble anew. The translator is the one that is chosen. It goes on beside a chapter that is being translated, and Stop there does not end it. */
   async mend(raw: unknown): Promise<TranslateReply> {
     const { piece, before, box, lines, bad, after, tried, ...request } = validateMend(raw)
-    if (this.mending) return { ok: false, reason: 'failed', message: 'Another bubble is still being fixed.' }
+    if (this.mending) return { ok: false, reason: 'failed', message: 'Another bubble is still being fixed. Wait until it is done.' }
     const translator = this.options.choice.get() ?? (await this.status()).chosen
     const control = this.mending = new AbortController()
     try {
@@ -324,7 +324,7 @@ export function validateMend(value: unknown): MendRequest {
   const request = (value ?? {}) as Partial<MendRequest>, { piece, box, bad } = request
   if (!piece) throw new Error('Nothing to translate.')
   validateTile(piece)
-  if (!Array.isArray(box) || box.length !== 4 || !box.every((part) => typeof part === 'number' && part >= 0 && part <= 1)) throw new Error('This is no place on a page.')
+  if (!Array.isArray(box) || box.length !== 4 || !box.every((part) => typeof part === 'number' && part >= 0 && part <= 1)) throw new Error('This is not a part of the page.')
   // Not cleaned like the others: a line that went would move the bad one.
   const lines = (Array.isArray(request.lines) ? request.lines : []).slice(0, MOST_ON_A_PAGE).map((line) => cleanLine(line) ?? '')
   if (!Number.isInteger(bad) || !lines[bad!]) throw new Error('There is no such line.')

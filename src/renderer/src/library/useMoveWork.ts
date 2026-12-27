@@ -62,7 +62,7 @@ export function useMoveWork(series: Series): MoveWork {
     const others = await moveOthers(actions, library.series.filter((work) => work.id !== series.id), series.rootPath, scan.rootPath)
     if (!others.length) return
     tellMoved(others, true)
-    setSaid(`${words} ${plural(others.length, 'more work')} came along.`)
+    setSaid(`${words} ${others.length === 1 ? 'One more series moved with it.' : `${others.length} more series moved with it.`}`)
   }
   const readFrom = async (path: string) => {
     forget()

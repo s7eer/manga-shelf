@@ -33,7 +33,7 @@ export interface OpenedBackup {
   holds: BackupHolds
 }
 
-const NEWER = 'A newer Manga Shelf made this backup, and this version cannot read it. Get the update first (Settings, Updates), then restore it.'
+const NEWER = 'A newer Manga Shelf made this backup, and this version cannot read it. Update Manga Shelf in Settings › Updates, then restore it.'
 const DAMAGED = 'This backup is damaged, and the library in it cannot be read. Try an older one.'
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -113,7 +113,7 @@ export async function openBackup(path: string, ownVersion?: string): Promise<Ope
   const sites = await json(PARTS.sites, 'sites')
   const reminders = await json(PARTS.reminders, 'reminders')
   const saved = await json(PARTS.saved, 'downloads')
-  const choices = await json(PARTS.choices, 'window')
+  const choices = await json(PARTS.choices, 'your view options')
   const named = new Set(series.flatMap(coverFiles))
   const covers = [...named].filter((name) => isCover(`${COVERS}/${name}`) && source.names.has(`${COVERS}/${name}`))
   const version = isOurs && typeof about.version === 'string' ? about.version : null

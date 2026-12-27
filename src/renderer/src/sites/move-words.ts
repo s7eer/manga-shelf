@@ -67,17 +67,17 @@ export function moveLines({ facts, looks, twin, goesOn, language, waiting = 0 }:
   const add = (id: MoveLine['id'], term: string, text: string): void => { lines.push({ id, term, text }) }
   const some = (count: number, one: string): string[] => (count ? [plural(count, one)] : [])
 
-  const along = [...(begun ? ['your place'] : []), ...some(read, 'read chapter'), ...some(bookmarks, 'bookmark'), ...some(saved, 'saved chapter'), ...(looks ? ['covers and volumes'] : [])].join(', ')
+  const along = [...(begun ? ['your reading progress'] : []), ...some(read, 'read chapter'), ...some(bookmarks, 'bookmark'), ...some(saved, 'saved chapter'), ...(looks ? ['covers and volumes'] : [])].join(', ')
   if (along) add('along', 'Goes along', along[0].toUpperCase() + along.slice(1))
   if (more.length) {
     const names = spansOf(more.map(({ number, title }) => ({ number: number ?? Number.NaN, label: title })))
     add('more', 'More there', `${plural(more.length, 'chapter')}${names.length <= SHORT ? `: ${names}` : ''}`)
   }
-  const kept = [...some(goneRead, 'read mark'), ...some(goneBookmarks, 'bookmark')]
+  const kept = [...some(goneRead, 'read chapter'), ...some(goneBookmarks, 'bookmark')]
   const gap = [...(gone.length ? [spansOf(gone)] : []), ...(kept.length ? [`${joined(kept)} ${goneRead + goneBookmarks === 1 ? 'is' : 'are'} kept`] : [])]
   if (gap.length) add('gone', 'Not there', `${gap.join('. ')}${kept.length ? '.' : ''}`)
   if (locked.length) add('locked', 'Locked there', spansOf(locked))
-  if (twin !== undefined) add('twin', 'Already there', `${twin === null ? 'It is in your library from there.' : `You read it there up to ${twin}.`} Both become one${goesOn ? `, at ${goesOn}` : ''}.`)
+  if (twin !== undefined) add('twin', 'Already there', `${twin === null ? 'It is in your library from there.' : `You read it there up to ${twin}.`} The two series become one${goesOn ? `, starting at ${goesOn}` : ''}.`)
   if (language) add('language', 'Language', language)
   if (waiting) add('waiting', 'Downloads', `${plural(waiting, 'waiting chapter')} ${waiting === 1 ? 'comes' : 'come'} from there`)
   return lines

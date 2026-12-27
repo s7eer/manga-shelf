@@ -226,7 +226,7 @@ describe('KadoComi', () => {
     asked = []; now += HOUR / 6
     await look(service, 113501, 86952)
     expect(pagesAsked()).toEqual(['comic-walker.com/label/youngaceup/serialization?p=2'])
-    expect([say(service, 86952), say(service, 113501)]).toEqual(['No day for the next chapter yet on Young Ace UP', 'Monday 28 December, on Young Ace UP'])
+    expect([say(service, 86952), say(service, 113501)]).toEqual(['No release day yet for the next chapter on Young Ace UP', 'Monday 28 December, on Young Ace UP'])
   })
   it('is not gone through again and again for a work that is nowhere on it', async () => {
     const page = (number: number) => `<span class="WorkThumbnail_title__EmZ6E" lang="ja">作品${number}</span><span class="x">次回更新予定日：<!-- -->2027/01/0${number}</span><a aria-current="page" href="/label/youngaceup/serialization?p=${number}">x</a><a href="/label/youngaceup/serialization?p=${number + 1}">y</a>`

@@ -154,7 +154,7 @@ part('back', async () => {
   await wheel(page, 14)
   await settled(page)
   ok((await look(page)).title === 'Chapter 2', 'a strip goes on into chapter 2')
-  await page.click('button[title="Spread"]')
+  await page.click('button[title="Double page"]')
   await page.waitForSelector('#spread')
   await shown(page)
   await page.keyboard.press('End')

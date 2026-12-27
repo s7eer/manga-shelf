@@ -205,7 +205,7 @@ part('bars', async () => {
       'the list opened with the mouse, closed with C': async () => { await press(30, '#reader-chapters'); await page.keyboard.press('c') },
       'the sheet of keys, closed with Escape': async () => { await page.keyboard.press('?'); await nap(250); await page.keyboard.press('Escape') },
       'full screen by its button': () => press(30, '.reader-chrome [title*="ullscreen"]'),
-      ...(kind === 'pages' ? { 'another view': async () => { await press(HIGH - 30, '[title="Single page"]'); await press(HIGH - 30, '[title="Spread"]') } } : {})
+      ...(kind === 'pages' ? { 'another view': async () => { await press(HIGH - 30, '[title="Single page"]'); await press(HIGH - 30, '[title="Double page"]') } } : {})
     }
     const there = []
     for (const [name, use] of Object.entries(ways)) {

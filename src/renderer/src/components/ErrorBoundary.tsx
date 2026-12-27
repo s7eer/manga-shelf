@@ -29,11 +29,11 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="fatal-screen" role="alert" data-testid="error-fallback">
           <p className="eyebrow">Manga Shelf</p>
           <h1 className="section-title">Something went wrong</h1>
-          <p className="fatal-text">Your library is safe. Try again, or reload the app to keep reading.</p>
+          <p className="fatal-text">Your library is safe. Try again, or restart the app to keep reading.</p>
           <div className="fatal-actions">
             <button type="button" className="button" onClick={() => this.setState({ error: null })}>Try again</button>
             <button type="button" className="reader-control" id="reload-app" onClick={() => window.location.reload()}>
-              Reload
+              Restart
             </button>
           </div>
         </div>

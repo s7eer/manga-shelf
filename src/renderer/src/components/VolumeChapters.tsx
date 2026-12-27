@@ -112,7 +112,7 @@ export function VolumeChapters({ series, volume, next, left, reached, anime, ups
                       type="button"
                       className="chapter-variant"
                       data-focus-key={`${focusKey}-${variant.name}`}
-                      aria-label={`${chapter.label}, ${variantLabel(variant.name)} version`}
+                      aria-label={`${chapter.label}, ${variantLabel(variant.name)} edition`}
                       onClick={() => openChapter(chapter.key, inside && next.variant === variant.name ? next.page : back?.variant === variant.name ? back.page : 1, variant.name, `${focusKey}-${variant.name}`)}
                     >
                       {variantLabel(variant.name)}

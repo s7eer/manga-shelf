@@ -16,14 +16,14 @@ export function silentWords(site: string, code: string | null, message: string):
     case 'away': return 'No connection.'
     case 'offline': case 'timeout': case 'server': return `${site} does not answer right now.`
     case 'down': return `${site} is down or being repaired.`
-    case 'rate-limited': return `${site} asked for a pause of a few minutes.`
-    case 'not-found': return `${site} has no page for this work any more.`
+    case 'rate-limited': return `${site} asked us to wait a few minutes.`
+    case 'not-found': return `${site} has no page for this series any more.`
     case 'closed': return `${site} has closed.`
-    case 'refused': return `${site} keeps Manga Shelf out.`
+    case 'refused': return `${site} does not allow Manga Shelf.`
     case 'human-check': return `${site} asks visitors to prove they are human, so Manga Shelf cannot read it.`
     case 'moved': return `${site} has another address now.`
-    case 'no-site': return `${site} is not among your sites.`
-    case 'other-page': return `Another page stands at the address of ${site} now.`
+    case 'no-site': return `${site} is not one of your sites.`
+    case 'other-page': return `Another page is at the address of ${site} now.`
     default: return message
   }
 }
@@ -91,7 +91,7 @@ export function missingNote({ line, site, language, others, nameOf }: NoteFacts)
   const names = namesOfSites(inOrder(able.filter((place) => place.language === spokenThere), { language: spokenThere, next: numbers[0] ?? null }).map(nameOf)), isOther = spokenThere !== language && spokenThere !== 'multi'
   const [first, last] = [line[from].name, line[to - 1].name], which = first === last ? `Chapter ${first} is` : `Chapters ${first} to ${last} are`
   const words = to === line.length && from > 0
-    ? { title: isOther ? `After ${line[from - 1].name} it goes on in ${spokenLanguage(spokenThere)}` : `After ${line[from - 1].name} it goes on elsewhere`, small: names }
+    ? { title: isOther ? `After ${line[from - 1].name} it continues in ${spokenLanguage(spokenThere)}` : `After ${line[from - 1].name} it continues elsewhere`, small: names }
     : { title: `${which} not on ${site}`, small: `${isOther ? `In ${spokenLanguage(spokenThere)} they are` : 'They are'} on ${names}` }
   return { ...words, part: (to - from) / line.length }
 }

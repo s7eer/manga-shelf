@@ -27,7 +27,7 @@ export class OpenBookStore {
 
   async save(seriesId: unknown, value: unknown): Promise<void> {
     const pages = readOpenBook(value)
-    if (typeof seriesId !== 'string' || !seriesId || !pages) throw new Error('Not the pages of a work.')
+    if (typeof seriesId !== 'string' || !seriesId || !pages) throw new Error('Not the pages of a series.')
     const text = (bytes: Uint8Array | null): string | null => bytes && Buffer.from(bytes).toString('base64')
     await fsp.mkdir(this.directory, { recursive: true })
     const file = this.fileFor(seriesId)

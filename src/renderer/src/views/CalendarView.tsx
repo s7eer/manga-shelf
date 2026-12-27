@@ -165,7 +165,7 @@ export function CalendarView() {
           {hasDays && empty}
           {page && page.coming.length > 0 && (
             <section className="section" aria-labelledby="coming-title">
-              <div className="section-top"><h3 id="coming-title">New works on their way</h3></div>
+              <div className="section-top"><h3 id="coming-title">Upcoming series</h3></div>
               <div className="works" style={{ '--cols': columns } as React.CSSProperties}>{page.coming.slice(0, columns).map((entry) => <CalendarCard key={entry.key} entry={entry} line={entry.when!.short} onOpen={open} />)}</div>
             </section>
           )}

@@ -66,7 +66,7 @@ export function useVolumeChecks(ready: boolean, library: RefObject<Library>, loo
       }
       if (gone || !settled.length) return
       const names = new Intl.ListFormat('en').format(settled.map(({ title }) => title))
-      showNotice(`The chapters of ${names} now stand in their real volumes.`, [{ label: 'Undo', run: () => settled.forEach(({ takeBack }) => takeBack()) }])
+      showNotice(`The chapters of ${names} are now in the right volumes.`, [{ label: 'Undo', run: () => settled.forEach(({ takeBack }) => takeBack()) }])
     }
     const timer = window.setTimeout(() => void run(), AFTER_START_MS)
     return () => { gone = true; window.clearTimeout(timer) }

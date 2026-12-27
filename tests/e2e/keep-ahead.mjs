@@ -204,7 +204,7 @@ for (const title of ['Chapter 1', 'Chapter 2', 'Chapter 3', 'Chapter 5']) {
 }
 ok(opened.every(Boolean), `without a connection it is read on, through four chapters and all their pages (${opened.filter(Boolean).length} of 4)`)
 await page.waitForSelector('[data-testid=reader-error]')
-ok(/Without a connection, what you have read or saved before still opens/.test(await words('[data-testid=reader-error]')), 'the one after them says why it does not open')
+ok(/Without a connection, you can still open what you read or saved before/.test(await words('[data-testid=reader-error]')), 'the one after them says why it does not open')
 await goHome(page)
 await page.click(`.series-card:has-text("${NOVEL}")`)
 await page.waitForSelector('[data-testid=novel-work]')
@@ -229,7 +229,7 @@ ok(!site.asked('silver-delta/chapter-7').length && (await state()).waits === 'me
 await page.keyboard.press('Escape')
 await openSettings(page, 'reading')
 await page.waitForSelector('[data-testid=keep-ahead-state]')
-ok(/paused on a metered connection/.test(await words('[data-testid=keep-ahead-state]')), `Settings says why: ${await words('[data-testid=keep-ahead-state]')}`)
+ok(/paused to save data/.test(await words('[data-testid=keep-ahead-state]')), `Settings says why: ${await words('[data-testid=keep-ahead-state]')}`)
 await nap(700)
 await shot(page, 'keep-ahead-metered')
 const toggle = page.getByRole('switch', { name: /Next chapters from sites/ })

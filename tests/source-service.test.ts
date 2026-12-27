@@ -32,7 +32,7 @@ describe('the sites together', () => {
     // Everything there answers "404".
     expect(await service.chapterPages(ID, 'https://hazelwood.example/manga/silver-road/9/')).toEqual({ ok: false, error: 'not-found', message: 'The site does not have this page any more.' })
     // A work of a site that was removed: the site is not to blame.
-    const gone = { ok: false, error: 'no-site', message: 'This site is not among your sites. Add it, and its works open again.' }
+    const gone = { ok: false, error: 'no-site', message: 'You have not added this site. Add it, and its series open again.' }
     expect([await service.details('nobody', 'https://site.test/'), await service.chapterPages('nobody', 'https://site.test/1'), await service.novelChapter('nobody', 'https://site.test/1')]).toEqual([gone, gone, gone])
   })
   const minimalDetails = {

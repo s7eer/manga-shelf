@@ -163,7 +163,7 @@ export function App() {
         <p className="fatal-text">{loadError}</p>
         <div className="fatal-actions">
           <button type="button" className="button" id="retry-load" onClick={retryLoad}>Try again</button>
-          <button type="button" className="reader-control" onClick={() => window.location.reload()}>Reload</button>
+          <button type="button" className="reader-control" onClick={() => window.location.reload()}>Restart</button>
         </div>
       </div>
     )
@@ -248,7 +248,7 @@ export function App() {
           {saveError && (
             <div className="app-notice app-notice-error" role="status" aria-live="polite">
               <span>Your progress isn’t being saved. {saveError}</span>
-              <button type="button" className="reader-control small" onClick={retrySave}>Retry</button>
+              <button type="button" className="reader-control small" onClick={retrySave}>Try again</button>
             </div>
           )}
           {storageNotice && (

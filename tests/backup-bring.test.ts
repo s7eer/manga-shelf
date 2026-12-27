@@ -132,7 +132,7 @@ describe('a new PC', () => {
       fileStamp: (url) => stampOf(decodeURIComponent(url.slice(12))), places: next.translated.forComics((url) => decodeURIComponent(url.slice(12)))
     })
     expect((await translator.load({ sourceUrl: chapterSourceUrl('', '', 'zip', join(manga, 'Berserk', 'ch2.cbz')), pageCount: 9 }))?.pages[1][0].text).toBe('سيف')
-    expect(notice).toBe('Your library is back: 3 works. Connect AniList again in Settings, Accounts. Choose the folder of your weekly backup again in Settings, Library.')
+    expect(notice).toBe('Your library is back: 3 series. Sign in to AniList again in Settings, Accounts. Choose the folder of your weekly backup again in Settings, Library.')
     // And again at the next start.
     expect(new LibraryStore(next.userData).load().library).toEqual(now.library)
     expect((await tableIn(next.userData))?.find('One Piece')?.work.aniList).toBe(30013)
@@ -167,7 +167,7 @@ describe('a new PC', () => {
     expect(await again.look()).toEqual({ known: 3, folders: [{ path: oldManga, works: ['Berserk', 'Naruto'], here: null }] })
     expect((await again.look(join(next.root, 'Comics'))).folders).toEqual([{ path: oldManga, works: ['Berserk', 'Naruto'], here: manga }])
     const { notice } = await again.bring()
-    expect(notice).toContain('2 works have their folder again')
+    expect(notice).toContain('2 series have their folder again')
     const [berserk, naruto, x] = (await stateOf(next)).library.series
     expect([berserk.rootPath, berserk.downloadSource?.folder, naruto.chapters[4].absolutePath]).toEqual([join(manga, 'Berserk'), manga, join(manga, 'Naruto', 'ch5.cbz')])
     expect(x).toEqual((await stateOf(old)).library.series[2])
@@ -190,7 +190,7 @@ describe('a new PC', () => {
     writeFileSync(file, JSON.stringify(text))
     const later = await backupOf(pc(old.root), 'later.mangashelf')
     const { notice } = await (await BringBack.open(later, next)).bring()
-    expect(notice).toMatch(/^All works in that backup were here already\./)
+    expect(notice).toMatch(/^All series in that backup were here already\./)
     const saved = (): string => readFileSync(join(next.userData, 'library.json'), 'utf8')
     expect(JSON.parse(saved()).series[0].mood).toBe('dark')
     // Once it is here, nothing is written any more.
@@ -209,7 +209,7 @@ describe('a new PC', () => {
     const once = await stateOf(next)
     const files = readdirSync(next.userData).sort()
     const { notice } = await (await BringBack.open(path, next)).bring()
-    expect(notice).toMatch(/^All works in that backup were here already\./)
+    expect(notice).toMatch(/^All series in that backup were here already\./)
     expect(await stateOf(next)).toEqual(once)
     expect(readdirSync(next.userData).filter((name) => name.startsWith('library.replaced'))).toEqual([])
     expect(files.length).toBeGreaterThan(3)
@@ -241,7 +241,7 @@ describe('an app that is used', () => {
     expect(settings.lightMode).toBe('off')
     // Whoever has a table of works keeps their own.
     expect((await tableIn(next.userData))?.find('One Piece')).toBeNull()
-    expect(notice).toMatch(/^Restored: 2 works were added and 1 work is further on than before\. What you had before is kept in Settings, Library, under “Go back to an older copy”\./)
+    expect(notice).toMatch(/^Restored: 2 series were added and 1 series has more progress than before\. What you had before is kept in Settings, Library, under “Go back to an older copy”\./)
     const [copy] = next.library.listCopies().filter(({ why }) => why === 'replaced')
     expect(next.library.goBackTo(copy.id).series).toHaveLength(2)
   })
@@ -254,7 +254,7 @@ describe('when something goes wrong', () => {
     const path = await backupOf(await oldPc())
     const small = pc(fresh(), { free: async () => 1000 })
     const before = stateOnDisk(small)
-    await expect((await BringBack.open(path, small)).bring()).rejects.toThrow(/^Restoring needs 20 MB on drive [A-Z], and 1 KB are free there\./)
+    await expect((await BringBack.open(path, small)).bring()).rejects.toThrow(/^Manga Shelf needs 20 MB free on Drive [A-Z]: to restore this backup, but only 1 KB is free there\./)
     expect(stateOnDisk(small)).toBe(before)
 
     const full = pc()
@@ -339,7 +339,7 @@ describe('when something goes wrong', () => {
     for (const [index, file] of [cover, translated].entries()) writeFileSync(file, Buffer.alloc(whole[index].length))
     const { notice } = await (await BringBack.open(path, old)).bring()
     expect([cover, translated].map((file) => readFileSync(file).toString('utf8'))).toEqual([whole[0].toString('utf8'), JSON.stringify(JSON.parse(whole[1].toString('utf8')))])
-    expect(notice).toMatch(/^All works in that backup were here already\./)
+    expect(notice).toMatch(/^All series in that backup were here already\./)
   })
 
   it('and so does what is left of a file that was cut off', async () => {
@@ -356,7 +356,7 @@ describe('when something goes wrong', () => {
   it('a part that cannot be taken over is named', async () => {
     const path = await backupOf(await oldPc())
     const next = pc(fresh(), { sites: { bringIn: () => { throw new Error('no') } } })
-    expect((await (await BringBack.open(path, next)).bring()).notice).toContain('Not taken over, because the file is damaged there or the disk refused it: sites.')
+    expect((await (await BringBack.open(path, next)).bring()).notice).toContain('Not restored, because the file is damaged there or the disk refused it: sites.')
     expect((await stateOf(next)).library.series).toHaveLength(3)
   })
 })
@@ -395,7 +395,7 @@ describe('the data folder of 1.9.5', () => {
     const back = await BringBack.open(join(rescued, 'library.json'), next)
     expect(back.summary()).toMatchObject({ version: null, holds: { works: 3, covers: 2, sites: 1, reminders: 1 } })
     const { notice } = await back.bring()
-    expect(notice).toContain('Connect AniList again')
+    expect(notice).toContain('Sign in to AniList again')
     expect(await stateOf(next)).toMatchObject({ library: { series: [{ id: 'berserk' }, { id: 'naruto' }, { id: 'x' }] }, reminders: [{ id: 5 }], names: [{ name: 'Guts', arabic: 'غاتس' }] })
     expect(readdirSync(next.covers.directory)).toHaveLength(2)
   })

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Series } from '../../../shared/types'
 import { MoveQuestion } from '../components/MoveQuestion'
-import { plural } from '../components/common'
 import { underOtherLetter, whyAway, type Away } from './away'
 import { useMoveWork } from './useMoveWork'
 
@@ -36,11 +35,11 @@ function AwayDrive({ name, works }: { name: string; works: Series[] }) {
     <div className="missing-folder" role="status" data-testid="away-drive">
       <p className="missing-folder-text">
         <strong>{name} is not connected.</strong>{' '}
-        {there.length === 1 ? <Names works={there} /> : plural(there.length, 'work')} {there.length === 1 ? 'is' : 'are'} on {now ? `${now.name} now` : 'it'}.
+        {there.length === 1 ? <Names works={there} /> : `${there.length} series`} {there.length === 1 ? 'is' : 'are'} on {now ? `${now.name} now` : 'it'}.
       </p>
       {move.asked ? <MoveQuestion series={there[0]} move={move} /> : now && (
         <div className="missing-folder-actions">
-          <button type="button" className="reader-control small" data-testid="away-read-there" disabled={move.busy} onClick={() => void move.readFrom(now.place)}>{move.busy ? 'Scanning…' : `Read ${there.length === 1 ? 'it' : 'them'} from there`}</button>
+          <button type="button" className="reader-control small" data-testid="away-read-there" disabled={move.busy} onClick={() => void move.readFrom(now.place)}>{move.busy ? 'Scanning…' : `Read ${there.length === 1 ? 'it' : 'them'} from ${now.name}`}</button>
           {move.error && <span className="dialog-error">{move.error}</span>}
         </div>
       )}

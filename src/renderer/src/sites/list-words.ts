@@ -5,32 +5,32 @@ import type { OfferFrom } from './list-offers'
 import { LANGUAGE_NAME, shortName } from './names'
 
 const PROBLEMS: Record<ListProblem, string> = {
-  other: 'There is no list of sites in that file.',
-  damaged: 'That list is cut off, or has a slip in it.',
-  newer: 'That list was made for a newer version of Manga Shelf. Get the update first, in Settings, Updates.',
-  page: 'A web page lies at that address, and no list. Where it shows a file, copy the address behind “Raw” or “Download”.',
-  missing: 'Nothing lies at that address. Check it, or ask whoever gave it to you.',
+  other: 'There is no site list in that file.',
+  damaged: 'That site list is incomplete or has an error.',
+  newer: 'That site list was made for a newer version of Manga Shelf. Update Manga Shelf in Settings › Updates first.',
+  page: 'That link opens a web page, not a site list. If the page shows a file, copy the link for “Raw” or “Download”.',
+  missing: 'Nothing is at that address. Check it, or ask the person who shared it.',
   silent: 'Nobody answered at that address. Check it, or try again later.',
-  large: 'That is too much for a list of sites.',
+  large: 'That site list is too large.',
   file: 'That file could not be opened. Check that its drive is connected.'
 }
-export const listProblem = (problem: ListProblem, line?: number): string => (problem === 'damaged' && line ? `That list is cut off, or has a slip in it: look at line ${line}.` : PROBLEMS[problem])
+export const listProblem = (problem: ListProblem, line?: number): string => (problem === 'damaged' && line ? `That site list is incomplete or has an error: check line ${line}.` : PROBLEMS[problem])
 
 /** The way back to sites that works of the library come from, and that are not here. */
-export const missingSiteWords = (count: number): string => (count === 1 ? 'The site of your works…' : `The ${count} sites of your works…`)
+export const missingSiteWords = (count: number): string => (count === 1 ? 'The site of your series…' : `The ${count} sites of your series…`)
 /** The way back to sites that somebody removed: one comes back at once, several stand in the dialog. */
 export const removedSiteWords = (names: readonly string[]): string => (names.length === 1 ? `Bring back ${apart(shortName(names[0]))}` : 'Sites you removed…')
 
 /** What became of a site, in the row it stands in. */
 const STATES: Record<Exclude<TakingState, 'running'>, string> = {
   taken: 'Added',
-  'bad-address': 'Lies on no public site',
-  'already-added': 'Yours already',
+  'bad-address': 'Not a public web address',
+  'already-added': 'Already yours',
   unreachable: 'Did not answer',
   'human-check': 'Asks for proof that you are human',
-  refused: 'Keeps programs out',
-  'explicit-site': 'Mostly explicit works',
-  'no-works': 'No works were found',
+  refused: 'Does not allow apps',
+  'explicit-site': 'Mostly adult series',
+  'no-works': 'No series were found',
   'no-chapters': 'No chapters were found',
   'no-pages': 'Its chapters did not open'
 }
@@ -44,7 +44,7 @@ export function endWords(row: ListedRow, state: TakingState | undefined): string
   if (state === 'running') return 'Looking'
   if (state === 'taken') return row.state === 'new' ? 'Added' : 'Changed'
   if (state) return STATES[state]
-  if (row.state !== 'new') return row.state === 'here' ? 'Yours already' : otherwise(row)
+  if (row.state !== 'new') return row.state === 'here' ? 'Already yours' : otherwise(row)
   return [row.language && LANGUAGE_NAME[row.language], row.novels && 'novels'].filter(Boolean).join(', ').replace(/^n/, 'N')
 }
 
@@ -76,11 +76,11 @@ export const isWell = ({ states, places, error }: { states: Readonly<Record<stri
 /** What waits in a kept list. */
 export function newsWords({ fresh, others, silent }: Pick<KeptSiteList, 'fresh' | 'others' | 'silent'>): string {
   const words = [...(others ? [`${many(others, 'change')}`] : []), ...(fresh ? [`${fresh} new`] : [])].join(', ')
-  return words || (silent ? 'No list there now' : '')
+  return words || (silent ? 'No site list there now' : '')
 }
 
 /** A site gives nothing, and a list that is kept has an answer. */
 export function offerWords({ list, other, to }: OfferFrom): string {
   const name = `“${apart(list.name)}”`
-  return other === 'address' ? `${name} has it at ${to}.` : other === 'reading' ? `${name} has another way to read it.` : `${name} says that it has closed.`
+  return other === 'address' ? `${name} lists it at ${to}.` : other === 'reading' ? `${name} says it is read another way.` : `${name} says that it has closed.`
 }

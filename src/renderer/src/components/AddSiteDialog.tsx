@@ -26,10 +26,10 @@ const PROBLEMS: Record<SiteProblem, string> = {
   'already-added': 'You already have this site.',
   unreachable: 'The site didn’t answer. Check the address, or try again later.',
   'human-check': 'This site only lets people in after a “prove you are human” check, so Manga Shelf can’t read it.',
-  refused: 'This site turns programs like Manga Shelf away.',
-  'explicit-site': 'This site is mostly sexually explicit works, so it can’t be added.',
-  'no-works': 'Manga Shelf couldn’t find any manga on this site.',
-  'no-chapters': 'Manga Shelf found the titles but not their chapters.',
+  refused: 'This site does not allow apps like Manga Shelf.',
+  'explicit-site': 'This site is mostly adult series, so it can’t be added.',
+  'no-works': 'Manga Shelf couldn’t find any series on this site.',
+  'no-chapters': 'Manga Shelf found the series but not their chapters.',
   'no-pages': 'Manga Shelf couldn’t get the pages or the text of a chapter. They may be locked.'
 }
 
@@ -72,7 +72,7 @@ function Content({ onClose, moving = null, address = null, list = null, wrong, s
   const lies = useOpenList(), look = moving || saving ? null : lies
   // What was looked at and not taken is not shown again; what is still being taken over is.
   useEffect(() => () => { forgetOpening(); closeList() }, [])
-  const title = moving ? `New address for ${moving.name}` : saving ? 'Save my sites' : !look ? 'Add a site' : look.look.place ? 'Sites in a list' : 'The sites of your works'
+  const title = moving ? `New address for ${moving.name}` : saving ? 'Save my sites' : !look ? 'Add a site' : look.look.place ? 'Sites in this list' : 'The sites of your series'
   return (
     <>
       <DialogHead id="add-site-title" title={title} onClose={onClose} />
@@ -177,7 +177,7 @@ function AddSiteForm({ moving, known, list, wrong, onClose, onAdded }: Pick<Cont
   return (
     <form onSubmit={(event) => void check(event)}>
       {moving && <p className="dialog-note">What you follow there stays.</p>}
-      <label className="add-label">{moving ? 'Address' : 'Address of a site, or of a list of sites'}
+      <label className="add-label">{moving ? 'Address' : 'Address of a site, or of a site list'}
         <input type="text" inputMode="url" autoComplete="off" spellCheck={false} dir="ltr" autoFocus data-first-focus placeholder="https://" value={address}
           disabled={busy} data-testid="site-address" onChange={(event) => { setAddress(event.target.value); setTrouble('') }} />
       </label>
@@ -196,7 +196,7 @@ function AddSiteForm({ moving, known, list, wrong, onClose, onAdded }: Pick<Cont
         </ul>
       )}
       {checking && <p className="dialog-note">Some sites take a minute.</p>}
-      {opening === 'kept' && <p className="review-status" role="status"><span className="spinner" aria-hidden="true" />Opening the list&#8230;</p>}
+      {opening === 'kept' && <p className="review-status" role="status"><span className="spinner" aria-hidden="true" />Opening the site list&#8230;</p>}
       {result?.problem && !opening && !trouble && <p className="dialog-error" role="alert" data-testid="site-problem">{PROBLEMS[result.problem]}</p>}
       {trouble && <p className="dialog-error" role="alert" data-testid="list-problem">{trouble}</p>}
       {error && <p className="dialog-error" role="alert">{error}</p>}

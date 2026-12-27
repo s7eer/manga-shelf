@@ -31,7 +31,7 @@ function isEmpty(bitmap: ImageBitmap): boolean {
 async function openCut(file: Blob, options?: ImageBitmapOptions): Promise<ImageBitmap> {
   const bytes = new Uint8Array(await file.arrayBuffer())
   const size = imageSize(bytes)
-  if (!size) throw new Error('This is no picture.')
+  if (!size) throw new Error('This is not a picture.')
   // A copy that is running can have its full length already, with zeros where nothing has come yet.
   let end = bytes.length
   while (end > 0 && bytes[end - 1] === 0) end--
@@ -42,13 +42,13 @@ async function openCut(file: Blob, options?: ImageBitmapOptions): Promise<ImageB
   try {
     const { image } = await Promise.race([
       decoder.decode({ completeFramesOnly: false }),
-      new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('Nothing of this picture is there.')), PATIENCE_MS + size.width * size.height * PATIENCE_PER_DOT_MS) })
+      new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error('This picture is empty.')), PATIENCE_MS + size.width * size.height * PATIENCE_PER_DOT_MS) })
     ])
     try {
       const bitmap = await createImageBitmap(image, options)
       if (!isEmpty(bitmap)) return bitmap
       bitmap.close()
-      throw new Error('Nothing of this picture is there.')
+      throw new Error('This picture is empty.')
     } finally {
       image.close()
     }

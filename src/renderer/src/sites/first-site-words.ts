@@ -8,13 +8,13 @@ export const EMPTY: Lines = ['Your sites', 'go here']
 
 /** Each slice of the page is a step, in this order. */
 export const STEPS: readonly { id: SiteStep; name: string; now: Lines }[] = [
-  { id: 'open', name: 'Site', now: ['Opening', 'the site'] }, { id: 'works', name: 'Works', now: ['Finding', 'works'] }, { id: 'search', name: 'Search', now: ['Trying', 'the search'] },
+  { id: 'open', name: 'Site', now: ['Opening', 'the site'] }, { id: 'works', name: 'Series', now: ['Finding', 'series'] }, { id: 'search', name: 'Search', now: ['Trying', 'the search'] },
   { id: 'chapters', name: 'Chapters', now: ['Finding', 'chapters'] }, { id: 'pages', name: 'Pages', now: ['Opening', 'a page'] }
 ]
 /** Why it did not go on, and at which step that shows when the check does not say it. */
 const PROBLEMS: Record<SiteProblem, { says: Lines; at: SiteStep }> = {
   'bad-address': { says: ['Not an', 'address'], at: 'open' }, 'already-added': { says: ['Already', 'yours'], at: 'open' }, unreachable: { says: ['No', 'answer'], at: 'open' }, 'human-check': { says: ['Human', 'check'], at: 'open' },
-  refused: { says: ['Programs', 'kept out'], at: 'open' }, 'explicit-site': { says: ['Explicit', 'site'], at: 'works' }, 'no-works': { says: ['No works', 'found'], at: 'works' }, 'no-chapters': { says: ['No chapters', 'found'], at: 'chapters' }, 'no-pages': { says: ['No pages', 'found'], at: 'pages' }
+  refused: { says: ['Apps not', 'allowed'], at: 'open' }, 'explicit-site': { says: ['Adult', 'site'], at: 'works' }, 'no-works': { says: ['No series', 'found'], at: 'works' }, 'no-chapters': { says: ['No chapters', 'found'], at: 'chapters' }, 'no-pages': { says: ['No pages', 'found'], at: 'pages' }
 }
 
 /** Letters stand a little closer than they are cut. */

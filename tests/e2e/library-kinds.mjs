@@ -257,7 +257,7 @@ await page.click('[data-testid=anilist-save-client]')
 await page.waitForFunction(() => /Client ID saved/.test(document.querySelector('[data-testid=anilist-message]')?.textContent ?? ''))
 await page.fill('[data-testid=anilist-token]', 'fake.anilist.token.for.the.end.to.end.test.1234567890')
 await page.click('[data-testid=anilist-connect]')
-await page.waitForFunction(() => /Connected as/.test(document.querySelector('[data-testid=anilist-status]')?.textContent ?? ''))
+await page.waitForFunction(() => /Signed in as/.test(document.querySelector('[data-testid=anilist-status]')?.textContent ?? ''))
 await until(() => server.mutations.length > 0, 6000)
 const before = server.mutations.length
 await openWork('Solo Leveling')

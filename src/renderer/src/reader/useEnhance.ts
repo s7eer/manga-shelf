@@ -60,7 +60,7 @@ export function useEnhance({ info, active, view, steps, stepIndex, pos, layoutFo
 
   useEffect(() => {
     if (!hasBackend()) {
-      setStatus({ available: false, reason: 'Enhance is available in the desktop app.' })
+      setStatus({ available: false, reason: 'Upscaling works only in the desktop app.' })
       return
     }
     let cancelled = false
@@ -154,11 +154,11 @@ export function useEnhance({ info, active, view, steps, stepIndex, pos, layoutFo
   const toggle = useCallback(() => {
     if (!hasBackend()) return
     if (status && !status.available) {
-      showNotice(status.reason ?? 'Enhance needs a Vulkan graphics card.')
+      showNotice(status.reason ?? 'Upscaling needs a compatible graphics card.')
       return
     }
     if (!status) {
-      showNotice('Still checking the upscaler. Try again in a moment.')
+      showNotice('Still checking Upscaling. Try again in a moment.')
       return
     }
     const next = !on

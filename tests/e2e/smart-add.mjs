@@ -104,7 +104,7 @@ ok(!library.series[0].customCovers || !Object.keys(library.series[0].customCover
 await page.click('#online-dialog [data-testid=online-apply]')
 await page.waitForFunction(() => !document.querySelector('#online-dialog')?.open, null, { timeout: 30000 }).catch(() => {})
 const settingsMessage = await text(page, '#settings-dialog .settings-row .micro')
-ok(settingsMessage.includes('15 covers set') && settingsMessage.includes('volume split updated'), `applied: ${settingsMessage}`)
+ok(settingsMessage.includes('15 covers set') && settingsMessage.includes('volume split changed'), `applied: ${settingsMessage}`)
 ok(await page.inputValue('#settings-dialog textarea') === EDITED.join(', '), 'the settings field shows the new split')
 await page.click('#settings-dialog button[type=submit]')
 await page.waitForTimeout(900)

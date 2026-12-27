@@ -42,8 +42,8 @@ export function NovelDock(props: Props) {
     )
   }
   const translate = arabic.already ? 'This chapter is in Arabic already'
-    : arabic.working ? `Translating: ${arabic.progress}` : arabic.visible && arabic.complete ? 'Show the original (T)'
-    : arabic.complete ? 'Show the Arabic (T)' : arabic.donePages ? 'Go on translating this chapter (T)' : 'Translate this chapter into Arabic (T)'
+    : arabic.working ? `Translating: ${arabic.progress}` : arabic.visible && arabic.complete ? 'Show original (T)'
+    : arabic.complete ? 'Show translation (T)' : arabic.donePages ? 'Continue translating this chapter (T)' : 'Translate this chapter into Arabic (T)'
   return (
     <div className="reader-bottom novel-dock">
       {chapter(rtl ? 1 : -1)}
@@ -83,7 +83,7 @@ function Seek({ percent, rtl, onSeek }: { percent: number; rtl: boolean; onSeek(
     <div className={`page-scrubber${draft !== null ? ' is-dragging' : ''}`} dir={dir}>
       <span className="page-scrubber-label" aria-hidden={draft === null}>{draft ?? percent}%</span>
       <div className="page-scrubber-track">
-        <input ref={input} type="range" className="page-scrubber-input" dir={dir} min={0} max={100} step={1} value={draft ?? percent} aria-label="Place in the chapter" aria-valuetext={`${draft ?? percent} percent`}
+        <input ref={input} type="range" className="page-scrubber-input" dir={dir} min={0} max={100} step={1} value={draft ?? percent} aria-label="Position in the chapter" aria-valuetext={`${draft ?? percent} percent`}
           onChange={(event) => setDraft(event.target.valueAsNumber)} />
       </div>
     </div>

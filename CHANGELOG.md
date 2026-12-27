@@ -8,23 +8,24 @@ The newest version stands first. The installed app updates itself; the files of 
 ## Next version
 
 - **Translated pages keep their drawing.** Only the old letters go. Bubbles, panels and art stay as they were drawn, without white boxes, and the Arabic
-  follows the shape of each bubble. Chapters that are translated already look better, too, without a new translation. Names keep one spelling from chapter
-  to chapter. A bad bubble is mended with one press: right click, "Fix this bubble", or write it yourself. A finished translation is also a
-  file: a friend with the same chapter opens it without a plan. Translated novels start after a few seconds.
+  follows the shape of each bubble. Covers are left alone. Chapters that are translated already look better, too, without a new translation. Names keep
+  one spelling from chapter to chapter. A bad bubble is fixed with one click: right click, "Fix this bubble", or write it yourself. The next chapter can be
+  translated while you read this one (Page view). A finished translation is also a file: a friend with the same chapter opens it without a plan.
+  Translated novels start after a few seconds.
 - **Eight designs, dark and light,** with a colour of your choice, or one that you make yourself: Settings, Look. The app can follow Windows from light
-  to dark. Its mark is new, too.
+  to dark. The logo is new, too.
 - **Two pages lie side by side as in the book.** The app sees it in the pages of each chapter. Where it is wrong, S shifts them by one, and the
-  chapter keeps it. A press on the left goes on and one on the right goes back, however large the pages are, and the other way round in works
-  that are read from left to right.
-- **The pages of a work are new.** Whole covers on one shelf, all chapters on a ruler, and the next one always one press away. Looking into an older
-  chapter no longer loses your place. Where there is an anime, a flag shows the chapter at which it stopped, there and while you read.
-- **Files open from the Explorer,** and stay off the shelf until you keep them. **One backup file** takes your works, places, covers and settings to a new
+  chapter keeps it. A press on the left goes on and one on the right goes back, however large the pages are, and the other way round in series
+  that are read from left to right. Pages that were scanned upside down or on their side can be rotated: R, or right click.
+- **The pages of a series are new.** Whole covers on one shelf, all chapters on a ruler, and the next one always one press away. Looking into an older
+  chapter no longer loses your reading progress. Where there is an anime, a flag shows the chapter at which it stopped, there and while you read.
+- **Files open from the Explorer,** and stay off the shelf until you keep them. **One backup file** takes your series, reading progress, covers and settings to a new
   PC, by hand or every week.
-- **The app comes without sites now.** What you read on a site stays in your library with your place. The app names the sites that your works come from,
+- **The app comes without sites now.** What you read on a site stays in your library with your reading progress. The app names the sites that your series come from,
   and you add them as your own; a few need a list that says how they are read. You add others by their address, or save yours as a file.
-- **Your sites are one page.** It shows what is new on them, each work once. One search says which chapters each of them has, and a work moves to another
-  site with your place, your bookmarks and your saved chapters.
-- **A calendar** says when the next chapter of your works comes, and reminds you if you like. The next three chapters from a site are ready while you read,
+- **Your sites are one page.** It shows what is new on them, each series once. One search says which chapters each of them has, and a series moves to another
+  site with your reading progress, your bookmarks and your saved chapters.
+- **A calendar** says when the next chapter of your series comes, and reminds you if you like. The next three chapters from a site are ready while you read,
   also without a connection, and downloads go on by themselves.
 
 ## 1.9.5 (24 December 2026)
@@ -93,9 +94,9 @@ The first version published here.
 
 ### الإصدار القادم
 
-- **الصفحات المترجمة تحتفظ برسمها.** تُزال الحروف القديمة فقط، وتبقى الفقاعات والإطارات والرسم كما هي بلا مربعات بيضاء، ويتبع النص العربي شكل كل فقاعة. والفصول المترجمة من قبل صارت أفضل أيضًا بلا ترجمة جديدة. وتبقى الأسماء بكتابة واحدة من فصل إلى فصل. والفقاعة السيئة تُصلح بضغطة واحدة: زر الفأرة الأيمن ثم "Fix this bubble"، أو اكتبها بنفسك. والترجمة الجاهزة تُحفظ في ملف: صديق عنده الفصل نفسه يفتحها بلا اشتراك. وتبدأ الرواية المترجمة بعد ثوانٍ.
+- **الصفحات المترجمة تحتفظ برسمها.** تُزال الحروف القديمة فقط، وتبقى الفقاعات والإطارات والرسم كما هي بلا مربعات بيضاء، ويتبع النص العربي شكل كل فقاعة. ولا تُلمس الأغلفة. والفصول المترجمة من قبل صارت أفضل أيضًا بلا ترجمة جديدة. وتبقى الأسماء بكتابة واحدة من فصل إلى فصل. والفقاعة السيئة تُصلح بضغطة واحدة: زر الفأرة الأيمن ثم "Fix this bubble"، أو اكتبها بنفسك. ويمكن أن يُترجم الفصل التالي وأنت تقرأ هذا (من Page view). والترجمة الجاهزة تُحفظ في ملف: صديق عنده الفصل نفسه يفتحها بلا اشتراك. وتبدأ الرواية المترجمة بعد ثوانٍ.
 - **ثمانية تصاميم، داكنة وفاتحة،** بلون تختاره، أو تصميم تصنعه بنفسك: Settings ثم Look. ويستطيع التطبيق أن يتبع ويندوز بين الفاتح والداكن. وله شعار جديد.
-- **الصفحتان متقابلتان كما في الكتاب.** يعرف التطبيق ذلك من صفحات كل فصل. وإذا أخطأ فإن الحرف S يزيحهما صفحة واحدة، ويبقى ذلك للفصل. والضغط يسارًا يتقدم ويمينًا يرجع، مهما كان حجم الصفحات، والعكس في الأعمال التي تُقرأ من اليسار إلى اليمين.
+- **الصفحتان متقابلتان كما في الكتاب.** يعرف التطبيق ذلك من صفحات كل فصل. وإذا أخطأ فإن الحرف S يزيحهما صفحة واحدة، ويبقى ذلك للفصل. والضغط يسارًا يتقدم ويمينًا يرجع، مهما كان حجم الصفحات، والعكس في الأعمال التي تُقرأ من اليسار إلى اليمين. والصفحات الممسوحة مقلوبة أو على جنبها تُدار: الحرف R، أو زر الفأرة الأيمن.
 - **صفحة العمل جديدة.** أغلفة كاملة على رف واحد، وكل الفصول على مسطرة، والفصل التالي بضغطة واحدة. والنظر في فصل قديم لا يضيّع مكانك. وإذا كان للعمل أنمي فإن علمًا يبيّن الفصل الذي توقف عنده، هناك وأثناء القراءة.
 - **تُفتح الملفات من مستكشف ويندوز،** ولا تدخل الرف إلا إذا أردت أن تحتفظ بها. و**ملف واحد للنسخ الاحتياطي** ينقل أعمالك وأماكنك وأغلفتك وإعداداتك إلى جهاز جديد، بيدك أو كل أسبوع.
 - **يأتي التطبيق الآن بلا مواقع.** ما تقرؤه من موقع يبقى في مكتبتك مع مكانك. يسمّي التطبيق المواقع التي جاءت منها أعمالك، وتضيفها أنت لتصير لك؛ وقليل منها يحتاج إلى قائمة تقول كيف يُقرأ. وتضيف غيرها بعنوانها، أو تحفظ مواقعك في ملف.

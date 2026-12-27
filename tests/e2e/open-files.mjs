@@ -243,7 +243,7 @@ const parts = {
     let run = await open(data(), ...names.map(folder))
     ok(await run.shows('Chapter 3 | Paper Moon', GREEN), 'of several files the first opens')
     ok(await run.page.textContent('#opened-more') === '2 more', `the others are offered together: ${await run.page.textContent('#opened-more')}`)
-    ok((await run.page.locator('[data-testid=notice]').allInnerTexts()).some((words) => /notes\.docx.+left out/.test(words)), 'what cannot be opened is named')
+    ok((await run.page.locator('[data-testid=notice]').allInnerTexts()).some((words) => /notes\.docx.+could not be opened/.test(words)), 'what cannot be opened is named')
     await run.page.click('#opened-more')
     ok((await run.page.locator('[data-testid=pop-menu] button').allTextContents()).join(', ') === 'Paper Moon · Chapter 3, Silver Road · Chapter 11, The Quiet Sea', `by their names: ${(await run.page.locator('[data-testid=pop-menu] button').allTextContents()).join(', ')}`)
     await shot(run.page, 'open-files-more')
@@ -476,7 +476,7 @@ const parts = {
     run = await open(data(), put(join(folder, 'cover.png'), makePng(400, 600, RED)))
     await run.shows('Lantern', RED)
     await run.keep.click()
-    ok(await run.page.waitForFunction(() => /Other files lie beside these pictures/.test(document.querySelector('.notices')?.textContent ?? ''), null, { timeout: 10000 }).then(() => true, () => false) && await run.keep.isVisible(), `pictures that lie beside comics are not kept, and it is said why: ${await run.page.locator('[data-testid=notice]').allInnerTexts()}`)
+    ok(await run.page.waitForFunction(() => /Other files are in the same folder as these pictures/.test(document.querySelector('.notices')?.textContent ?? ''), null, { timeout: 10000 }).then(() => true, () => false) && await run.keep.isVisible(), `pictures that lie beside comics are kept apart, and it is said why: ${await run.page.locator('[data-testid=notice]').allInnerTexts()}`)
     await run.app.close()
 
     // What another program put into Windows' folder for a while is gone soon.
@@ -693,7 +693,7 @@ const parts = {
       ok(words.test(said) && !(await run.keep.isVisible()), `${name}: ${said}`)
     }
     // Very large files, which take no room on the drive. The third is a download that never came to its end.
-    for (const [name, gigabytes, words] of [['Huge 1.cbz', 12, /damaged/], ['Huge 2.pdf', 12, /too large/], ['Huge 3.pdf', 1.5, /not complete/]]) {
+    for (const [name, gigabytes, words] of [['Huge 1.cbz', 12, /damaged/], ['Huge 2.pdf', 12, /too large/], ['Huge 3.pdf', 1.5, /incomplete/]]) {
       const path = put(folder(name), /pdf$/.test(name) ? '%PDF-1.4\n' : 'x')
       spawnSync('fsutil', ['sparse', 'setflag', path], { windowsHide: true })
       truncateSync(path, gigabytes * 1024 ** 3)

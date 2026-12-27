@@ -35,13 +35,13 @@ export async function save(work: Work, translated: readonly Translated[], onStep
 
 /** The way back, as a notice offers it. */
 export const undoAction = (undo: Outcome['undo']): NoticeAction => ({
-  label: 'Undo', run: () => { undo().then((stay) => { if (stay) showNotice('What was translated since stays.') }, (error) => showNotice(friendlyMessage(error))) }
+  label: 'Undo', run: () => { undo().then((stay) => { if (stay) showNotice('Chapters translated since then stay.') }, (error) => showNotice(friendlyMessage(error))) }
 })
 
 async function remove(work: Work, chapter: Chapter): Promise<void> {
   try {
     const undo = await removeTranslation(work, chapter)
-    if (undo) showNotice(`The translation of ${inSentence(chapter.label)} is gone.`, [undoAction(undo)])
+    if (undo) showNotice(`The translation of ${inSentence(chapter.label)} was removed.`, [undoAction(undo)])
   } catch (error) {
     showNotice(friendlyMessage(error))
   }

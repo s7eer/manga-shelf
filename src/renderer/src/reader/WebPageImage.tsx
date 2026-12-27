@@ -59,7 +59,7 @@ function PagePicture({ chapterUrl, page, imageUrl, enhance, retryToken, missing,
       {state !== 'here' && (
         <span className="page-waiting" data-testid={failed ? 'page-failed' : undefined} aria-hidden="true">
           {failed
-            ? <span className="page-failed" onClick={tryAgain}>{missing ? 'This page is missing on the site' : 'This page did not load'}<span className="reader-control small">Try again</span></span>
+            ? <span className="page-failed" onClick={tryAgain}>{missing ? 'This page is missing from the site' : 'This page did not load'}<span className="reader-control small">Try again</span></span>
             : <span className="page-number">{page}</span>}
         </span>
       )}

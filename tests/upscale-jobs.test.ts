@@ -164,7 +164,7 @@ describe('upscale output planning', () => {
     expect(checkFreeSpace(required + 1, required).ok).toBe(true)
     const short = checkFreeSpace(100 * MB, required)
     expect(short.ok).toBe(false)
-    expect(short.message).toMatch(/Not enough free disk space/)
+    expect(short.message).toMatch(/Not enough free space on the output drive/)
     expect(short.message).toMatch(/GB/)
   })
 })
@@ -375,7 +375,7 @@ describe('UpscaleJobManager', () => {
   it('refuses to start when the output drive is almost full', async () => {
     const manager = makeManager(fakeEngine(), 100 * MB)
     manager.startProcessing()
-    await expect(manager.start('series-1', '1')).rejects.toThrow(/Not enough free disk space/)
+    await expect(manager.start('series-1', '1')).rejects.toThrow(/Not enough free space on the output drive/)
     expect(manager.list()).toHaveLength(0)
   })
 
@@ -425,7 +425,7 @@ describe('UpscaleJobManager', () => {
       engine: fakeEngine(),
       freeBytes: async () => 10_000 * MB
     })
-    await expect(manager.start('series-1', '1')).rejects.toThrow(/outside your manga folders/)
+    await expect(manager.start('series-1', '1')).rejects.toThrow(/outside your series folders/)
   })
 
   it('refuses an output folder where the per-series folder would be a manga folder', async () => {
@@ -437,6 +437,6 @@ describe('UpscaleJobManager', () => {
       engine: fakeEngine(),
       freeBytes: async () => 10_000 * MB
     })
-    await expect(manager.start('series-1', '1')).rejects.toThrow(/is a manga folder/)
+    await expect(manager.start('series-1', '1')).rejects.toThrow(/is a series folder/)
   })
 })

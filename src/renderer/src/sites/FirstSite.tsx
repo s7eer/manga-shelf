@@ -74,7 +74,7 @@ export function FirstSite({ dialogs: { add, openFile, openMissing, added }, find
           </div>
         ) : (
           <form className="first-field" onSubmit={(event) => void check(event)}>
-            <input ref={field} type="text" inputMode="url" autoComplete="off" spellCheck={false} dir={address ? 'ltr' : undefined} aria-label="Address of a site, or of a list of sites" placeholder="Address of a site" value={address} disabled={busy} data-testid="site-address" onChange={(event) => type(event.target.value)} />
+            <input ref={field} type="text" inputMode="url" autoComplete="off" spellCheck={false} dir={address ? 'ltr' : undefined} aria-label="Address of a site, or of a site list" placeholder="Address of a site" value={address} disabled={busy} data-testid="site-address" onChange={(event) => type(event.target.value)} />
             {/* Two buttons, and not one that turns into the other under the press: that would begin anew at once. */}
             {busy ? <button key="stop" type="button" className="reader-control" data-testid="site-stop" onClick={stop}>Stop</button> : <button key="add" type="submit" className="button" data-testid="site-check">Add</button>}
           </form>
@@ -87,7 +87,7 @@ export function FirstSite({ dialogs: { add, openFile, openMissing, added }, find
                   : (
                     <>
                       {find && <p className="first-find" data-testid="first-find">Then “<bdi>{find}</bdi>” is looked for there.</p>}
-                      <button type="button" className="reader-control" data-testid="open-list" onClick={lists.length ? add : openFile}>Open a list&#8230;</button>
+                      <button type="button" className="reader-control" data-testid="open-list" onClick={lists.length ? add : openFile}>Open a site list&#8230;</button>
                       {removed.length > 0 && <button type="button" className="reader-control" data-testid="removed-sites" onClick={() => (removed.length === 1 ? void bringBack(removed[0]) : add())}>{removedSiteWords(removed.map(({ name }) => name))}</button>}
                       {lost.length > 0 && <button type="button" className="reader-control" data-testid="missing-sites" onClick={() => openMissing()}>{missingSiteWords(missing.length)}</button>}
                     </>

@@ -19,7 +19,7 @@ describe('what stands in a row', () => {
   })
   it('is what it has, what a list says otherwise, or how it went', () => {
     expect([endWords(row('a', 'new', { language: 'en' }), undefined), endWords(row('a', 'new', { language: 'ar', novels: true }), undefined), endWords(row('a', 'new', { novels: true }), undefined), endWords(row('a'), undefined)]).toEqual(['English', 'Arabic, novels', 'Novels', ''])
-    expect((['here', 'address', 'reading', 'closed'] as const).map((state) => endWords(row('a', state), undefined))).toEqual(['Yours already', 'New address', 'Read in another way', 'Has closed'])
+    expect((['here', 'address', 'reading', 'closed'] as const).map((state) => endWords(row('a', state), undefined))).toEqual(['Already yours', 'New address', 'Read in another way', 'Has closed'])
     expect([endWords(row('a'), 'taken'), endWords(row('a', 'address'), 'taken'), endWords(row('a'), 'running'), endWords(row('a'), 'human-check')]).toEqual(['Added', 'Changed', 'Looking', 'Asks for proof that you are human'])
   })
 })
@@ -43,14 +43,14 @@ describe('what a press does, and what came of it', () => {
 describe('a list that is kept', () => {
   const kept = (name: string, ...offers: ListOffer[]): KeptSiteList => ({ address: `https://${name}.example/sites.json`, name, place: '', fresh: 0, others: 0, offers })
   it('says what waits in it', () => {
-    expect([{ fresh: 0, others: 0 }, { fresh: 2, others: 0 }, { fresh: 0, others: 1 }, { fresh: 1, others: 2 }, { fresh: 0, others: 0, silent: true as const }].map(newsWords)).toEqual(['', '2 new', '1 change', '2 changes, 1 new', 'No list there now'])
+    expect([{ fresh: 0, others: 0 }, { fresh: 2, others: 0 }, { fresh: 0, others: 1 }, { fresh: 1, others: 2 }, { fresh: 0, others: 0, silent: true as const }].map(newsWords)).toEqual(['', '2 new', '1 change', '2 changes, 1 new', 'No site list there now'])
   })
   it('has an answer where a site gives nothing, and where the site is counts before how it is read', () => {
     const offers = offersIn([kept('first', { id: 'moon', row: 'moon', other: 'reading' }, { id: 'mill', row: 'mill', other: 'closed' }), kept('second', { id: 'moon', row: 'new-moon', other: 'address', to: 'new-moon.example' }), kept('third', { id: 'moon', row: 'moon', other: 'address', to: 'other-moon.example' })])
     expect([...offers].map(([id, offer]) => [id, offer.list.name, offer.row])).toEqual([['moon', 'second', 'new-moon'], ['mill', 'first', 'mill']])
-    expect([...offers.values()].map(offerWords)).toEqual(['“second” has it at new-moon.example.', '“first” says that it has closed.'])
+    expect([...offers.values()].map(offerWords)).toEqual(['“second” lists it at new-moon.example.', '“first” says that it has closed.'])
   })
   it('names the line of a slip', () => {
-    expect([listProblem('damaged', 4), listProblem('damaged')]).toEqual(['That list is cut off, or has a slip in it: look at line 4.', 'That list is cut off, or has a slip in it.'])
+    expect([listProblem('damaged', 4), listProblem('damaged')]).toEqual(['That site list is incomplete or has an error: check line 4.', 'That site list is incomplete or has an error.'])
   })
 })

@@ -105,7 +105,7 @@ export function useTranslation(reader: PageReader | null, work: string, chapterN
   return {
     already, complete, visible: shown && donePages > 0, working: chapter.working, donePages, pageCount,
     note: open === 'setup' || open === 'already' || open === 'busy' ? open : needsSetup ? 'setup' : failure ? 'failed' : open === 'working' ? 'working' : null,
-    ...(chapter.working && wantsPage.current ? { progress: `Page ${wantsPage.current} is on its way. Until then the old one stays.` } : {}),
+    ...(chapter.working && wantsPage.current ? { progress: `Page ${wantsPage.current} is being translated. Until then the old one stays.` } : {}),
     message: failure?.message ?? '',
     limited: failure?.reason === 'limit',
     // Signed out in the middle of a chapter: what the failure says is newer than the check before it.

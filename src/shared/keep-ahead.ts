@@ -43,7 +43,7 @@ export interface AheadState {
 }
 
 const WAITS: Record<NonNullable<AheadState['waits']>, string> = {
-  metered: 'paused on a metered connection',
+  metered: 'paused to save data',
   offline: 'waiting for a connection',
   site: 'waiting for a site to answer',
   room: 'the drive is nearly full'

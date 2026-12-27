@@ -28,9 +28,9 @@ const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 const MAX_FILES = 5000
 const CAPTURED_OUTPUT = 32 * 1024
 /** In development `npm run fetch-tools` brings both (docs/upscaler.md). */
-const MISSING_TOOL = 'The upscaler is missing. Install Manga Shelf again. A virus scanner may have removed it.'
-const MISSING_MODELS = 'The upscaler’s models are missing or damaged. Install Manga Shelf again.'
-const NO_VULKAN = 'The graphics card of this PC cannot sharpen pages: it offers no Vulkan. A newer driver from NVIDIA, AMD or Intel may help, unless the card is very old.'
+const MISSING_TOOL = 'Upscaling is missing. Install Manga Shelf again. A virus scanner may have removed it.'
+const MISSING_MODELS = 'The Upscaling model files are missing or damaged. Install Manga Shelf again.'
+const NO_VULKAN = 'Upscaling cannot run on this PC’s graphics card. A newer driver from NVIDIA, AMD or Intel may help, unless the card is very old.'
 /** Windows found no vulkan-1.dll, and ended the tool before its first line. */
 const DLL_NOT_FOUND = 0xC0000135
 
@@ -171,17 +171,17 @@ export function describeUpscalerFailure(log: string, code: number | null): strin
   // Node gives the codes of Windows with a sign or without one.
   const ended = code === null ? 0 : code >>> 0
   if (ended === DLL_NOT_FOUND || /vkCreateInstance|no vulkan|vulkan.*(?:not|fail)|failed to find.*vulkan/i.test(log)) return NO_VULKAN
-  if (/invalid gpu|no gpu|gpu.*not found/i.test(log)) return 'The graphics card could not be opened. Restart the PC, or update its driver.'
+  if (/invalid gpu|no gpu|gpu.*not found/i.test(log)) return 'The graphics card could not be used. Restart the PC or update its driver.'
   if (/find_blob|\.param|\.bin|model.*(?:not|fail|load)/i.test(log)) return MISSING_MODELS
-  if (/invalid scale/i.test(log)) return 'This upscaler model does not support the chosen scale.'
+  if (/invalid scale/i.test(log)) return 'This model cannot be used for the chosen size.'
   const detail = lastErrorLine(log)
-  if (detail) return `The upscaler failed: ${detail}`
-  return ended >= 0xC0000000 ? `The upscaler stopped (0x${ended.toString(16).toUpperCase()}). A newer driver for the graphics card often helps.` : `The upscaler failed (exit code ${code ?? 'unknown'}).`
+  if (detail) return `Upscaling failed: ${detail}`
+  return ended >= 0xC0000000 ? `Upscaling stopped (0x${ended.toString(16).toUpperCase()}). A newer driver for the graphics card often helps.` : `Upscaling failed (code ${code ?? 'unknown'}). A newer driver for the graphics card often helps.`
 }
 
 /** The tool did not even begin. */
 const describeNoStart = (error: Error): string =>
-  `The upscaler could not start (${(error as NodeJS.ErrnoException).code ?? error.message}). A virus scanner may be blocking it: allow Manga Shelf there.`
+  `Upscaling could not start (${(error as NodeJS.ErrnoException).code ?? error.message}). A virus scanner may be blocking it: allow Manga Shelf there.`
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -614,16 +614,16 @@ export class UpscalerEngine {
       const log = `${run.stdout}\n${run.stderr}`
       if (run.spawnError) return { available: false, reason: describeNoStart(run.spawnError) }
       if (run.timedOut) {
-        return { available: false, reason: 'The upscaler did not respond in time. Check your graphics driver and try again.' }
+        return { available: false, reason: 'Upscaling did not answer in time. Check your graphics driver and try again.' }
       }
       if (run.code !== 0) return { available: false, reason: describeUpscalerFailure(log, run.code) }
       const written = await fsp.stat(output).catch(() => null)
       if (!written || written.size === 0) {
-        return { available: false, reason: 'The upscaler ran but produced no image. Check your graphics driver.' }
+        return { available: false, reason: 'Upscaling ran but made no image. Check your graphics driver.' }
       }
       return { available: true, gpuName: parseGpuName(log) }
     } catch (error) {
-      return { available: false, reason: `The upscaler could not be tested: ${messageOf(error)}` }
+      return { available: false, reason: `Upscaling could not be tested: ${messageOf(error)}` }
     } finally {
       if (scratch) await fsp.rm(scratch, { recursive: true, force: true }).catch(() => {})
     }
@@ -943,7 +943,7 @@ export class UpscalerEngine {
           const written = await fsp.stat(file.temp).catch(() => null)
           if (!written || written.size === 0) {
             unreadable = cannotOpen(`${run.stdout}\n${run.stderr}`)
-            error = unreadable ? `${basename(file.input)} is damaged, or no picture.` : 'The upscaler finished without writing an image.'
+            error = unreadable ? `${basename(file.input)} is damaged or not a picture.` : 'Upscaling finished without making an image.'
           }
         }
         if (!error) break
@@ -990,7 +990,7 @@ export class UpscalerEngine {
     if (isCancelled()) return final('cancelled', overallPercent(results.length, 0, files.length))
     const succeeded = results.filter((result) => result.ok).length
     if (succeeded === 0) {
-      const detail = results[0]?.error ?? 'The upscaler produced no output.'
+      const detail = results[0]?.error ?? 'Upscaling made no image.'
       const error = files.length === 1 ? detail : `Every page failed to upscale. ${detail}`
       return final('failed', 100, error)
     }

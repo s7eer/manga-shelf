@@ -1,6 +1,5 @@
 /** What a search in the calendar found: the best match large with everything about it, the others as covers with their sentence. */
 import type { Day } from '../../../shared/calendar/days'
-import { plural } from '../components/common'
 import { WorkBones } from '../components/WorkCard'
 import { planGrid } from '../sites/grid-plan'
 import { tellApart, type Entry } from './calendar-days'
@@ -30,7 +29,7 @@ export function FoundOnCalendar({ words, entries, state, today, width, onOpen, o
   const apart = tellApart(entries)
   const say = {
     typing: entries.length ? 'Not the one?' : '',
-    asking: 'Asking AniList', done: entries.length ? `${plural(entries.length, 'work')} found` : '',
+    asking: 'Asking AniList', done: entries.length ? `${entries.length} series found` : '',
     failed: ''
   }[state.kind]
   return (

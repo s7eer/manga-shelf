@@ -398,7 +398,7 @@ ok(now.counter === 'Page 4 of 9' && near(now.top, pages[3].top - 8, 1), `Space b
 library = await kept('Book Test')
 ok(library.series.view.mode === 'vertical' && library.series.workKind === undefined && library.prefs.mode === 'spread', 'that is kept for this manga only')
 ok((await kept('Tower Test')).series.view.stripWidth === 968, 'the strip beside it keeps its own')
-await page.click('button[title="Spread"]')
+await page.click('button[title="Double page"]')
 await ready(page)
 ok(await page.getAttribute('#spread', 'data-pages') === '3,4', 'back in spreads it is at the same page')
 

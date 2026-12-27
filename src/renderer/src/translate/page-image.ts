@@ -65,7 +65,7 @@ export async function openPage(reader: PageReader, page: number, max = TILE_MAX,
       canvas.width = width
       canvas.height = partHeight
       const ctx = canvas.getContext('2d', { willReadFrequently: true })
-      if (!ctx) throw new Error('A page could not be prepared.')
+      if (!ctx) throw new Error('The page could not be prepared for translation.')
       ctx.fillStyle = '#fff'
       ctx.fillRect(0, 0, width, partHeight)
       ctx.imageSmoothingQuality = 'high'
@@ -99,7 +99,7 @@ export async function pageTiles(page: OpenPage): Promise<{ slice: Slice; tile: T
       const cut = height === part.height ? part : page.part(top, height)
       const blob = await new Promise<Blob | null>((resolve) => cut.toBlob(resolve, 'image/jpeg', 0.88))
       cut.width = 0
-      if (!blob) throw new Error('A page could not be prepared.')
+      if (!blob) throw new Error('The page could not be prepared for translation.')
       out.push({ slice: { top, height }, tile: { width: page.width, height, jpeg: new Uint8Array(await blob.arrayBuffer()) } })
     }
     part.width = 0

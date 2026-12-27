@@ -10,6 +10,7 @@ import { useNav } from '../state/nav'
 import { useOtherSites } from '../state/all-sites'
 import { useSourceList } from '../state/sources'
 import { useOpenWebChapter } from '../state/web-library'
+import { plural } from './common'
 import { MoveDialog, type MoveTarget } from './MoveDialog'
 
 interface Props {
@@ -89,7 +90,7 @@ export function OtherSites({ sourceId, url, title, names = NO_NAMES, chapter, no
   }
   return (
     // In a reader a press on the page turns it.
-    <section className="other-sites" aria-label="Other sites with this work" data-testid="other-sites-list" onClick={(event) => event.stopPropagation()}>
+    <section className="other-sites" aria-label="Other sites with this series" data-testid="other-sites-list" onClick={(event) => event.stopPropagation()}>
       <p className="micro" role="status">
         {state === 'looking' ? 'Looking on your other sites…'
           : places.length ? `Also on ${places.length} ${places.length === 1 ? 'site' : 'sites'}${silent.length ? ` · No answer from ${silentNames(silent)}` : ''}`
@@ -98,7 +99,7 @@ export function OtherSites({ sourceId, url, title, names = NO_NAMES, chapter, no
       {places.map(({ source, work, language, same, before }) => (
         <button key={work.url} type="button" className="other-site" data-testid="other-site" onClick={() => choose({ source, work })}>
           <strong><bdi>{shortName(source.name)}</bdi></strong>
-          <span>{language === 'multi' ? LANGUAGE_NAME.multi : languageName(language)} &#183; {work.chapters.length} chapters{chapter !== null && !same ? `, without chapter ${chapter}` : ''}{before ? ', you read it there before' : ''}</span>
+          <span>{language === 'multi' ? LANGUAGE_NAME.multi : languageName(language)} &#183; {plural(work.chapters.length, 'chapter')}{chapter !== null && !same ? `, without chapter ${chapter}` : ''}{before ? ', you read it there before' : ''}</span>
           <span aria-hidden="true">&#8594;</span>
         </button>
       ))}

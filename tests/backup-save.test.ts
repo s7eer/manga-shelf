@@ -109,7 +109,7 @@ describe('an older file of that name', () => {
   it('stays when there is no room for the new one, which is said before anything is written', async () => {
     let wrote = false
     const [problem] = await failing({ free: async () => 5_000, write: async (handle, bytes) => { wrote = true; await handle.write(bytes) } })()
-    expect(problem).toMatch(/needs \d+ KB, and 5 KB are free/)
+    expect(problem).toMatch(/needs \d+ KB, and only 5 KB is free/)
     expect(wrote).toBe(false)
     // On its way to the window a message is looked through for known errors. A size is none, not even this one.
     expect(presentError(new Error(`Error invoking remote method 'backup:save': Error: ${problem.replace(/\d+ KB,/, '404 MB,')}`)).message).toMatch(/^The backup needs 404 MB/)
@@ -128,7 +128,7 @@ describe('an older file of that name', () => {
     const inTheWay = join(folder, '~mine.mangashelf.tmp')
     writeFileSync(inTheWay, 'closed')
     chmodSync(inTheWay, 0o444)
-    await expect(save(join(folder, 'mine.mangashelf'))).rejects.toThrow('Windows lets nothing be written there. Choose another folder.')
+    await expect(save(join(folder, 'mine.mangashelf'))).rejects.toThrow('Windows does not allow writing there. Choose another folder.')
     chmodSync(inTheWay, 0o666)
     // The stick was pulled out while Windows was asking for the place.
     await expect(save(join(folder, 'gone', 'mine.mangashelf'))).rejects.toMatchObject({ code: 'ENOENT' })

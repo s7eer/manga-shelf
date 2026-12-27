@@ -67,7 +67,7 @@ export function Backup() {
   return (
     <>
       <Item title="Backup" testId="backup"
-        text="One file for a new PC: works, places, bookmarks, covers, your sites, settings. Not the manga itself, and no sign-ins."
+        text="One file for a new PC: series, reading progress, bookmarks, covers, your sites, settings. Not the manga files, and no account sign-ins."
         side={<>
           <button type="button" className="reader-control" disabled={off} data-testid="bring-backup" onClick={() => bringBackBackup()}>Restore&#8230;</button>
           <button type="button" className="reader-control" disabled={off} data-testid="save-backup"

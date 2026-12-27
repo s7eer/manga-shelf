@@ -165,14 +165,14 @@ export function UpscalingProvider({ children }: { children: ReactNode }) {
           canvas.width = Math.max(1, Math.round(viewport.width))
           canvas.height = Math.max(1, Math.round(viewport.height))
           const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
-          if (!context) throw new Error('Could not create a canvas for this page.')
+          if (!context) throw new Error('Could not prepare this page for upscaling.')
           context.fillStyle = '#ffffff'
           context.fillRect(0, 0, canvas.width, canvas.height)
           await page.render({ canvas, canvasContext: context, viewport, background: '#ffffff' }).promise
           const blob = await new Promise<Blob | null>((resolveBlob) => canvas.toBlob(resolveBlob, 'image/png'))
           canvas.width = 0
           canvas.height = 0
-          if (!blob) throw new Error('This page could not be encoded as an image.')
+          if (!blob) throw new Error('This page could not be turned into an image.')
           await window.mangaShelf.provideUpscalePage(request.requestId, doc.numPages, new Uint8Array(await blob.arrayBuffer()))
         } finally {
           page.cleanup()
@@ -199,7 +199,7 @@ export function UpscalingProvider({ children }: { children: ReactNode }) {
 
   /* ---------- actions ---------- */
   const startChapter = useCallback(async (seriesId: string, chapterKey: string): Promise<UpscaleJobState> => {
-    if (!hasBackend()) throw new Error('Upscaling is available in the desktop app.')
+    if (!hasBackend()) throw new Error('Upscaling works only in the desktop app.')
     // The main process resolves the chapter from library.json; make sure a just-added
     // series is there before it looks.
     await window.mangaShelf.saveLibrary(library)
@@ -220,7 +220,7 @@ export function UpscalingProvider({ children }: { children: ReactNode }) {
       }
     }
     if (!added && firstError) throw firstError
-    if (added) showNotice(`${added} ${added === 1 ? 'chapter queued' : 'chapters queued'} for upscaling.`)
+    if (added) showNotice(`${added} ${added === 1 ? 'chapter' : 'chapters'} waiting to be upscaled.`)
     return added
   }, [startChapter])
 

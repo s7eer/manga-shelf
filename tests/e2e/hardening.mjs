@@ -168,7 +168,7 @@ async function moveWithRetry(from, to) {
   await app.close()
 }
 
-/* 2c) A failed final save keeps the window open and offers Retry / Quit without saving. */
+/* 2c) A failed final save keeps the window open and offers Try again / Quit without saving. */
 {
   const folder = resolve(TMP, 'quit-series')
   const userData = resolve(TMP, 'quit-userdata')
@@ -218,15 +218,15 @@ async function moveWithRetry(from, to) {
     ok(/could not save/i.test(`${first.message ?? ''} ${first.detail ?? ''}`), 'the dialog explains that the save failed')
     ok(
       Array.isArray(first.buttons)
-        && first.buttons[0] === 'Retry'
+        && first.buttons[0] === 'Try again'
         && first.buttons[1] === 'Keep the app open'
         && first.buttons[2] === 'Quit without saving',
-      `the dialog offers Retry / Keep the app open / Quit without saving (${(first.buttons ?? []).join(' / ')})`
+      `the dialog offers Try again / Keep the app open / Quit without saving (${(first.buttons ?? []).join(' / ')})`
     )
     const openAfterFailure = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
     ok(openAfterFailure === 1, `the window stays open after the failed final save (${openAfterFailure} window(s))`)
 
-    // Retry still cannot write (the file is read-only), so the dialog returns
+    // Try again still cannot write (the file is read-only), so the dialog returns
     // with all three choices instead of trapping the user in a loop.
     await app.evaluate(() => { globalThis.__quitSaveTest.answers.push(0) })
     for (let attempt = 0; attempt < 40; attempt++) {
@@ -234,13 +234,13 @@ async function moveWithRetry(from, to) {
       if (dialogs.length >= 2) break
       await sleep(250)
     }
-    ok(dialogs.length >= 2, 'Retry still failing shows the choice again instead of closing')
+    ok(dialogs.length >= 2, 'Try again still failing shows the choice again instead of closing')
     const second = dialogs[1] ?? {}
     ok(
       Array.isArray(second.buttons) && second.buttons.includes('Keep the app open'),
-      `a failed Retry can return to the window (${(second.buttons ?? []).join(' / ')})`
+      `a failed Try again can return to the window (${(second.buttons ?? []).join(' / ')})`
     )
-    ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1, 'the window is still open after a failed Retry')
+    ok(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1, 'the window is still open after a failed Try again')
 
     // "Keep the app open" cancels the quit and returns to the window with the
     // save-error notice visible.
@@ -305,7 +305,7 @@ async function moveWithRetry(from, to) {
   await banner.first().waitFor({ timeout: 40000 }).catch(() => {})
   ok(await banner.count() > 0, 'the reader shows an error instead of loading forever')
   const message = (await banner.first().textContent().catch(() => '')).trim()
-  ok(/can.t be found|became unavailable|could not be read|could not be rendered|stopped responding|interrupted/i.test(message), `the message is friendly: "${message}"`)
+  ok(/can.t be found|became unavailable|could not be read|could not be shown|stopped responding|interrupted/i.test(message), `the message is friendly: "${message}"`)
   ok(!/manga:\/\/|\bENOENT\b|\b404\b/i.test(message), 'no raw URL, ENOENT or 404 is shown')
   ok(await page.locator('#reader-retry, #reader-retry-render').count() > 0, 'a Try again button is shown')
   ok(await page.isEnabled('#next'), 'Next stays enabled after the failure')

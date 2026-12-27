@@ -53,7 +53,7 @@ export function useReminders(): { reminders: readonly Reminder[]; isOn(id: numbe
     reminders,
     isOn: (id) => reminders.some((reminder) => reminder.id === id),
     // The day that is expected is noted at once: the app may be closed before the next minute.
-    set: (work, on) => void window.mangaShelf.setReminder(work, on).then((next) => { put(next); checkNow() }, () => showNotice('The reminder could not be kept. Try it once more.'))
+    set: (work, on) => void window.mangaShelf.setReminder(work, on).then((next) => { put(next); checkNow() }, () => showNotice('The reminder could not be saved. Try again.'))
   }
 }
 

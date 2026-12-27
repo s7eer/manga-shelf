@@ -158,18 +158,18 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
     setStatus(result.value)
     setToken('')
     onConnected()
-    report(`Connected as ${result.value.userName ?? 'your AniList account'}.`, true)
+    report(`Signed in as ${result.value.userName ?? 'your AniList account'}.`, true)
   })
 
   const disconnect = () => run(async () => {
     setStatus(await window.mangaShelf.disconnectAniList())
     setToken('')
-    report('Disconnected.', true)
+    report('Signed out.', true)
   })
 
   const syncLine = status?.connected
     ? status.lastSyncError === 'unauthorized'
-      ? 'AniList did not accept the saved login. Disconnect and connect again to resume syncing.'
+      ? 'AniList did not accept the saved sign-in. Sign out and sign in again to resume syncing.'
       : status.pendingSync > 0
         ? `${plural(status.pendingSync, 'progress update')} waiting to sync${status.lastSyncError === 'offline' ? ' — you are offline' : ''}.`
         : status.lastSyncedAt
@@ -199,13 +199,13 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
         </div>
       </div>
       <p className="micro" data-testid="anilist-status">
-        {status === null ? '' : status.connected ? `Connected as ${status.userName ?? 'your AniList account'}.` : 'Not connected.'}
-        {status && !status.secureStorage ? " This computer can't store the login securely, so AniList sync can't be used." : ''}
+        {status === null ? '' : status.connected ? `Signed in as ${status.userName ?? 'your AniList account'}.` : 'Not signed in.'}
+        {status && !status.secureStorage ? " This computer can't store the sign-in securely, so AniList sync can't be used." : ''}
       </p>
       {status?.connected ? (
         <div className="settings-row">
           <button type="button" className="reader-control" onClick={() => void disconnect()} disabled={busy} data-testid="anilist-disconnect">
-            Disconnect
+            Sign out
           </button>
           <span className="micro" data-testid="anilist-pending">{syncLine}</span>
         </div>
@@ -221,7 +221,7 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
             onChange={(event) => setToken(event.target.value)} />
           <div className="settings-row">
             <button type="button" className="reader-control" onClick={() => void connect()} disabled={busy || !token.trim()} data-testid="anilist-connect">
-              Connect AniList
+              Sign in to AniList
             </button>
           </div>
         </>

@@ -115,7 +115,7 @@ export function whenOf(work: CalendarWork, pages: PagesFacts, now: number, zone?
 
   const count = work.chapters ? `, ${work.chapters} chapter${work.chapters === 1 ? '' : 's'}` : ''
   if (work.status === 'FINISHED') return without('finished', `Finished${count}`)
-  if (work.status === 'CANCELLED') return without('stopped', `Stopped for good${count}`)
+  if (work.status === 'CANCELLED') return without('stopped', `Cancelled${count}`)
   if (work.status === 'NOT_YET_RELEASED') return { ...without('ahead', ''), ...beginning(work.begins, today, zone) }
   const from = magazineOf(work, pages)
   const key = work.native ? nativeKey(work.native) : ''
@@ -159,7 +159,7 @@ export function whenOf(work: CalendarWork, pages: PagesFacts, now: number, zone?
   }
   if (own?.open) {
     const before = own.came ? `The last one came out on ${dateWords(dayHere(startInTokyo(own.came, own.hour), zone), today)}` : noted
-    return { ...without('open', [`No day for the next chapter yet on ${place!.name}`, before].filter(Boolean).join('. '), !own.came && !!last), place, source: own.source }
+    return { ...without('open', [`No release day yet for the next chapter on ${place!.name}`, before].filter(Boolean).join('. '), !own.came && !!last), place, source: own.source }
   }
 
   // 3. The next issue of its magazine.

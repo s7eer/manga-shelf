@@ -232,11 +232,11 @@ export class SettingsStore {
   takeNotice(): string | undefined {
     if (this.restored) {
       this.restored = false
-      return 'A different file was in place of your settings. The latest good copy was restored.'
+      return 'A different settings file was found. The latest good copy was restored.'
     }
     if (!this.lost) return undefined
     this.lost = false
-    return 'Your settings were damaged and are back to how they were at first. Choose your folders again in Settings, Library.'
+    return 'Your settings were damaged and were reset. Choose your folders again in Settings › Library.'
   }
 
   get(): AppSettings {
@@ -537,7 +537,7 @@ export class SettingsStore {
     anilistToken: string | null = this.anilistToken ?? null,
     others?: CarriedFields
   ): AppSettings {
-    if (this.blocked) throw new Error('Settings are temporarily unavailable because the settings file is in use.')
+    if (this.blocked) throw new Error('Settings are unavailable right now because another program is using the settings file.')
     const whole = structuredClone(next)
     this.carried.putBack(whole)
     others?.putBack(whole)

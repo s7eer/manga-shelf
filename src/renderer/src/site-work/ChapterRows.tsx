@@ -112,7 +112,7 @@ interface RowProps extends Pick<RowFacts, 'isSilent' | 'onOpen' | 'onDownload' |
 const Row = memo(function Row({ row, state, pagesDone, pagesTotal, error, day, isSilent, isBegun, isAsked, left, onOpen, onDownload, onMore }: RowProps) {
   const { chapter, number, name, isRead, isNext, isCovered } = row, label = number ? `Chapter ${number}` : name ?? 'Chapter'
   const locked = chapter.locked === true && (state === null || state === 'error'), waits = isSilent && state !== 'done' && state !== 'ready'
-  const words = left ? <PlaceLeft inside={left} /> : waits ? 'Waits' : isRead ? <b className="chapter-check" aria-label="read">&#10003;</b> : state ? null : isNext ? (isBegun ? 'Resume' : 'Next') : locked ? null : day
+  const words = left ? <PlaceLeft inside={left} /> : waits ? 'Waiting' : isRead ? <b className="chapter-check" aria-label="read">&#10003;</b> : state ? null : isNext ? (isBegun ? 'Resume' : 'Next') : locked ? null : day
   return (
     <li
       className={`source-chapter${isRead ? ' is-read' : ''}${isNext ? ' is-current' : ''}${isCovered ? ' is-covered' : ''}${waits ? ' is-waiting' : ''}${isAsked ? ' is-asked' : ''}${state ? ' is-kept' : ''}`}

@@ -59,10 +59,10 @@ describe('what is said before a work moves', () => {
 
   it('what goes along, and what is more there', () => {
     expect(say({ read: 117, bookmarks: 2, saved: 1, more: range(121, 180).map((n) => listed(n)) }, { looks: true })).toEqual({
-      along: 'Your place, 117 read chapters, 2 bookmarks, 1 saved chapter, covers and volumes',
+      along: 'Your reading progress, 117 read chapters, 2 bookmarks, 1 saved chapter, covers and volumes',
       more: '60 chapters: 121–180'
     })
-    expect(say({}).along).toBe('Your place')
+    expect(say({}).along).toBe('Your reading progress')
     // A long row of names says less than how many there are.
     expect(say({ more: range(1, 9).map((n) => listed(null, `Magazine version ${n}`)) }).more).toBe('9 chapters')
     // Nobody has begun it: there is no place.
@@ -70,7 +70,7 @@ describe('what is said before a work moves', () => {
     expect(say({ begun: false })).toEqual({})
   })
   it('what is not there, and that it is not lost', () => {
-    expect(say({ gone: [chapter(10.5), chapter(12)], goneRead: 2, goneBookmarks: 1 }).gone).toBe('10.5 and 12. 2 read marks and 1 bookmark are kept.')
+    expect(say({ gone: [chapter(10.5), chapter(12)], goneRead: 2, goneBookmarks: 1 }).gone).toBe('10.5 and 12. 2 read chapters and 1 bookmark are kept.')
     expect(say({ gone: [chapter(12)], goneBookmarks: 1 }).gone).toBe('12. 1 bookmark is kept.')
     expect(say({ goneBookmarks: 1 }).gone).toBe('1 bookmark is kept.')
     // Nobody opened them: there is nothing to keep.
@@ -79,9 +79,9 @@ describe('what is said before a work moves', () => {
   })
   it('what else is good to know', () => {
     expect(say({}, { twin: 'chapter 130', goesOn: 'chapter 130', language: 'English', waiting: 3 })).toEqual({
-      along: 'Your place', twin: 'You read it there up to chapter 130. Both become one, at chapter 130.', language: 'English', waiting: '3 waiting chapters come from there'
+      along: 'Your reading progress', twin: 'You read it there up to chapter 130. The two series become one, starting at chapter 130.', language: 'English', waiting: '3 waiting chapters come from there'
     })
-    expect(say({}, { twin: null }).twin).toBe('It is in your library from there. Both become one.')
+    expect(say({}, { twin: null }).twin).toBe('It is in your library from there. The two series become one.')
   })
 })
 

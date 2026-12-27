@@ -79,7 +79,7 @@ await app.close()
 /* ---------- the chapter comes while the app is closed ---------- */
 later(); chapters = 4; looks = 0
 await start()
-ok(await until(async () => (await told()).length === 1) && (await told())[0] === 'Sword Bee: Chapter 4 is here, on Hazelwood', `opened again before its six hours are over it looks at the site at once, and tells the number and not the name: ${await told()}`)
+ok(await until(async () => (await told()).length === 1) && (await told())[0] === 'Sword Bee: Chapter 4 is out on Hazelwood', `opened again before its six hours are over it looks at the site at once, and tells the number and not the name: ${await told()}`)
 ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 4 is here'))), 'in the app too')
 await nap(1500)
 ok((await notes()).length === 1, `and there is no second note about "new chapters on your sites" (${(await notes()).join(' | ')})`)
@@ -141,7 +141,7 @@ ok(await until(() => back() === 9) && await nap(2500).then(told).then((all) => a
 await app.close()
 later(); chapters = 10
 await start(watched)
-ok(await until(async () => (await told()).length > 0) && (await told()).join() === 'Sword Bee: Chapter 10 is here, on Hazelwood', `the next chapter is told, once: ${await told()}`)
+ok(await until(async () => (await told()).length > 0) && (await told()).join() === 'Sword Bee: Chapter 10 is out on Hazelwood', `the next chapter is told, once: ${await told()}`)
 ok(errors.length === 0, `no errors in the window ${errors.join(' | ')}`)
 await app.close()
 await fake.close()

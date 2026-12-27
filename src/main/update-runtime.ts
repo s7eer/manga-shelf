@@ -102,7 +102,7 @@ export function createUpdateRuntime(options: {
     }
   }
   const unavailableReason = app.isPackaged
-    ? 'Update checks aren’t set up in this build.'
+    ? 'Update checks are not set up in this version.'
     : 'Update checks are available in a packaged build.'
   const updates = new Updates({ currentVersion, automatic, portable, updater, unavailableReason, startupDelayMs, onChange })
 

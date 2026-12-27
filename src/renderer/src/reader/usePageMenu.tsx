@@ -175,7 +175,7 @@ export function usePageMenu(options: Options): { menu: ReactNode; onContextMenu(
       ...(cover ? [{ testId: 'page-cover', label: `Use as cover of ${inSentence(cover.called)}`, run: attempt(async () => {
         const { seriesId, volume, called } = cover
         setCustomCover(seriesId, volume, await window.mangaShelf.coverFromPicture(seriesId, volume, await encode(await compose(seen), 'image/jpeg')))
-        return `This is the cover of ${inSentence(called)} now.`
+        return `This is now the cover of ${inSentence(called)}.`
       }) }] : []),
       { testId: 'page-rotate', apart: true, label: 'Rotate page', run: () => turning.turn({ page, chapter }) },
       ...(turning.isTurned({ page, chapter }) ? [{ testId: 'page-put-back', label: 'Put it back', run: () => turning.putBack({ page, chapter }) }] : []),

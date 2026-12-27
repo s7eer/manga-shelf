@@ -395,7 +395,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           setReady(true)
         }).catch(fail)
       } else {
-        fail(new Error('Manga Shelf could not start properly because a required part is missing. Please reinstall the app.'))
+        fail(new Error('Manga Shelf could not start because a required file is missing. Install the app again.'))
       }
       return () => { cancelled = true }
     }
@@ -520,7 +520,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       void runSave()
       await sleep(50)
     }
-    if (!blocked.current && savedRevision.current !== revision.current) throw new Error('Your latest changes could not be saved, so nothing was changed.')
+    if (!blocked.current && savedRevision.current !== revision.current) throw new Error('Your latest changes could not be saved, so nothing was changed. Try again.')
   }, [runSave])
 
   const replaceLibrary = useCallback(async (put: () => Promise<void>) => {
@@ -924,9 +924,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     async refreshAniList(seriesId, options) {
       const series = latest.current.series.find((entry) => entry.id === seriesId)
       if (!series) return { applied: false, message: 'This series is no longer in your library.' }
-      if (!hasBackend()) return { applied: false, message: 'AniList looks up online, which needs the desktop app.' }
+      if (!hasBackend()) return { applied: false, message: 'AniList info needs the desktop app.' }
       // A novel often has the title of its manga: AniList would answer with the wrong work.
-      if (isNovel(series)) return { applied: false, message: 'AniList is only asked about manga.' }
+      if (isNovel(series)) return { applied: false, message: 'AniList info is only for manga.' }
       const query = { ...aniListQuery(series), force: options?.force === true }
       let result
       try {
@@ -948,8 +948,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         const { cover, ...metadata } = result.value.match
         applyAniListInfo(seriesId, metadata, cover)
-        if (options?.announce) showNotice('AniList info updated.')
-        return { applied: true, message: 'AniList info updated.' }
+        if (options?.announce) showNotice('AniList info saved.')
+        return { applied: true, message: 'AniList info saved.' }
       }
       if (result.value.candidates.length) {
         if (options?.announce) {
@@ -961,7 +961,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
         return { applied: false, message: 'Choose the right AniList entry.' }
       }
-      if (options?.announce) showNotice(`AniList: no manga entry found for ${series.title}.`)
+      if (options?.announce) showNotice(`No AniList entry found for ${series.title}.`)
       return { applied: false, message: 'No AniList entry found for this title.' }
     },
     syncAniListProgress() {
@@ -1516,7 +1516,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       })
       if (choice === null) {
         unanswered.current.set(question, whole)
-        showNotice(`“${event.name}” was not added. You are asked again the next time Manga Shelf starts.`, [
+        showNotice(`“${event.name}” was not added. Manga Shelf will ask again the next time it starts.`, [
           { label: 'Choose now', run: () => {
             const waiting = unanswered.current.get(question)
             if (!waiting) return
@@ -1556,7 +1556,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (added > 0 && !(created && event.initial)) tellArrivals(seriesId, added)
     if (editions > 0 && !event.initial) {
       const title = latest.current.series.find((series) => series.id === seriesId)?.title ?? event.name
-      showNotice(`${editions === 1 ? 'A chapter' : `${editions} chapters`} of ${title} ${editions === 1 ? 'was' : 'were'} there already. The new ${editions === 1 ? 'copy is kept as an edition of it' : 'copies are kept as editions of them'}.`)
+      showNotice(`${editions === 1 ? 'A chapter' : `${editions} chapters`} of ${title} ${editions === 1 ? 'was' : 'were'} already there. The new ${editions === 1 ? 'copy is saved as an edition of it' : 'copies are saved as editions of them'}.`)
     }
   }, [actions, addDownloadedSeries, askDownloadMatch, lostBefore, takeSaved, tellArrivals, update])
 
@@ -1617,7 +1617,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       isShelved(series) && series.chapters.length > 0 && (volumesWithoutCover(withCoversHere(series)).length > 0 || needsSplit(series))
     )
     if (!targets.length) {
-      showNotice('Online info: every series already has covers and volume splits.')
+      showNotice('Online info: every series already has covers and volumes.')
       return
     }
     bulkRunning.current = true
@@ -1653,8 +1653,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       } finally {
         bulkRunning.current = false
         setBulkLookup({ running: false, done, total: targets.length, updated, review })
-        const parts = [updated ? `${updated} series updated` : 'No series updated']
-        if (review) parts.push(`${review} need review`)
+        const parts = [updated ? `${updated} series got new info` : 'No new info']
+        if (review) parts.push(`${review} ${review === 1 ? 'needs' : 'need'} review`)
         if (slowedDown) parts.push(`${targets.length - done} left for later`)
         if (slowedDown) parts.push('ComicVine asked us to slow down')
         const reviewId = firstReview

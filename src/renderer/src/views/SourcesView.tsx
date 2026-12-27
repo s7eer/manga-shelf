@@ -59,7 +59,7 @@ export function SourcesView({ initialSourceId, find, openMissing = false }: { in
     replace({ name: 'sources' })
   }, [isGone]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (openMissing) { dialogs.openMissing(); replace({ name: 'sources' }) } }, [openMissing]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!hasBackend()) return <p className="boot-status">Sources need the desktop app.</p>
+  if (!hasBackend()) return <p className="boot-status">Sites need the desktop app.</p>
   return (
     <>
       {sources.length ? <SitesPage sources={sources} initialSourceId={isGone ? undefined : initialSourceId} find={find} dialogs={dialogs} whenAdded={whenAdded} /> : !loading && <FirstSite dialogs={dialogs} find={find} />}
@@ -142,7 +142,7 @@ function SitesPage({ sources, initialSourceId, find, dialogs: { add, save, openF
   const when = wall.since ? momentWords(wall.since, now) : undefined, silent = alone && !offline && states.get(alone.id)?.state === 'silent' ? states.get(alone.id)! : null
   const button = query ? some && <button type="button" className="reader-control" data-testid="all-sites" onClick={() => search(query, true)}>All sites</button>
     : offline ? <button type="button" className="button" data-testid="sites-again" onClick={() => { tried.current = true; void window.mangaShelf.refreshFeed() }}>Try again</button>
-    : (wall.late > 0 || wall.ownLate) && !wall.waiting && <button type="button" className="button" data-testid="new-works" onClick={anew}>New works</button>
+    : (wall.late > 0 || wall.ownLate) && !wall.waiting && <button type="button" className="button" data-testid="new-works" onClick={anew}>New series</button>
   return (
     <div className="sites">
       <div className="sites-top">
@@ -161,7 +161,7 @@ function SitesPage({ sources, initialSourceId, find, dialogs: { add, save, openF
           <>
             {alone && silent && <SiteTrouble site={alone} trouble={silent.trouble ?? { message: 'The site could not be reached.' }} offer={offers.get(alone.id)} onAgain={() => void window.mangaShelf.refreshFeed([alone.id])} onMove={(address) => move(alone, address)} onList={openList} />}
             <SinceRow {...{ wall, own, facts, room, when, open }} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} />
-            <section className="sites-wall" aria-label="Works" data-testid="sites-wall">
+            <section className="sites-wall" aria-label="Series" data-testid="sites-wall">
               {(!wall.ready || wall.days.length > 0 || choice.order === 'popular') && <OrderSwitch order={choice.order} onChoose={(order) => choose({ ...choice, order })} />}
               <Wall key={key} {...{ wall, facts, room, when, open }} atOf={own.at} more={feed?.more ?? wall.ready} said={hasLine(wall)} focusKey={heldKey() ?? entry.focusKey} onOpen={openStrip} onMenu={openMenu} onRest={openPlate} onFurther={further} />
               {wall.ready && !wall.days.length && !wall.best.length && !silent && !offline && <p className="source-state-title">{noWorksWords(sources, choice)}</p>}

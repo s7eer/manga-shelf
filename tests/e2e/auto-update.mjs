@@ -196,7 +196,7 @@ try {
     () => app.evaluate(() => globalThis.updateSaveButtons),
     'Restart now did not show the quit-time save dialog'
   )
-  assert.deepEqual(saveButtons, ['Retry', 'Keep the app open', 'Quit without saving'])
+  assert.deepEqual(saveButtons, ['Try again', 'Keep the app open', 'Quit without saving'])
   assert.equal(existsSync(installerMarker), false)
   console.log('PASS  Restart now waits for a failed final save to be resolved')
 
@@ -206,7 +206,7 @@ try {
   app = undefined
   assert.deepEqual(JSON.parse(readFileSync(installerMarker, 'utf8')), { restart: true })
   assert.equal(JSON.parse(readFileSync(libraryFile, 'utf8')).progress['update-test-series'].page, 4)
-  console.log('PASS  Retry saves reading progress before the updater installs and relaunches')
+  console.log('PASS  Try again saves reading progress before the updater installs and relaunches')
   rmSync(installerMarker)
 
   const previousDownloads = installerRequests

@@ -56,16 +56,16 @@ describe('Real-ESRGAN stderr progress parser', () => {
   })
 
   it('explains failed runs in plain language', () => {
-    expect(describeUpscalerFailure('find_blob failed: missing model', 1)).toMatch(/models are missing.*Install Manga Shelf again/)
+    expect(describeUpscalerFailure('find_blob failed: missing model', 1)).toMatch(/model files are missing.*Install Manga Shelf again/)
     expect(describeUpscalerFailure('something odd happened', 3)).toContain('something odd happened')
-    expect(describeUpscalerFailure('', 3)).toContain('exit code 3')
+    expect(describeUpscalerFailure('', 3)).toContain('code 3')
   })
 
   it('says the same truth to everybody whose PC has no Vulkan, whoever made its graphics card', () => {
     // What the real tool prints, and how Windows ends it before its first line where vulkan-1.dll is missing (Node may give the code with a sign).
     const said = [describeUpscalerFailure('vkCreateInstance failed -9', 255), describeUpscalerFailure('', 3221225781), describeUpscalerFailure('', -1073741515)]
     expect(new Set(said).size).toBe(1)
-    expect(said[0]).toMatch(/Vulkan/)
+    expect(said[0]).toMatch(/graphics card/)
     expect(said[0]).toMatch(/NVIDIA, AMD or Intel/)
     // The window shows a longer one, or one with a path in it, as "Something went wrong".
     expect(describeError(new Error(said[0]))).toBe(said[0])
@@ -232,7 +232,7 @@ describe('upscaler engine with a fake executable', () => {
     const events: UpscaleProgress[] = []
     const status = await makeEngine(events, { executable: join(root, 'missing', UPSCALER_EXE) }).detectUpscaler()
     expect(status.available).toBe(false)
-    expect(status.reason).toMatch(/upscaler is missing/)
+    expect(status.reason).toMatch(/Upscaling is missing/)
   })
 
   it('upscales pages in order, keeps names, and survives a bad page', async () => {
@@ -267,7 +267,7 @@ describe('upscaler engine with a fake executable', () => {
     writeFileSync(empty, '')
     const result = await makeEngine(events).start({ id: 'unreadable', inputs: [good, words, empty, bad], outputDir: join(root, 'out-unreadable'), model: 'realesr-animevideov3', scale: 2, format: 'jpg' })
     expect(result.files.map(({ ok, unreadable }) => [ok, unreadable ?? false])).toEqual([[true, false], [false, true], [false, true], [false, false]])
-    expect(result.files[1].error).toBe('page-2.jpg is damaged, or no picture.')
+    expect(result.files[1].error).toBe('page-2.jpg is damaged or not a picture.')
     expect(events.filter((event) => event.attempt).map((event) => event.fileIndex)).toEqual([3])
     expect(result.error).toBeUndefined()
   })

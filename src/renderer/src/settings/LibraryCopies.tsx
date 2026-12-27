@@ -48,13 +48,13 @@ export function LibraryCopyList() {
         <div className="set-folder" key={copy.id} data-testid="library-copy" data-why={copy.why}>
           <div>
             <p className="set-copy-day">{dayOf(copy.savedAt)}, {timeOf(copy.savedAt)}</p>
-            <p className="micro">{manyOf(copy.works, 'work')} &#183; {manyOf(copy.chapters, 'chapter')} &#183; {WHY[copy.why]}</p>
+            <p className="micro">{copy.works.toLocaleString('en-US')} series &#183; {manyOf(copy.chapters, 'chapter')} &#183; {WHY[copy.why]}</p>
           </div>
           {copy.open ? <p className="micro set-copy-open" data-testid="library-copy-open">Open now</p> : chosen !== copy.id
             ? <button type="button" className="reader-control small" disabled={saving} data-testid="library-copy-choose" onClick={() => setChosen(copy.id)}>Go back to this</button>
             : (
               <div className="set-confirm" role="group" aria-label="Confirm going back to this copy">
-                <p>Your shelf, places and marks will be as they were then. What you have now is kept as a copy.</p>
+                <p>Your library, reading progress and bookmarks will be as they were then. What you have now is kept as a copy.</p>
                 <div className="set-check">
                   <button type="button" className="button" disabled={saving} data-testid="library-copy-confirm" onClick={() => void goBack(copy)}>{saving ? 'Going back…' : 'Go back'}</button>
                   <button type="button" className="reader-control" disabled={saving} onClick={() => setChosen(null)}>Cancel</button>

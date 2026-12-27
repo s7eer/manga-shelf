@@ -54,9 +54,9 @@ const OpenedContext = createContext<OpenedValue | null>(null)
 /** The name of a file inside a line. Its ending stays at the right, also behind an Arabic name. */
 const fileName = (name: string): string => `\u2066${name}\u2069`
 const leftOut = ([first, ...others]: OpenProblem[]): string => {
-  if (!others.length) return `${fileName(first.name)} was left out. ${first.message}`
+  if (!others.length) return `${fileName(first.name)} could not be opened. ${first.message}`
   const more = others.length > 2 ? ` and ${others.length - 2} more` : ''
-  return `${others.length + 1} files were left out: ${[first, ...others].slice(0, 3).map(({ name }) => fileName(name)).join(', ')}${more}.`
+  return `${others.length + 1} files could not be opened: ${[first, ...others].slice(0, 3).map(({ name }) => fileName(name)).join(', ')}${more}.`
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => { window.setTimeout(done, ms) })

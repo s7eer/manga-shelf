@@ -809,7 +809,7 @@ try {
   ok((await page.textContent('[data-testid=found-chapters]')).includes('4998 chapters found, the first 200 are shown'), 'the page of the novel finds chapters too')
   await openSeriesSettings(page)
   await page.click('#settings-dialog button:has-text("Remove from library")')
-  await page.click('#settings-dialog button:has-text("Confirm remove")')
+  await page.click('#settings-dialog button:has-text("Remove series")')
   await page.waitForTimeout(500)
   ok(await page.locator('[data-focus-key="series-endless"]').count() === 0, 'a novel can be removed, after one question')
 } catch (error) {

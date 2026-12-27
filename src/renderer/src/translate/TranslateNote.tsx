@@ -19,12 +19,12 @@ export function TranslateNote({ translation: t }: { translation: TranslationCont
       </>}
       {t.note === 'already' && <>
         <p><strong>This chapter seems to be in Arabic already</strong></p>
-        <p>Translating it would still cost usage.</p>
+        <p>It would still count toward your usage.</p>
       </>}
       {t.note === 'busy' && <p>Another chapter is still being translated. This one can start when it is done.</p>}
       {t.note === 'failed' && <p>{t.message}</p>}
       {t.note === 'failed' && t.limited && t.status && <>
-        <p>You can wait, or go on with the other one:</p>
+        <p>You can wait, or switch to the other one:</p>
         <TranslatorPicker status={t.status} onChoose={t.choose} />
       </>}
       {t.note === 'setup' && <>

@@ -38,7 +38,7 @@ describe('a site that has moved', () => {
 
   it('says so for its list, its search, a work and a chapter', async () => {
     const site = service((path) => `${menu('https://new.com')}${path.includes('chapter') ? '<a href="https://new.com/manga/solo/">Solo</a><p>one moment</p>' : `<h1>Solo</h1>${work('https://new.com')}<a href="https://new.com/manga/solo/chapter-1/">Chapter 1</a>`}`)
-    const moved = { ok: false, error: 'moved', movedTo: 'https://new.com', message: 'Its address leads to new.com now. Give it the new one in Sites: what you follow there stays.' }
+    const moved = { ok: false, error: 'moved', movedTo: 'https://new.com', message: 'This site has a new address now: new.com. Add it in Sites; the series you follow there stay.' }
     expect(await site.browse('custom:old.com', 1)).toEqual(moved)
     expect(await site.search('custom:old.com', 'solo')).toEqual(moved)
     expect(await site.details('custom:old.com', 'https://old.com/manga/solo/')).toEqual(moved)

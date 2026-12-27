@@ -6,8 +6,8 @@ import { useSourceList } from '../state/sources'
 import { useMissingSites } from './missing'
 
 const WHY: Record<Why, string> = {
-  earlier: 'Manga Shelf brings no sites of its own any more.',
-  damaged: 'The list of your sites was damaged and could not be restored.'
+  earlier: 'Manga Shelf no longer has built-in sites.',
+  damaged: 'Your saved sites were damaged and could not be restored.'
 }
 
 export function SitesLeft({ why, onLeave }: { why: Why; onLeave(): void }) {
@@ -17,7 +17,7 @@ export function SitesLeft({ why, onLeave }: { why: Why; onLeave(): void }) {
   if (!length) return null
   return (
     <div className="app-notice" role="status" aria-live="polite" data-testid="sites-left">
-      <span>{WHY[why]} Add {length === 1 ? 'the site' : `the ${length} sites`} of your works, and they go on where you were.</span>
+      <span>{WHY[why]} Add {length === 1 ? 'the site' : `the ${length} sites`} of your series, and they go on where you left off.</span>
       <button type="button" className="reader-control small" onClick={() => { navigate({ name: 'sources', missing: true }); onLeave() }}>{length === 1 ? 'Add it…' : 'Add them…'}</button>
       <button type="button" className="icon-button" aria-label="Dismiss" onClick={onLeave}>&#215;</button>
     </div>

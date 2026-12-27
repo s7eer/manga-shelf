@@ -236,7 +236,7 @@ ok(readdirSync(folder).filter((name) => !name.startsWith('.')).sort().join() ===
 await shot(page, 'follow-3-work')
 await page.click('.rail-item:has-text("Downloads")')
 await page.waitForSelector('#source-downloads-dialog[open]')
-ok(/something else than a picture for page 3/.test(await words(page, '.dl-error')), `the reason is a sentence: ${await words(page, '.dl-error')}`)
+ok(/something other than a picture for page 3/.test(await words(page, '.dl-error')), `the reason is a sentence: ${await words(page, '.dl-error')}`)
 await shot(page, 'follow-4-failed')
 broken = ''
 seen.length = 0

@@ -50,7 +50,7 @@ await page.waitForSelector('.source-reader-stage', { timeout: 45000 })
 await imagesLoaded()
 // A manhwa opens as a strip: this suite looks at the pages.
 await page.waitForTimeout(3000)
-if (await page.locator('.vertical-pages').count()) await page.click('[aria-label=Layout] button:has-text("Spread")')
+if (await page.locator('.vertical-pages').count()) await page.click('[aria-label=Layout] button:has-text("Double page")')
 await page.waitForFunction(() => !!document.querySelector('#spread'), null, { timeout: 20000 })
 
 // 2) The same toolbar and bottom bar as the library reader.
@@ -148,7 +148,7 @@ await page.waitForFunction(() => [...document.querySelectorAll('.vpage .source-r
 ok(await page.locator('.strip-chapter').first().locator('.vpage').count() === total, `vertical mode lays out all ${total} pages`)
 ok(await page.locator('.vpage .source-reader-image').count() > 0, 'vertical pages show the chapter images')
 await shot(page, 'web-reader-vertical')
-await page.click('[aria-label=Layout] button:has-text("Spread")')
+await page.click('[aria-label=Layout] button:has-text("Double page")')
 await page.waitForTimeout(400)
 
 // 11) Chapter navigation: the list of chapters, and reading past the last page.

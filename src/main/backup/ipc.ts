@@ -115,7 +115,7 @@ export function registerBackup(ipcMain: IpcMain, { stores, window, documents, pa
     if (typeof folder !== 'string' || !folder) throw new BackupError('No folder was chosen.')
     const target = resolve(folder)
     const inWork = library.load().library.series.some(({ web, rootPath }) => !web && (resolve(rootPath) === target || isPathInside(resolve(rootPath), target)))
-    if (inWork) throw new BackupError('Choose a folder outside your manga folders. Nothing is ever written inside them.')
+    if (inWork) throw new BackupError('Choose a folder outside your series folders. Nothing is ever written inside them.')
     latest = readChoices(choices)
     return weekly.choose(target, { onProgress: tell })
   }))

@@ -177,7 +177,7 @@ describe('the sentence', () => {
   it('says finished, stopped, on a break and not out yet', () => {
     expect(say(work({ status: 'FINISHED', chapters: 271 }))).toBe('Finished, 271 chapters')
     expect(say(work({ status: 'FINISHED', chapters: 1 }))).toBe('Finished, 1 chapter')
-    expect(say(work({ status: 'CANCELLED' }))).toBe('Stopped for good')
+    expect(say(work({ status: 'CANCELLED' }))).toBe('Cancelled')
     expect(say(work({ status: 'HIATUS' }))).toBe('On a break')
     expect(say(work({ resting: true, days: daysBack('2026-10-18', 29) }))).toBe('On a break. Last translated on 18 October')
   })

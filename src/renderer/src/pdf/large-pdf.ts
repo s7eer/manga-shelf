@@ -13,7 +13,7 @@ export async function checkLargePdf(total: number, piece: (begin: number, endInc
   if (total > MOST_BYTES) throw new Error('This PDF is too large to open (more than 8 GB).')
   if (total <= SEARCHED_BYTES) return
   const end = new TextDecoder('latin1').decode(await piece(total - END_BYTES, total - 1))
-  if (!end.includes('startxref')) throw new Error('This PDF is not complete: its end is missing. Download it again.')
+  if (!end.includes('startxref')) throw new Error('This PDF is incomplete. Download it again.')
 }
 
 /** A PC with little memory has no room for one that others can open. */

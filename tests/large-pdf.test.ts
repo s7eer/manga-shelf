@@ -17,7 +17,7 @@ describe('a large PDF', () => {
     await checkLargePdf(900 * MB, ending('startxref\n1\n%%EOF', 40_000))
   })
   it('without its end is not searched through', async () => {
-    await expect(checkLargePdf(300 * MB, ending(''))).rejects.toThrow('This PDF is not complete: its end is missing. Download it again.')
+    await expect(checkLargePdf(300 * MB, ending(''))).rejects.toThrow('This PDF is incomplete. Download it again.')
   })
   it('of a common size is left to pdf.js, which can still find the pages of a damaged one', async () => {
     const read = ending('')

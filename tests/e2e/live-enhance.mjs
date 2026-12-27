@@ -142,7 +142,7 @@ try {
   await until(() => allEnhanced(page), 'visible pages enhanced')
   ok(true, `enhanced image appears for the visible pages ${firstVisible.join(',')}`)
   ok(await page.getAttribute('#enhance-status', 'data-state') === 'enhanced', 'status chip says Enhanced')
-  ok((await page.textContent('#enhance-status')).trim() === 'Enhanced', 'chip text is "Enhanced"')
+  ok((await page.textContent('#enhance-status')).trim() === 'Upscaled', 'chip text is "Upscaled"')
   ok(await page.evaluate(() => [...document.querySelectorAll('#spread .page-button:not(.end-card)')].every((b) => b.querySelector('.page-host canvas'))),
     'the normal page canvas stays underneath the enhanced copy')
   await until(() => cached().length >= firstVisible.length + 2, 'look-ahead pages cached')
@@ -186,7 +186,7 @@ try {
   await page.waitForSelector('.vpage')
   await until(() => page.evaluate(() => document.querySelectorAll('.vpage .page-enhance[data-state="ready"] img').length > 0), 'vertical pages enhanced', 30_000)
   ok(true, 'vertical mode shows enhanced pages')
-  await page.click('button:has-text("Spread")')
+  await page.click('button:has-text("Double page")')
   await rendered(page)
 
   // 6) Toggle off: normal pages only; the setting is cleared.
@@ -273,7 +273,7 @@ try {
   await openChapter(page, '2')
   await rendered(page)
   await until(async () => (await page.getAttribute('#enhance-status', 'data-state').catch(() => null)) === 'original', 'failure chip', 20_000)
-  ok(true, 'a failed page falls back to the normal page ("Not enhanced")')
+  ok(true, 'a failed page falls back to the normal page ("Not upscaled")')
   ok(await page.locator('#spread .page-enhance img').count() === 0, 'no enhanced image after a failure')
   for (let i = 0; i < 2; i++) {
     await page.keyboard.press('ArrowLeft')
@@ -282,7 +282,7 @@ try {
   await rendered(page)
   ok(!(await page.isVisible('[data-testid=reader-render-error]')), 'reading continues without an error banner')
   await page.waitForTimeout(DELAY_MS + 500)
-  const notices = await page.locator('[data-testid=notice]', { hasText: 'Enhance could not' }).count()
+  const notices = await page.locator('[data-testid=notice]', { hasText: 'Upscaling could not' }).count()
   ok(notices === 1, `exactly one small notice about the failure (${notices})`)
   rmSync(FAIL, { force: true })
   await app.close()
@@ -293,7 +293,7 @@ try {
   await page.click('#resume')
   await page.waitForSelector('#enhance-toggle[disabled]', { timeout: 20_000 })
   const reason = await page.getAttribute('#enhance-toggle', 'title')
-  ok(/models are missing/i.test(reason ?? ''), `toggle disabled with the reason: "${reason}"`)
+  ok(/model files are missing/i.test(reason ?? ''), `toggle disabled with the reason: "${reason}"`)
   ok(await page.locator('#enhance-status').count() === 0, 'no chip without an upscaler')
   await rendered(page)
   ok(await page.locator('#spread .page-enhance img').count() === 0, 'pages read normally without an upscaler')

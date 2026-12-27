@@ -113,7 +113,7 @@ export function Lead({ resume, now, size }: { resume: ResumeInfo; now: number; s
           </button>
           <p>
             <b><bdi id="hero-details">{place.chapter}</bdi>{step !== 'done' && <>, <span id="hero-page">{place.inside}</span></>}</b>
-            <span id="hero-when">{{ start: closed || 'New on your shelf', resume: closed, next: closed && `Up next. ${closed}`, done: 'You have read every chapter here' }[step]}</span>
+            <span id="hero-when">{{ start: closed || 'New in your library', resume: closed, next: closed && `Up next. ${closed}`, done: 'You have read every chapter here' }[step]}</span>
           </p>
         </div>
       </div>

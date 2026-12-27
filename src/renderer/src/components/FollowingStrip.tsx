@@ -129,7 +129,7 @@ export function FollowingStrip() {
     <section className="recent following" aria-labelledby="following-title">
       <div className="following-head">
         <h2 className="eyebrow recent-title" id="following-title">Currently following</h2>
-        <span className="micro following-count">{pad(followed.length)} {followed.length === 1 ? 'work' : 'works'}</span>
+        <span className="micro following-count">{pad(followed.length)} series</span>
         {tabs}
         {overflow && (
           <button

@@ -59,8 +59,8 @@ describe('what counts in a list', () => {
     const found = listed([{ ...MOON, id: 7, name: '\u202e\u200b', language: 'fr', pictures: ['com', '10.0.0.1', 'https://a.example', 7, 'cdn.example'], recipe: { ...recipe, serach: '/x', zone: 'noon', novels: false, list: '/all' } }])
     expect(found.sites).toEqual([{ id: 'custom:paper-moon.example', baseUrl: MOON.baseUrl, pictures: ['cdn.example'], recipe: { ...recipe, list: null } }])
     expect(found.skipped).toEqual([
-      'paper-moon.example: “7” is no id, so it goes by its address', 'paper-moon.example: its name cannot be read', 'paper-moon.example: “fr” is no language here: ar, en or multi',
-      'paper-moon.example: “com” is no host for pictures', 'paper-moon.example: “10.0.0.1” is no host for pictures', 'paper-moon.example: “https://a.example” is no host for pictures', 'paper-moon.example: “7” is no host for pictures',
+      'paper-moon.example: “7” is not an id, so the site goes by its address', 'paper-moon.example: its name cannot be read', 'paper-moon.example: “fr” is not a language here: use ar, en or multi',
+      'paper-moon.example: “com” is not a host for pictures', 'paper-moon.example: “10.0.0.1” is not a host for pictures', 'paper-moon.example: “https://a.example” is not a host for pictures', 'paper-moon.example: “7” is not a host for pictures',
       'paper-moon.example: “list”, “serach”, “zone” in its recipe cannot be used'
     ])
   })
@@ -75,17 +75,17 @@ describe('what counts in a list', () => {
   it('two entries for one site are one: the first of them', () => {
     const found = listed([MOON, { ...MOON, name: 'Copy' }, { ...MOON, id: 'custom:other.example', name: 'Hidden twin', baseUrl: 'https://www.paper-moon.example' }, { ...MOON, name: 'Lantern', id: 'custom:paper-moon.example', baseUrl: 'https://lantern.example' }, { baseUrl: 'https://lantern.example' }])
     expect(found.sites.map(({ name, baseUrl }) => [name, baseUrl])).toEqual([['Paper Moon', MOON.baseUrl], [undefined, 'https://lantern.example']])
-    expect(found.skipped).toEqual(['Copy: it is in the list twice, and the first one counts', 'Hidden twin: Paper Moon has the same address', 'Lantern: it is in the list twice, and the first one counts'])
+    expect(found.skipped).toEqual(['Copy: it is in the list twice; the first one is used', 'Hidden twin: Paper Moon has the same address', 'Lantern: it is in the list twice; the first one is used'])
   })
   it('a site that is there has not closed, whatever stands under “gone”', () => {
     const found = listed([MOON], { gone: ['custom:paper-moon.example', 'custom:old-boat.example', 'custom:old-boat.example', 7, 'not one'] })
     expect(found.gone).toEqual(['custom:old-boat.example'])
-    expect(found.skipped).toEqual(['“7” under “gone” is no site', '“not one” under “gone” is no site'])
+    expect(found.skipped).toEqual(['“7” under “gone” is not a site', '“not one” under “gone” is not a site'])
   })
   it('ends after three hundred entries, and does not say the same a thousand times', () => {
     const many = Array.from({ length: SITE_LIST_LIMITS.entries + 5 }, (_, index) => ({ baseUrl: `https://site-${index}.example` }))
     const found = listed(many)
-    expect([found.sites.length, found.skipped]).toEqual([300, ['Only the first 300 entries count']])
+    expect([found.sites.length, found.skipped]).toEqual([300, ['Only the first 300 sites count']])
     const wrong = listed(Array.from({ length: 300 }, () => ({})))
     expect([wrong.sites, wrong.skipped.length, wrong.skipped.at(-1)]).toEqual([[], SITE_LIST_LIMITS.skipped + 1, 'And 260 more'])
   })
@@ -146,10 +146,10 @@ describe('the addresses in a recipe', () => {
     ['a computer in the network', 'file://server/share/{q}', 'does not begin with https://'],
     ['a script', 'javascript:alert({q})', 'does not begin with https://'],
     ['a page of its own', 'data:text/html,{q}', 'does not begin with https://'],
-    ['a sign-in', 'https://me:secret@paper-moon.example/?q={q}', 'has a key in it'],
-    ['a key', '/find?api_key=4711&q={q}', 'has a key in it'],
-    ['a session', '/find?q={q}&PHPSESSID=4711', 'has a key in it'],
-    ['no address', 'https://', 'is no address']
+    ['a sign-in', 'https://me:secret@paper-moon.example/?q={q}', 'contains a password or key'],
+    ['a key', '/find?api_key=4711&q={q}', 'contains a password or key'],
+    ['a session', '/find?q={q}&PHPSESSID=4711', 'contains a password or key'],
+    ['no address', 'https://', 'is not an address']
   ])('are no way to %s', (_name, search, why) => {
     expect(left({ search })).toEqual({ kept: { ...recipe, search: null }, said: [`“search” in its recipe ${why}`] })
     expect(left({ popular: { at: search } })).toEqual({ kept: { ...recipe }, said: [`“popular” in its recipe ${why}`] })
@@ -161,7 +161,7 @@ describe('the addresses in a recipe', () => {
     expect(left({ popular: { at: 'https://img.cdn.example/top' } }, MOON.baseUrl, ['cdn.example']).said).toEqual(['“popular” in its recipe leads to img.cdn.example, which is another site'])
   })
   it('have no key in what is sent along either', () => {
-    expect(left({ popular: { at: '/top', under: 'action=top&nonce=4711' } }).said).toEqual(['“popular” in its recipe has a key in it'])
+    expect(left({ popular: { at: '/top', under: 'action=top&nonce=4711' } }).said).toEqual(['“popular” in its recipe contains a password or key'])
     expect(left({ popular: { at: '/top', under: 'action=top&nonce={@data-nonce}' } }).said).toEqual([])
   })
   it('may call the words of a search a key, or have them in a word of their own', () => {
@@ -169,7 +169,7 @@ describe('the addresses in a recipe', () => {
   })
   it('a recipe that only leads elsewhere is none', () => { expect(left({ works: 'https://tracker.example/*' }).kept).toBeNull() })
   it('have no key in them, however its name is written', () => {
-    for (const name of ['accessToken', 'authToken', 'refreshToken', 'clientSecret', 'apiKey', 'sessionId', 'x-auth', 'userPassword']) expect([name, left({ search: `/find?q={q}&${name}=4711` })]).toEqual([name, { kept: { ...recipe, search: null }, said: ['“search” in its recipe has a key in it'] }])
+    for (const name of ['accessToken', 'authToken', 'refreshToken', 'clientSecret', 'apiKey', 'sessionId', 'x-auth', 'userPassword']) expect([name, left({ search: `/find?q={q}&${name}=4711` })]).toEqual([name, { kept: { ...recipe, search: null }, said: ['“search” in its recipe contains a password or key'] }])
     for (const name of ['keyword', 'keywords', 'author', 'design', 'monkey', 'tokens_only_word', 'assigned']) expect([name, left({ search: `/find?q={q}&${name}=a` }).said]).toEqual([name, []])
   })
   it('begin with https, whatever else there is', () => {

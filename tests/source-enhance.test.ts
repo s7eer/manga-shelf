@@ -160,7 +160,7 @@ describe('enhancing web chapter pages', () => {
     await other.whenIdle()
     const failed = events.flatMap((event) => (event.type === 'page' && event.result.status === 'failed' ? [event.result] : []))
     expect(failed).toMatchObject([{ page: 1, sourceUrl: CHAPTER_URL }])
-    expect(failed[0].error).toMatch(/could not be fetched/i)
+    expect(failed[0].error).toMatch(/could not be downloaded/i)
   })
 
   it('local library chapters still work alongside the web plumbing', async () => {

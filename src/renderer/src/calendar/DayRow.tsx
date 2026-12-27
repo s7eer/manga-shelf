@@ -1,6 +1,6 @@
 /** One day: its number, and the covers of what comes on it standing on the same floor, large to small. */
 import { aheadWords, clockHere, dayHere, dayWords, monthName, weekdayName, type Day } from '../../../shared/calendar/days'
-import { cssVars, plural } from '../components/common'
+import { cssVars } from '../components/common'
 import { COVER } from '../components/SitePicture'
 import { WorkCard } from '../components/WorkCard'
 import { webImageSrc } from '../state/sources'
@@ -70,9 +70,9 @@ export function DayRow({ day, entries, now, width, hasFamous, whole, onFold, onO
       </h4>
       <div className="cal-shelf">
         {entries.slice(0, shown).map((entry, index) => <CalendarCard key={entry.key} entry={entry} line={entry.when!.short} onOpen={onOpen} size={sizes[index]} />)}
-        {!entries.length && <p className="cal-nothing">None of {hasFamous ? 'the famous works' : 'your works'} comes out today.</p>}
+        {!entries.length && <p className="cal-nothing">None of {hasFamous ? 'the popular series' : 'your series'} come out today.</p>}
         {canFold && (
-          <button type="button" className="cal-more" aria-expanded={whole} aria-label={whole ? 'Show fewer' : `Show ${plural(rest, 'more work')}`} onClick={onFold}>{whole ? 'Fewer' : <><b>+{rest}</b>more</>}</button>
+          <button type="button" className="cal-more" aria-expanded={whole} aria-label={whole ? 'Show fewer' : `Show ${rest} more series`} onClick={onFold}>{whole ? 'Fewer' : <><b>+{rest}</b>more</>}</button>
         )}
       </div>
     </section>

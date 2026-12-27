@@ -73,13 +73,13 @@ export function ReadingPane() {
       }>
         {(!light || light.choice === 'auto') && <p className="micro" role="status" data-testid="light-now">{!light ? 'Looking at this PC…' : light.on ? 'On for this PC' : 'Off for this PC'}</p>}
       </Item>
-      <SwitchItem title="Next chapters from sites" text={`The next ${KEEP_AHEAD} are fetched while you read, and open without a connection.`} testId="keep-ahead"
+      <SwitchItem title="Next chapters from sites" text={`The next ${KEEP_AHEAD} chapters are saved while you read and open without a connection.`} testId="keep-ahead"
         checked={keeps === true} disabled={keeps === null || saving} onChange={(on) => save(async () => { setKeeps((await window.mangaShelf.setKeepAhead(on)).keepAhead !== 0) })}>
         {keeps && ahead && <p className="set-path" role="status" data-testid="keep-ahead-state">{aheadWords(ahead, formatBytes)}</p>}
       </SwitchItem>
       <SwitchItem title="Where the anime stopped" text="Marks that chapter in a manga that has an anime." testId="anime-stops"
         checked={anime?.marked === true} disabled={!anime || saving} onChange={(on) => save(async () => { const marked = await switchAnimeStops(on); setAnime((old) => old && { ...old, marked }) })}>
-        {anime?.marked && !anime.canAsk && <p className="micro" data-testid="anime-stops-silent">Needs “Look up new series online” in Library.</p>}
+        {anime?.marked && !anime.canAsk && <p className="micro" data-testid="anime-stops-silent">Turn on “Look up new series online” in Settings › Library.</p>}
       </SwitchItem>
       <Item title="Pictures from sites" testId="site-pictures" side={
         <button type="button" className="reader-control" data-testid="clear-site-pictures" disabled={saving || !pictures || pictures.count === 0}
@@ -87,7 +87,7 @@ export function ReadingPane() {
       }>
         <p className="set-path" data-testid="site-pictures-size">{pictures ? describeCache(pictures, 'picture') : 'Checking…'}</p>
       </Item>
-      <Item title="Sharpened pages" testId="enhance-cache" side={
+      <Item title="Upscaled pages" testId="enhance-cache" side={
         <button type="button" className="reader-control" data-testid="clear-enhance-cache" disabled={saving || !cache || cache.count === 0}
           onClick={() => void save(async () => { setCache(await window.mangaShelf.clearEnhanceCache()) })}>Clear</button>
       }>

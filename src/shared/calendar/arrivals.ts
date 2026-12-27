@@ -66,7 +66,7 @@ export function newArrivals(found: readonly Arrival[], before: Heard | undefined
   const [first] = fresh
   const sites = new Set(fresh.map(({ site }) => site))
   return {
-    text: `${chapterWords(first.title)}${fresh.length > 1 ? ` and ${fresh.length - 1} more are` : ' is'} here, on ${sites.size > 1 ? 'your sites' : first.site}`, first,
+    text: `${chapterWords(first.title)}${fresh.length > 1 ? ` and ${fresh.length - 1} more are` : ' is'} out on ${sites.size > 1 ? 'your sites' : first.site}`, first,
     heard: fresh.map(heardOf).filter((one) => !!one).reduce<Heard | undefined>((top, one) => (top && isAsFar(top, one) ? top : one), undefined) ?? before
   }
 }

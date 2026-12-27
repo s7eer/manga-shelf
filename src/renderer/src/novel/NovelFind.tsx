@@ -68,8 +68,8 @@ export function NovelFind({ chapter, texts, from, drawn, version, onGo, onClose 
           else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }
         }} />
       <span className="micro" role="status" data-testid="find-count">{words}</span>
-      <button type="button" className="field-clear" aria-label="Previous place" title="Previous (Shift+Enter)" disabled={!hits.length} onClick={() => go(-1)}>&#8593;</button>
-      <button type="button" className="field-clear" aria-label="Next place" title="Next (Enter)" disabled={!hits.length} onClick={() => go(1)}>&#8595;</button>
+      <button type="button" className="field-clear" aria-label="Previous match" title="Previous (Shift+Enter)" disabled={!hits.length} onClick={() => go(-1)}>&#8593;</button>
+      <button type="button" className="field-clear" aria-label="Next match" title="Next (Enter)" disabled={!hits.length} onClick={() => go(1)}>&#8595;</button>
       <button type="button" className="field-clear" aria-label="Close" title="Close (Esc)" onClick={onClose}>&#215;</button>
     </div>
   )

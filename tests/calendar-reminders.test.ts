@@ -76,9 +76,9 @@ describe('a reminder', () => {
     const day = { ...reminder, next: { at: at('2027-01-03T18:00'), day: '2027-01-03', sure: 'printed' as const, place: 'Weekly Shonen Jump' } }
     expect(check(day, when(), '2027-01-03T18:05', [])).toEqual({ due: null, kept: reminder })
     const told = check(reminder, when(), '2027-01-03T18:05', [arrival])
-    expect(told.due).toMatchObject({ text: 'Chapter 1203 is here, on hazelwood', chapter: arrival.url })
+    expect(told.due).toMatchObject({ text: 'Chapter 1203 is out on hazelwood', chapter: arrival.url })
     expect(check(told.kept, when(), '2027-01-03T18:06', [arrival]).due).toBeNull()
-    expect(check(reminder, when(), '2027-01-03T18:05', [arrival, { ...arrival, url: `${arrival.url}2`, title: 'Chapter 1204', seenAt: arrival.seenAt + 1 }]).due?.text).toBe('Chapter 1203 and 1 more are here, on hazelwood')
+    expect(check(reminder, when(), '2027-01-03T18:05', [arrival, { ...arrival, url: `${arrival.url}2`, title: 'Chapter 1204', seenAt: arrival.seenAt + 1 }]).due?.text).toBe('Chapter 1203 and 1 more are out on hazelwood')
     expect(check(reminder, when(), '2027-01-03T18:05', [{ ...arrival, seenAt: at('2026-12-20T10:00') }]).due).toBeNull()
   })
   it('tells of many chapters at once a single time, however long they stay in the news', () => {
@@ -88,9 +88,9 @@ describe('a reminder', () => {
     let kept = reminder
     const minutes = (from: string, count: number, news: Arrival[]) => { for (let minute = 0; minute < count; minute++) { const answer = checkReminder(kept, { whenAt: null, askedAt: 0, arrivals: news }, at(from) + minute * 60_000, RIYADH); if (answer.due) told.push(answer.due.text); kept = answer.kept } }
     minutes('2027-01-03T18:05', 120, many)
-    expect(told).toEqual(['Chapter 7 and 33 more are here, on hazelwood'])
+    expect(told).toEqual(['Chapter 7 and 33 more are out on hazelwood'])
     minutes('2027-01-05T10:00', 120, [...many, { ...arrival, url: 'new', title: 'Chapter 41', seenAt: at('2027-01-05T09:59') }])
-    expect(told.slice(1)).toEqual(['Chapter 41 is here, on hazelwood'])
+    expect(told.slice(1)).toEqual(['Chapter 41 is out on hazelwood'])
     // Two a day for two weeks, and nobody opens one.
     told.length = 0
     const two: Arrival[] = Array.from({ length: 28 }, (_, index) => ({ ...arrival, url: `two-${index}`, seenAt: at('2027-01-10T09:00') + index * 12 * 3_600_000 }))
@@ -180,10 +180,10 @@ describe('what stands on a notification', () => {
   it('is one for each work, and one for all when many come at once', () => {
     expect(announcements([due(1, 'One Piece'), due(2, 'Berserk')])).toEqual([{ title: 'One Piece', text: 'Out today', ids: [1] }, { title: 'Berserk', text: 'Out today', ids: [2] }])
     expect(announcements(['One Piece', 'Kagurabachi', 'Ichi the Witch', 'Akane-banashi', 'Blue Lock'].map((title, id) => due(id, title)))).toEqual([{ title: 'Due today', text: 'One Piece, Kagurabachi, Ichi the Witch and 2 more', ids: [0, 1, 2, 3, 4] }])
-    expect(announcements([due(1, 'A'), due(2, 'B', false), due(3, 'C')])[0]).toMatchObject({ title: 'Due while you were away', text: 'A, B, C' })
+    expect(announcements([due(1, 'A'), due(2, 'B', false), due(3, 'C')])[0]).toMatchObject({ title: 'While you were away', text: 'A, B, C' })
     expect(announcements([])).toEqual([])
     // Found on the sites: they are there, and not only due.
-    const here = (id: number, title: string) => ({ ...due(id, title), text: 'Chapter 5 is here, on My Site', chapter: `https://site/${id}` })
+    const here = (id: number, title: string) => ({ ...due(id, title), text: 'Chapter 5 is out on My Site', chapter: `https://site/${id}` })
     expect(announcements([here(1, 'Silver Alpha'), here(2, 'Silver Golf'), here(3, 'Silver Bravo')])).toEqual([{ title: 'New chapters', text: 'Silver Alpha, Silver Golf, Silver Bravo', ids: [1, 2, 3] }])
   })
 })

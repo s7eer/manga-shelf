@@ -94,7 +94,7 @@ export async function compose(pieces: Piece[]): Promise<HTMLCanvasElement> {
     canvas.width = Math.max(1, Math.round(widest * scale))
     canvas.height = Math.max(1, Math.round(height * scale))
     const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('This page could not be copied.')
+    if (!ctx) throw new Error('This page could not be turned into a picture.')
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.imageSmoothingQuality = 'high'
@@ -124,7 +124,7 @@ export async function compose(pieces: Piece[]): Promise<HTMLCanvasElement> {
 export async function encode(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg'): Promise<Uint8Array> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92))
   canvas.width = 0
-  if (!blob) throw new Error('This page could not be copied.')
+  if (!blob) throw new Error('This page could not be turned into a picture.')
   return new Uint8Array(await blob.arrayBuffer())
 }
 

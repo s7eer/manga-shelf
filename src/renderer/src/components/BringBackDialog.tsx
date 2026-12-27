@@ -6,13 +6,12 @@ import { dayOf, manyOf, timeOf } from '../settings/words'
 import { DialogHead, Modal } from './Modal'
 
 const contents = ({ works, chapters, bookmarks, followed, sites, reminders, covers }: BackupHolds): string => [
-  manyOf(works, 'work'), manyOf(chapters, 'chapter'), ...[[bookmarks, 'bookmark'], [followed, 'followed work'], [sites, 'site'], [reminders, 'reminder'], [covers, 'cover']]
-    .flatMap(([count, word]) => (count ? [manyOf(count as number, word as string)] : []))
+  `${works.toLocaleString('en-US')} series`, manyOf(chapters, 'chapter'), ...[bookmarks ? manyOf(bookmarks, 'bookmark') : '', followed ? `${followed.toLocaleString('en-US')} followed series` : '', sites ? manyOf(sites, 'site') : '', reminders ? manyOf(reminders, 'reminder') : '', covers ? manyOf(covers, 'cover') : ''].filter(Boolean)
 ].join(' · ')
 
 /** What is not as it should be with this file, before anybody decides. */
 function doubts({ newer, version, cut, missingCovers }: BackupSummary): string | null {
-  if (newer) return `Made by Manga Shelf ${version}, a newer version than this one: what this one does not know is left out. Get the update first, in Settings, Updates.`
+  if (newer) return `Made by Manga Shelf ${version}, a newer version than this one. Update Manga Shelf in Settings › Updates first; this version leaves out what it does not know.`
   if (cut) return `The end of this file is missing${missingCovers ? `, and with it ${manyOf(missingCovers, 'cover')}` : ''}. The rest can be restored.`
   return null
 }
@@ -121,10 +120,10 @@ export function BringBackDialog() {
           {doubt && <p className="dialog-note back-doubt" data-testid="backup-doubt">{doubt}</p>}
           {!backup.isFresh && (
             <p className="dialog-note" data-testid="backup-what">
-              It is added to what you have, and nothing is removed.{places?.known ? ' In works you have already, the further place counts.' : ''}
+              It is added to what you have, and nothing is removed.{places?.known ? ' In series you already have, the later reading progress is kept.' : ''}
             </p>
           )}
-          {doing === 'looking' && <p className="review-status" role="status"><span className="spinner" aria-hidden="true" />Looking for your manga on this PC&#8230;</p>}
+          {doing === 'looking' && <p className="review-status" role="status"><span className="spinner" aria-hidden="true" />Looking for your series on this PC&#8230;</p>}
           {folders.length > 0 && doing !== 'looking' && (
             <div className="back-folders" data-testid="backup-folders">
               <ul>{[...lost, ...elsewhere].map((folder) => <Folder key={`${folder.path}|${folder.here}`} {...folder} />)}</ul>
@@ -132,7 +131,7 @@ export function BringBackDialog() {
                 <div className="back-show">
                   <button type="button" className="reader-control" disabled={doing !== null} data-testid="backup-show-folder" onClick={() => void show()}>Choose folder&#8230;</button>
                   <p className="micro" role="status">
-                    {inVain ? 'None of them is in that folder.' : 'Show where your manga is now. One folder is enough, and you can do it later too.'}
+                    {inVain ? 'None of them is in that folder.' : 'Show where your series are now. One folder is enough, and you can do it later too.'}
                   </p>
                 </div>
               )}

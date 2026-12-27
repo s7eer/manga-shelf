@@ -60,7 +60,7 @@ export async function moveSaved({ from, to, novel, chapters }: SavedMove, { save
 export function registerMovedSaved(ipcMain: IpcMain, parts: () => MovedParts): void {
   ipcMain.handle('source:move-saved', async (_event, raw: unknown) => {
     const move = readSavedMove(raw)
-    if (!move) throw new Error('This work cannot be moved.')
+    if (!move) throw new Error('This series cannot be moved.')
     return moveSaved(move, parts())
   })
 }

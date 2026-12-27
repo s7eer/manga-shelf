@@ -82,9 +82,9 @@ describe('the weekly backup', () => {
     rmSync(target, { recursive: true })
     const say = async (days: number): Promise<string | null> => { clock.now = START + days * DAY; return again().due() }
     expect(await say(8)).toBeNull()
-    expect(again().state()).toMatchObject({ last: { at: START }, problem: expect.stringMatching(/not there/) })
+    expect(again().state()).toMatchObject({ last: { at: START }, problem: expect.stringMatching(/was not found/) })
     expect(await say(20)).toBeNull()
-    expect(await say(22)).toMatch(/^Your weekly backup could not be made since December 1/)
+    expect(await say(22)).toMatch(/^No weekly backup has been made since December 1/)
     // Not every hour, and not at every start.
     expect(await say(23)).toBeNull()
     expect(await say(30)).toMatch(/since December 1/)

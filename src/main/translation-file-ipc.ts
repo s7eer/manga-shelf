@@ -66,7 +66,7 @@ export function registerTranslationFiles(ipcMain: IpcMain, parts: TranslationFil
     if (saved && !standIn('MANGA_SHELF_TRANSLATIONS_TO')) shell.showItemInFolder(saved)
   })
   ipcMain.handle('translation-file:open', (event, path: unknown): Promise<FileRead | null> => inWords(async () => {
-    if (path !== undefined && (typeof path !== 'string' || !isTranslationFile(path))) throw new Error('This is no translation of Manga Shelf.')
+    if (path !== undefined && (typeof path !== 'string' || !isTranslationFile(path))) throw new Error('This is not a Manga Shelf translation.')
     const chosen = path === undefined ? await askWhich(event) : resolve(path)
     if (!chosen) return null
     folder = dirname(chosen)

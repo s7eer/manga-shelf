@@ -753,13 +753,13 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
         onClick={(event) => { if (isBesidePages(event) || (downwards && !(event.target as Element).closest('button'))) onPageClick(event) }}
         style={{ touchAction: !downwards && layout && layout.width <= available.width ? 'pan-y pinch-zoom' : undefined }}
         role="group"
-        aria-label={downwards ? 'Manga pages' : 'Manga spread'}
+        aria-label={downwards ? 'Manga pages' : 'Manga double page'}
         aria-describedby="reader-hint"
       >
         {error ? (
           <div className="reader-error" role="alert" data-testid="reader-error">
             <p className="reader-error-text">{presentError(error).message}</p>
-            <p className="micro">Could not open this chapter. Your saved place is unchanged.</p>
+            <p className="micro">Could not open this chapter. Your reading progress is unchanged.</p>
             <div className="reader-error-actions">
               <button type="button" className="button" id="reader-retry" onClick={retryChapter}>Try again</button>
               <button type="button" className="reader-control" onClick={back}>Back</button>
@@ -827,7 +827,7 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
       <ReaderDock
         rtl={onLeft} canNext={canNext} canPrev={canPrev} onTurn={(delta) => void turn(delta, true)}
         mode={mode} onMode={chooseMode}
-        counter={<>{counter}{pending && ' · loading'}{renderError && ' · render error'}</>} counting={asStrip}
+        counter={<>{counter}{pending && ' · loading'}{renderError && ' · page error'}</>} counting={asStrip}
         scrubber={slider} pages={pagesButton}
         chip={enhance.chip} enhanceOn={enhance.on} enhanceStatus={enhance.status} onEnhance={enhance.toggle} translation={translation}
         viewOpen={chrome.panel === 'view'} onView={(open) => setPanel(open ? 'view' : null)}
@@ -836,12 +836,12 @@ export function ReaderView({ route, fullscreen, setFullscreen }: Props) {
           open={chrome.panel === 'view'} view={{ ...view, stripWidth: Math.min(view.stripWidth, available.width) }} zoom={zoom} rtl={rtl} offset={offset}
           variants={shownChapter.variants.map((v) => v.name)} variant={variant} onVariant={chooseVariant}
           onFit={(value) => changeView({ fit: value })} onZoom={zoomBy} onZoomReset={resetZoom} onStrip={(value) => changeView({ strip: value, mode })}
-          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other works open like this now.') }}
+          onUseForAll={likeAll || asStrip ? undefined : () => { setReaderPrefs({ mode, fit, zoom: view.zoom }); showNotice('Other series open like this now.') }}
           onDirection={(value) => updateSeries(series.id, { readingDirection: value ? 'rtl' : 'ltr' })}
           onOffset={() => updateSeries(series.id, { spreadOffset: !offset })}
           onShift={shiftHere}
           more={<>
-            {translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { setPanel(null); translation.again() }} title="Throws this chapter's translation away and makes a new one.">Translate this chapter again</button>}
+            {translation.donePages > 0 && !translation.working && <button type="button" className="reader-control small" id="translate-again" onClick={() => { setPanel(null); translation.again() }} title="Replaces this chapter's translation with a new one.">Translate this chapter again</button>}
             <TranslationPlates work={series} chapter={shownChapter} variant={variant} reader={error ? null : pageReader} translation={translation} />
             <button type="button" className="reader-control small" id="upscale-chapter" disabled={upscalingChapter} onClick={() => void upscaleChapter()}>
               {upscalingChapter ? 'Upscaling…' : 'Upscale whole chapter (slow)'}

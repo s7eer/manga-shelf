@@ -51,17 +51,17 @@ export function ReaderTools(props: ReaderToolsProps) {
         </Option>
       )}
       {downwards && (
-        <button type="button" className="reader-switch" id="as-strip" role="switch" aria-checked={strip} onClick={() => props.onStrip(!strip)}>One strip, without gaps<span aria-hidden="true" /></button>
+        <button type="button" className="reader-switch" id="as-strip" role="switch" aria-checked={strip} onClick={() => props.onStrip(!strip)}>Long strip, without gaps<span aria-hidden="true" /></button>
       )}
       {!asStrip && (
         <Option label="Fit" title="Page size">
           {FITS.map((item) => <button key={item.value} type="button" aria-pressed={fit === item.value} onClick={() => props.onFit(item.value)}>{item.label}</button>)}
         </Option>
       )}
-      <Option label={asStrip ? 'Width of the strip' : 'Zoom'}>
-        <button type="button" aria-label={asStrip ? 'Narrower' : 'Zoom out'} onClick={() => props.onZoom(1 / 1.1)}>&#8722;</button>
+      <Option label={asStrip ? 'Width of the long strip' : 'Zoom'}>
+        <button type="button" aria-label={asStrip ? 'Narrow the strip' : 'Zoom out'} onClick={() => props.onZoom(1 / 1.1)}>&#8722;</button>
         <button type="button" className="zoom-value" aria-label={asStrip ? 'Back to 800 pixels' : 'Reset zoom'} onClick={props.onZoomReset}>{asStrip ? `${Math.round(stripWidth)} px` : `${Math.round(zoom * 100)}%`}</button>
-        <button type="button" aria-label={asStrip ? 'Wider' : 'Zoom in'} onClick={() => props.onZoom(1.1)}>+</button>
+        <button type="button" aria-label={asStrip ? 'Widen the strip' : 'Zoom in'} onClick={() => props.onZoom(1.1)}>+</button>
       </Option>
       {!asStrip && (
         <Option label="Reading direction">
@@ -74,12 +74,12 @@ export function ReaderTools(props: ReaderToolsProps) {
           <p>Pairs in this chapter</p>
           <button type="button" className="reader-control small" id="shift-pairs" title="Shift by one page (S)" onClick={props.onShift}>Shift by one</button>
         </div>
-        <button type="button" className="reader-switch" role="switch" aria-checked={offset} onClick={props.onOffset}>Offset spreads in every chapter<span aria-hidden="true" /></button>
+        <button type="button" className="reader-switch" role="switch" aria-checked={offset} onClick={props.onOffset}>Shift pages by one in every chapter<span aria-hidden="true" /></button>
       </>}
       {props.children}
       {(props.more || props.onUseForAll) && (
         <div className="reader-more" id="reader-more">
-          {props.onUseForAll && <button type="button" className="reader-control small" id="view-for-all" onClick={props.onUseForAll}>Open other works like this too</button>}
+          {props.onUseForAll && <button type="button" className="reader-control small" id="view-for-all" onClick={props.onUseForAll}>Use this view for all series</button>}
           {props.more}
         </div>
       )}

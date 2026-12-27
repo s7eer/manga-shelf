@@ -51,7 +51,7 @@ export const LEFT_OUT: Record<string, string> = {
   'anilist-cache.json': 'asked for again',
   'volume-lookup.json': 'asked for again',
   'chapter-numbers.json': 'learned again from the sites',
-  'feed.json': 'the newest works of the sites are asked for again',
+  'feed.json': 'the newest series of the sites are asked for again',
   'most-read.json': 'asked for again',
   'site-lists.json': 'what the kept lists of sites say is asked for again; their addresses are among the sites',
   'anilist-sync.json': 'made anew from the read marks once somebody signs in',

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 export function SitesField({ query, where, onSearch }: { query: string; /** "Hazelwood", "3 sites". Null = every site. */ where: string | null; onSearch(query: string): void }) {
   const [text, setText] = useState(query)
   useEffect(() => setText(query), [query])
-  const label = where ? `Find a work on ${where}` : 'Find a work'
+  const label = where ? `Find a series on ${where}` : 'Find a series'
   return (
     <form className="field sites-field" role="search" onSubmit={(event) => { event.preventDefault(); onSearch(text.trim()) }}>
       {/* Somebody who has typed presses it like a button. With the keyboard it is Enter. */}

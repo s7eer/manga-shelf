@@ -48,7 +48,7 @@ export async function openBubble(reader: PageReader, number: number, line: Trans
     const unit = pageUnit(page.width, page.height), isIt = ({ box }: TranslatedLine): boolean => box.join() === line.box.join()
     // A title, dots and exclamation marks may stay as they were drawn, but not under other words.
     const band = bands(drawable(lines, page).map((one) => (isIt(one) ? { ...one, mended: true as const, text: isOnlyMarks(one.text) ? 'ا' : one.text } : one)), page.height).find((one) => one.lines.some(isIt))
-    if (!band) throw new Error('This bubble cannot be opened.')
+    if (!band) throw new Error('This bubble could not be opened. Try another bubble.')
     const { part, placements } = await cleanBand(page, number, band, unit), at = band.lines.findIndex(isIt), own: Placement = { ...placements[at], stays: false }
     const measure = document.createElement('canvas').getContext('2d')!, words = (text: string): Lettered => setLine(measure, { ...own, text }, lettering, unit, true)!
     const { room: { x, y, block } } = own, stood: Rect = [block[0] + x, block[1] + y, block[2] + x, block[3] + y], far = FAR * unit

@@ -127,7 +127,7 @@ function normalizeDownloadSource(raw: unknown): Series['downloadSource'] {
 
 function normalizeSeries(raw: unknown, report?: NormalizationReport): Series | null {
   if (!isObject(raw) || !nonEmptyString(raw.id) || !nonEmptyString(raw.rootPath)) {
-    reportWarning(report, 'a work was incomplete')
+    reportWarning(report, 'a series was incomplete')
     return null
   }
   const editions = normalizeEditionFolders(raw.editions)
@@ -325,7 +325,7 @@ export function normalizeLibrary(raw: unknown, report?: NormalizationReport): Li
 /** A followed work needs a known source, a url and a title; anything else is skipped with a warning. */
 function normalizeFollowedWork(raw: unknown, report?: NormalizationReport): FollowedWork | null {
   if (!isObject(raw) || !isSourceId(raw.sourceId) || !nonEmptyString(raw.url) || !nonEmptyString(raw.title)) {
-    reportWarning(report, 'a followed work was incomplete and was skipped')
+    reportWarning(report, 'a followed series was incomplete and was skipped')
     return null
   }
   const thumbnail = nonEmptyString(raw.thumbnail) ? raw.thumbnail : null
@@ -459,7 +459,7 @@ function problemToSave(raw: unknown): string | null {
 /** The file is whole, but only a newer version can read it. It is never moved aside or replaced. */
 export class NewerLibraryError extends Error {
   constructor() {
-    super('This library was saved by a newer Manga Shelf, so this version does not change it.')
+    super('This library was saved by a newer Manga Shelf, so this version will not change it.')
     this.name = 'NewerLibraryError'
   }
 }
@@ -467,7 +467,7 @@ export class NewerLibraryError extends Error {
 function readStored(raw: unknown): StoredLibrary {
   const inspected = inspectStoredLibrary(raw)
   if (inspected.ok) return inspected.value
-  throw inspected.newer ? new NewerLibraryError() : new Error(`This is not a valid Manga Shelf library: ${inspected.reason}.`)
+  throw inspected.newer ? new NewerLibraryError() : new Error(`This file is not a valid Manga Shelf library (${inspected.reason}).`)
 }
 
 export const parseStoredLibrary = (text: string): StoredLibrary => readStored(JSON.parse(text))
@@ -511,13 +511,13 @@ export function prepareLibraryForSave(raw: unknown): Library {
 /** The main process refuses to replace a non-empty shelf with an empty one unless asked. */
 export class LibraryEmptySaveError extends Error {
   constructor(readonly previousSeries: number) {
-    super('Manga Shelf did not save an empty library over your existing shelf. Remove the last series again to confirm an empty library.')
+    super('Manga Shelf did not save an empty library over your existing library. Remove the last series again to confirm.')
     this.name = 'LibraryEmptySaveError'
   }
 }
 
 export class LibrarySaveBlockedError extends Error {
-  constructor(message = 'Your library file is damaged, so it was not changed. Use the recovery screen to open its folder or start a new empty library.') {
+  constructor(message = 'Your library file is damaged, so it was not changed. On the next screen, open its folder or start an empty library.') {
     super(message)
     this.name = 'LibrarySaveBlockedError'
   }
@@ -879,8 +879,8 @@ export class LibraryStore {
       blocked: true,
       folder: this.directory,
       message: backup
-        ? 'Your library file is an empty shelf, but it was not marked as deliberately emptied. A backup with your series was found.'
-        : 'Your library file is an empty shelf, but it was not marked as deliberately emptied, and no usable backup was found.',
+        ? 'Your library file is empty, but it was not emptied on purpose. A backup with your series was found.'
+        : 'Your library file is empty, but it was not emptied on purpose, and no usable backup was found.',
       emptyLibrary: {
         canUseBackup: !!backup,
         ...(backupDate ? { backupDate } : {})
@@ -910,7 +910,7 @@ export class LibraryStore {
       blocked: true,
       newer: true,
       folder: this.directory,
-      message: 'This library was saved by a newer Manga Shelf. Nothing is wrong with it, and it has not been changed: this version is only too old to open it.'
+      message: 'This library was saved by a newer Manga Shelf and has not been changed. Update Manga Shelf to open it.'
     }
     return { library: emptyLibrary(), recovered: false, recovery: this.recoveryInfo }
   }
@@ -929,7 +929,7 @@ export class LibraryStore {
   }
 
   private ensureReadyForSave(): void {
-    if (this.replaced) throw new LibrarySaveBlockedError('An older copy of your library was put in place. This change belongs to the one before it.')
+    if (this.replaced) throw new LibrarySaveBlockedError('An older copy of your library was restored. This change belongs to the one before it.')
     if (this.state === 'unloaded') this.load()
     if (this.state === 'ready') return
     if (this.state === 'unreadable') {
@@ -1244,7 +1244,7 @@ export class LibraryStore {
       for (const item of moved.reverse()) {
         try { renameSync(item.to, item.from) } catch { /* keep the copy in the dated folder */ }
       }
-      throw new Error(`The damaged files could not be moved aside (${error instanceof Error ? error.message : String(error)}).`)
+      throw new Error(`The damaged files could not be moved to another folder (${error instanceof Error ? error.message : String(error)}). Close any program that uses the folder, then try again.`)
     }
 
     this.writeSequence++

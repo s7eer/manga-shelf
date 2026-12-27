@@ -61,7 +61,7 @@ const count = (number: number, word: string): string => `${number} ${word}${numb
 
 /** Why nobody can be asked now: there is no connection, or nobody answers. */
 export type Silence = 'offline' | 'no answer'
-const WHEN: Record<Silence, string> = { offline: 'when there is a connection', 'no answer': 'later, for nobody answers at the moment' }
+const WHEN: Record<Silence, string> = { offline: 'when there is a connection', 'no answer': 'later, once the sites answer' }
 
 /** Works that came in a row. One that is looked up says so when that is done. */
 export function notesOfAdded(added: readonly Added[], { open, remove }: Leads, silence: Silence | null = null): Note[] {
@@ -69,7 +69,7 @@ export function notesOfAdded(added: readonly Added[], { open, remove }: Leads, s
     return added.filter(({ lookup }) => !lookup).map(({ id, title }) => ({ text: `Added: ${apart(title)}`, actions: [{ label: 'Undo', run: () => remove([id]) }, { label: 'Open', run: () => open(id) }] }))
   }
   return [{
-    text: `${added.length} works are in your library.${added.some(({ lookup }) => lookup) ? ` Covers and information ${silence ? `come ${WHEN[silence]}` : 'follow'}.` : ''}`,
+    text: `${added.length} series are in your library.${added.some(({ lookup }) => lookup) ? ` Covers and information ${silence ? `come ${WHEN[silence]}` : 'follow'}.` : ''}`,
     actions: [{ label: 'Undo', run: () => remove(added.map(({ id }) => id)) }]
   }]
 }
@@ -77,7 +77,7 @@ export function notesOfAdded(added: readonly Added[], { open, remove }: Leads, s
 /** Works nobody could be asked about: they are looked up later, by themselves. */
 export function notesOfWaiting(works: readonly Omit<Added, 'lookup'>[], silence: Silence, { open, remove }: Leads): Note[] {
   const later = WHEN[silence]
-  if (works.length > FEW) return [{ text: `The covers and information of ${works.length} works come ${later}.`, actions: [] }]
+  if (works.length > FEW) return [{ text: `The covers and information of ${works.length} series come ${later}.`, actions: [] }]
   return works.map(({ id, title }) => ({ text: `Added: ${apart(title)}. Its covers and information come ${later}.`, actions: [{ label: 'Undo', run: () => remove([id]) }, { label: 'Open', run: () => open(id) }] }))
 }
 
@@ -87,7 +87,7 @@ export function notesOfLate(works: readonly LookedUp[], { open }: Leads): Note[]
   if (!found.length) return []
   const [{ id, title }] = found
   return [found.length === 1 ? { text: `The covers and information of ${apart(title)} are here now.`, actions: [{ label: 'Open', run: () => open(id) }] }
-    : { text: `The covers and information of ${found.length} works are here now.`, actions: [] }]
+    : { text: `The covers and information of ${found.length} series are here now.`, actions: [] }]
 }
 
 const needsLook = ({ result }: LookedUp): boolean => !!result.reviewCode || result.anilistLowConfidence
@@ -100,7 +100,7 @@ function noteOfOne({ id, title, result }: LookedUp, { review, chooseEntry, remov
   ].filter(Boolean)
   const actions: NoticeAction[] = [{ label: 'Undo', run: () => remove([id]) }]
   // The work was meant, and what was found is of another one.
-  if (result.undo) actions.push({ label: 'Without online info', run: result.undo })
+  if (result.undo) actions.push({ label: 'Remove online info', run: result.undo })
   if (result.anilistLowConfidence) actions.push({ label: 'Choose AniList entry', run: () => chooseEntry(id) })
   if (result.reviewCode) actions.push({ label: 'Review', run: () => review(id) })
   if (!result.applied) return { text: `${added} · Review online info`, actions }
@@ -114,10 +114,10 @@ export function notesOfLookedUp(works: readonly LookedUp[], leads: Leads): Note[
   const open = works.filter(needsLook)
   const names = open.slice(0, 3).map(({ title }) => apart(title)).join(', ')
   const more = open.length > 3 ? ` and ${open.length - 3} more` : ''
-  const look = open.length ? ` ${open.length} ${open.length === 1 ? 'needs' : 'need'} a look: ${names}${more}.` : ''
+  const look = open.length ? ` ${open.length} ${open.length === 1 ? 'needs' : 'need'} review: ${names}${more}.` : ''
   const [first] = open
   return [{
-    text: `${found ? 'Covers' : 'No covers'} or information found for ${!found ? works.length : found === works.length ? `all ${found}` : `${found} of ${works.length}`} works.${look}`,
+    text: `${found ? 'Found covers' : 'No covers'} or information for ${!found ? works.length : found === works.length ? `all ${found}` : `${found} of ${works.length}`} series.${look}`,
     actions: first ? [first.result.anilistLowConfidence ? { label: 'Choose AniList entry', run: () => leads.chooseEntry(first.id) } : { label: 'Review', run: () => leads.review(first.id) }] : []
   }]
 }

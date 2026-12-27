@@ -399,7 +399,7 @@ describe('a power cut after a change to the list of sites', () => {
     }
     for (const path of [file(), `${file()}.bak`]) writeFileSync(path, Buffer.alloc(500))
     const lost = new SiteStore(file())
-    expect([names(lost), lost.takeNotice(), lost.takeNotice()]).toEqual([[], expect.stringMatching(/list of your sites was damaged/), undefined])
+    expect([names(lost), lost.takeNotice(), lost.takeNotice()]).toEqual([[], expect.stringMatching(/saved sites were damaged/), undefined])
   })
 })
 

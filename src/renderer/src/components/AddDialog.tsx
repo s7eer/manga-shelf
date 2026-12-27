@@ -46,7 +46,7 @@ function describeSkipped(scans: ScanResult[]): string | null {
   ].filter(Boolean).join(' ') || null
 }
 
-const NOTHING = 'Nothing to read was found there. Comics can be folders of pictures, CBZ, CBR, CB7, CBT, ZIP or PDF; books EPUB or TXT.'
+const NOTHING = 'Nothing to read was found there. Comics: image folders, CBZ, CBR, CB7, CBT, ZIP, RAR, 7Z, TAR or PDF. Novels: EPUB or TXT.'
 
 /** The folder of the whole work, when the chosen one is only a part of it ("One Punch Man\\Volume 3"): somebody new takes a chapter for the work. */
 function folderAbove({ rootPath, folderName, loose }: ScanResult): string | null {
@@ -268,7 +268,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
       <Modal open={open} onClose={onClose} labelledBy="add-title" id="add-dialog">
         <form onSubmit={submit}>
           <DialogHead id="add-title" title="Add to your library" onClose={onClose} />
-          <p className="dialog-note">Comics as folders of pictures, CBZ, CBR, CB7, ZIP or PDF. Novels as EPUB or TXT.</p>
+          <p className="dialog-note">Comics: image folders, CBZ, CBR, CB7, CBT, ZIP, RAR, 7Z, TAR or PDF. Novels: EPUB or TXT.</p>
           <div className="settings-row add-choices">
             <button type="button" className="reader-control" onClick={() => void chooseFolder()} disabled={busy} data-testid="choose-folder">Choose folder&#8230;</button>
             <button type="button" className="reader-control" onClick={() => void chooseFiles()} disabled={busy} data-testid="choose-files">Choose files&#8230;</button>
@@ -301,7 +301,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
                   </p>
                   <div className="switcher" role="group" aria-label="Where to add these chapters">
                     <button type="button" aria-pressed={!asNew} onClick={() => setAsNew(false)}>{moved ? 'It moved here' : 'Add to it'}</button>
-                    <button type="button" aria-pressed={asNew} onClick={() => setAsNew(true)}>Keep apart</button>
+                    <button type="button" aria-pressed={asNew} onClick={() => setAsNew(true)}>Add as a separate series</button>
                   </div>
                 </div>
               )}
@@ -315,7 +315,7 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
           )}
           {!busy && several && (
             <fieldset className="add-works">
-              <legend className="micro" role="status" data-testid="works-found">{plural(scans.length, 'work')} found</legend>
+              <legend className="micro" role="status" data-testid="works-found">{scans.length} series found</legend>
               {movedHere.length > 0 && (
                 <p className="dialog-note" data-testid="works-moved">
                   {movedHere.length} {movedHere.length === 1 ? 'is in your library. Its' : 'are in your library. Their'} files were moved here.
@@ -347,9 +347,9 @@ export function AddDialog({ open, onOpen, onClose }: { open: boolean; onOpen: ()
 function describeWanted(wanted: ScanResult[], again: ReadonlyMap<ScanResult, Again>, grown: number): string {
   const back = wanted.filter((scan) => again.has(scan)).length
   const fresh = wanted.length - back - grown
-  const add = [fresh ? plural(fresh, 'work') : '', grown ? 'new chapters' : ''].filter(Boolean).join(' and ')
-  if (!back) return `Add ${add || plural(0, 'work')}`
-  return add ? `Add ${add}, read ${back} from here` : `Read ${plural(back, 'work')} from here`
+  const add = [fresh ? `${fresh} series` : '', grown ? 'new chapters' : ''].filter(Boolean).join(' and ')
+  if (!back) return `Add ${add || '0 series'}`
+  return add ? `Add ${add}, read ${back} from here` : `Read ${back} series from here`
 }
 
 /** "2 chapters and 1 extra version" */
@@ -369,7 +369,7 @@ async function joinAll(actions: Doing, more: { series: Series; scan: ScanResult 
   const [{ series }] = came
   const all = came.reduce((sum, { joined }) => ({ added: sum.added + joined.added, editions: sum.editions + joined.editions }), { added: 0, editions: 0 })
   const undo = { label: 'Undo', run: () => { for (const { joined } of [...came].reverse()) joined.undo() } }
-  if (came.length > 1) showNotice(`${whatCame(all)} added to ${plural(came.length, 'work')}`, [undo])
+  if (came.length > 1) showNotice(`${whatCame(all)} added to ${came.length} series`, [undo])
   else showNotice(`${whatCame(all)} added to ${series.title}`, [undo, { label: 'Open', run: () => requestOpenSeries(series.id) }])
 }
 

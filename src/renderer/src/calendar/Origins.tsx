@@ -9,7 +9,7 @@ export function Origins({ snapshot, now, onLook }: { snapshot: CalendarSnapshot;
   const { asking, silent, offline, lookedAt, allowed } = snapshot
   // How far it has read stands over the days.
   const state = asking ? ''
-    : offline ? `You seem to be offline.${lookedAt ? ` What stands here was read ${agoText(lookedAt, now)}.` : ''}`
+    : offline ? `You seem to be offline.${lookedAt ? ` What is shown here was read ${agoText(lookedAt, now)}.` : ''}`
     : !allowed ? '“Look up new series online” is off.'
     : lookedAt ? `Looked ${agoText(lookedAt, now)}.` : ''
   return (

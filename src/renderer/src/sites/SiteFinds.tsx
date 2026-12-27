@@ -24,7 +24,7 @@ interface Props extends TroubleCalls {
 
 export function SiteFinds({ site, query, onlyNovels, room, reading, onOpen, onClear, ...calls }: Props) {
   const { pages, trouble, busy, showMore, retry } = useSitePages(site.id, query, onlyNovels ? 'novel' : undefined)
-  const name = shortName(site.name), kind = onlyNovels ? 'novel' : 'work'
+  const name = shortName(site.name), kind = onlyNovels ? 'novel' : 'series'
   const byKey = useMemo(() => new Map((pages?.items ?? []).map((work) => [`source-${work.sourceId}-${work.url}`, work])), [pages])
   const rows = useMemo(() => {
     const now = Date.now()

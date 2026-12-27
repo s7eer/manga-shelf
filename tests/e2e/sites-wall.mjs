@@ -128,7 +128,7 @@ if (part('first')) {
   ok(asked(1) === first, 'and none for its first page again')
   for (let i = 0; i < 40; i++) { await page.mouse.wheel(0, 900); await nap(200) }
   const drawn = await rows(page), down = drawn.flatMap((row) => row.names), lacks = FAMOUS.filter((name) => name !== 'Slam Dunk' && !down.includes(name)), twice = drawn.flatMap((row) => row.keys).filter((key, at, keys) => keys.indexOf(key) !== at)
-  const wrong = [lacks.length && `without ${lacks.join(', ')}`, twice.length && `twice: ${twice.join(', ')}`, await page.locator('[data-testid=new-works]').count() && 'with a plate "New works"', drawn.at(-1).bones && `with ${drawn.at(-1).bones} empty places at the end`].filter(Boolean)
+  const wrong = [lacks.length && `without ${lacks.join(', ')}`, twice.length && `twice: ${twice.join(', ')}`, await page.locator('[data-testid=new-works]').count() && 'with a plate "New series"', drawn.at(-1).bones && `with ${drawn.at(-1).bones} empty places at the end`].filter(Boolean)
   ok(!wrong.length, `down to its end every well known work stands there, once (${[`${down.length} works`, ...wrong].join(', ')})`)
   await rest.scrollIntoViewIfNeeded(); await rest.click(); await nap(400)
   const strip = page.locator('.is-few [data-testid=lean-work]').nth(60)
@@ -204,7 +204,7 @@ if (part('first')) {
   const own = await rows(page), listed = own.flatMap((row) => row.names)
   ok(own.every((row) => !row.rest) && listed.length > 20, `of one site nothing is behind a plate (${listed.length} works)`)
   ok(/^(\d+ (min|h)|\d+ days?)$/.test(await page.locator('.sites-wall .lean-words small').first().textContent()), `and the time stands where its name would be said again and again (${await page.locator('.sites-wall .lean-words small').first().textContent()})`)
-  ok(await page.getAttribute('#site-search', 'placeholder') === 'Find a work on Site 02', 'the field looks there')
+  ok(await page.getAttribute('#site-search', 'placeholder') === 'Find a series on Site 02', 'the field looks there')
   await page.fill('#site-search', 'harbour'); await page.press('#site-search', 'Enter')
   await page.waitForFunction(() => document.querySelector('#sources-title').textContent === 'On Site 02' && document.querySelectorAll('[data-testid=lean-work]').length > 0, null, { timeout: 8000 }).catch(() => {})
   const found = await page.locator('[data-testid=lean-work] strong').allTextContents()

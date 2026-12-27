@@ -51,7 +51,7 @@ export function UpscalePreview({ model }: { model: UpscalerModelChoice }) {
     <aside className="set-preview" aria-label="Before and after" data-testid="upscale-preview" data-state={state} data-model={model}>
       <p className="micro">Before</p>
       <canvas ref={before} role="img" aria-label="Part of a page before upscaling" />
-      <p className="micro">{state === 'ready' ? 'After' : state === 'working' ? 'After: upscaling…' : 'The upscaler could not make an example.'}</p>
+      <p className="micro">{state === 'ready' ? 'After' : state === 'working' ? 'After: upscaling…' : 'Upscaling could not make an example.'}</p>
       <canvas ref={after} role="img" aria-label="The same part after upscaling" hidden={state === 'failed'} className={state === 'working' ? 'is-waiting' : undefined} />
     </aside>
   )

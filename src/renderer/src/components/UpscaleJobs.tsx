@@ -76,7 +76,7 @@ export function UpscaleJobsPanel() {
                 )}
                 {job.status === 'failed' && (
                   <button type="button" className="reader-control small" data-testid={`upscale-retry-${job.id}`} onClick={() => void retry(job.id)}>
-                    Retry
+                    Try again
                   </button>
                 )}
               </div>

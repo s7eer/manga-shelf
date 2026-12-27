@@ -53,7 +53,7 @@ export function SaveSites({ onSaved }: { onSaved(): void }) {
             </ul>
           </section>
         )}
-        {own && own.left.length > 0 && <p className="dialog-note" data-testid="save-left">Not in it: <bdi>{namesInLine(own.left)}</bdi>. {own.left.length === 1 ? 'It lies' : 'They lie'} in your home network.</p>}
+        {own && own.left.length > 0 && <p className="dialog-note" data-testid="save-left">Not included: <bdi>{namesInLine(own.left)}</bdi>. {own.left.length === 1 ? 'It is' : 'They are'} only reachable on your local network.</p>}
       </div>
       {error && <p className="dialog-error" role="alert">{error}</p>}
       <div className="site-actions">
