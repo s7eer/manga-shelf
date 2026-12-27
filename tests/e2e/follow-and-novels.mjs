@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { deflateSync, crc32 } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { addSite, allChapters, chooseSite, goHome, launchApp, openAddSite, openSeriesSettings, openSheet, openSiteWork, ROOT, shot, sitesShown, siteWork } from './harness.mjs'
+import { addSite, allChapters, chooseSite, chooseWord, goHome, launchApp, openAddSite, openSeriesSettings, openSheet, openSiteWork, shot, sitesShown, siteWork, ROOT } from './harness.mjs'
 import { LARKSPUR as LARK, larkName, MAPLE_CLUB } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -272,7 +272,7 @@ ok(await page.locator('.series-card').count() === 3, `three works on the shelf, 
 /* ---------- 4. novels ---------- */
 await openSites(page)
 await page.click('[data-testid=sites-reset]')
-await page.click('.pick button:has-text("Novels")')
+await chooseWord(page, 'Novels')
 await openSheet(page)
 const novelSites = await page.locator('.slice.is-on [data-testid=site-slice] strong').allTextContents()
 ok(novelSites.sort().join() === 'Larkspur,Maple Club', `"Novels" leaves the sites that have some: ${novelSites}`)
@@ -310,7 +310,7 @@ await shot(page, 'follow-9-add-novels')
 await page.click('[data-testid=site-accept]')
 await sitesShown(page, 'Harbour Novels')
 await page.click('[data-testid=sites-reset]')
-await page.click('.pick button:has-text("Novels")')
+await chooseWord(page, 'Novels')
 await openSheet(page)
 ok((await page.locator('.slice.is-on [data-testid=site-slice] strong').allTextContents()).includes('Harbour Novels'), 'it joins the sites for novels')
 await page.keyboard.press('Escape')

@@ -27,13 +27,13 @@ export function SiteTrouble({ site, trouble: { message, shut, movedTo }, offer, 
   return movedTo ? (
     <div className="source-state" role="alert" data-testid="site-moved">
       <p className="source-state-title"><bdi>{name}</bdi> has moved</p>
-      <p className="source-state-text">Its address leads to <bdi>{hostOf(movedTo)}</bdi> now. What you follow stays.</p>
+      <p className="source-state-text">Its address is now <bdi>{hostOf(movedTo)}</bdi>. The series you follow there stay.</p>
       <button type="button" className="reader-control" data-testid="site-new-address" onClick={() => onMove(movedTo)}>Check the new address</button>
     </div>
   ) : (
     <div className="source-state" role="alert" data-testid="site-silent">
       <p className="source-state-title"><bdi>{name}</bdi> {shut ? 'does not allow Manga Shelf' : 'did not answer'}</p>
-      <p className="source-state-text">{offer ? `${offerWords(offer)} What you follow stays.` : message}</p>
+      <p className="source-state-text">{offer ? `${offerWords(offer)} The series you follow there stay.` : message}</p>
       <div className="source-state-buttons">
         {offer && <button type="button" className="reader-control" data-testid="see-list" onClick={() => onList({ address: offer.list.address, row: offer.row })}>See the site list</button>}
         <button type="button" className="reader-control" onClick={onAgain}>Try again</button>

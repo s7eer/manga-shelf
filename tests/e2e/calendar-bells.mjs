@@ -80,7 +80,7 @@ await app.close()
 later(); chapters = 4; looks = 0
 await start()
 ok(await until(async () => (await told()).length === 1) && (await told())[0] === 'Sword Bee: Chapter 4 is out on Hazelwood', `opened again before its six hours are over it looks at the site at once, and tells the number and not the name: ${await told()}`)
-ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 4 is here'))), 'in the app too')
+ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 4 is out'))), 'in the app too')
 await nap(1500)
 ok((await notes()).length === 1, `and there is no second note about "new chapters on your sites" (${(await notes()).join(' | ')})`)
 await app.close()
@@ -93,7 +93,7 @@ ok(await until(async () => (await told()).length === 1), `in the middle of a cha
 await nap(1000)
 ok((await notes()).length === 0, 'and the app does not disturb')
 await page.keyboard.press('Escape'); await page.waitForSelector('#hero-title')
-ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 5 is here')), 5000), 'when the chapter is closed the note is there')
+ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 5 is out')), 5000), 'when the chapter is closed the note is there')
 await shot(page, 'bells-after-reading')
 await app.close()
 
@@ -105,7 +105,7 @@ ok(await until(async () => (await told()).length === 1), 'while the window is mi
 // Longer than a note stands.
 await nap(14_000)
 await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore())
-ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 6 is here')), 5000), 'and the note waits until somebody can see it')
+ok(await until(async () => (await notes()).some((note) => note.startsWith('Sword Bee: Chapter 6 is out')), 5000), 'and the note waits until somebody can see it')
 await app.close()
 
 /* ---------- the page of the work is gone from its site ---------- */
@@ -119,7 +119,7 @@ await app.close()
 // Such a page is asked for as seldom as those of other works.
 later(7); chapters = 7
 await start()
-ok(await until(async () => (await told()).some((one) => one.includes('Chapter 7 is here'))), `once the page is back the chapter counts: ${await told()}`)
+ok(await until(async () => (await told()).some((one) => one.includes('Chapter 7 is out'))), `once the page is back the chapter counts: ${await told()}`)
 await app.close()
 
 /* ---------- the library no longer knows the work, and its downloaded chapters bring it back ---------- */

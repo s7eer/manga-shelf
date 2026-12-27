@@ -155,7 +155,16 @@ part('fingers', async () => {
     ok(turns.every((count) => count === 1), `one stroke ${sideways ? 'to the side' : 'downwards'} turns one page, short or long (${turns.join()})`)
   }
   for (const pause of [450, 900]) {
-    const turns = await turnsOf(page, async () => { for (let index = 0; index < 4; index++) { void stroke(app, 900, 1000); await nap(pause) } await nap(500) })
+    let turns = 0
+    // Once more when the PC was too busy to send a stroke without a gap: two of them would look like others.
+    for (let gap = Infinity, tries = 0; gap > 120 && tries < 6; tries++) {
+      turns = await turnsOf(page, async () => {
+        const strokes = []
+        for (let index = 0; index < 4; index++) { strokes.push(stroke(app, 900, 1000)); await nap(pause) }
+        gap = Math.max(...await Promise.all(strokes))
+        await nap(500)
+      })
+    }
     ok(turns === 4, `4 strokes, one every ${pause} ms, each while the last one still runs on, turn 4 (${turns})`)
   }
 })

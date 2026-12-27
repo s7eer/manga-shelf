@@ -20,6 +20,9 @@ const change = (name, make) => { own[name] = BrowserWindow.prototype[name]; Brow
 const states = new WeakMap()
 const stateOf = (win) => { if (!states.has(win)) states.set(win, { large: null, full: null, small: false, front: false }); return states.get(win) }
 const back = (bounds) => (bounds.x < -AWAY / 2 ? { ...bounds, x: bounds.x + AWAY } : bounds)
+/** A window opens no larger than the screen. MANGA_SHELF_TEST_SCREEN=1024x768 does so for a screen of that size, on a PC with a larger one. */
+const [WIDE = 0, HIGH = 0] = (process.env.MANGA_SHELF_TEST_SCREEN ?? '').split('x').filter(Boolean).map(Number)
+const fitted = (bounds) => (WIDE ? { ...bounds, width: Math.min(bounds.width, WIDE), height: Math.min(bounds.height, HIGH) } : bounds)
 const away = (bounds) => (typeof bounds.x === 'number' && bounds.x > -AWAY / 2 ? { ...bounds, x: bounds.x - AWAY } : bounds)
 
 for (const name of ['getBounds', 'getContentBounds']) change(name, (real) => function () { return back(real.call(this)) })
@@ -71,16 +74,16 @@ const shrink = (win, key, name) => {
   own.setBounds.call(win, away(before))
   win.emit(name)
 }
-change('maximize', () => function () { grow(this, 'large', screen.getPrimaryDisplay().workArea, 'maximize') })
+change('maximize', () => function () { grow(this, 'large', fitted(screen.getPrimaryDisplay().workArea), 'maximize') })
 change('unmaximize', () => function () { shrink(this, 'large', 'unmaximize') })
 change('isMaximized', () => function () { return !!stateOf(this).large })
 change('setFullScreen', () => function (on) {
-  if (on) grow(this, 'full', screen.getPrimaryDisplay().bounds, 'enter-full-screen'); else shrink(this, 'full', 'leave-full-screen')
+  if (on) grow(this, 'full', fitted(screen.getPrimaryDisplay().bounds), 'enter-full-screen'); else shrink(this, 'full', 'leave-full-screen')
 })
 change('isFullScreen', () => function () { return !!stateOf(this).full })
 BrowserWindow.getFocusedWindow = () => BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && win.isFocused()) ?? null
 
-app.on('browser-window-created', (_, win) => { win.setSkipTaskbar(true); own.setBounds.call(win, away(own.getBounds.call(win))) })
+app.on('browser-window-created', (_, win) => { win.setSkipTaskbar(true); own.setBounds.call(win, away(fitted(own.getBounds.call(win)))) })
 /**
  * A question or an error of the app itself is a window of Windows: it opens on the nearest screen, wherever the window of the
  * app stands. Nobody is here to answer it, so it stays open for the app and is only written down. A suite that wants to

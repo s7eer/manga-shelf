@@ -26,7 +26,11 @@ function result(name) {
   const output = `${run.stdout}${run.stderr}`
   const lines = output.split('\n').filter((line) => /^(PASS|FAIL|SKIP)|Error|PEAK|rendered:/.test(line))
   console.log(lines.join('\n'))
-  if (run.status !== 0 || /^FAIL/m.test(output)) return 'failed'
+  if (run.status !== 0 || /^FAIL/m.test(output)) {
+    // Where it stopped and what it waited for, for whoever sees only these lines.
+    console.log(output.split('\n').filter((line) => line.trim() && !/^PASS|\[renderer warning\]/.test(line)).slice(-40).join('\n'))
+    return 'failed'
+  }
   return !/^SKIP/m.test(output) ? 'passed' : /^PASS/m.test(output) ? 'skipped in part' : 'skipped'
 }
 

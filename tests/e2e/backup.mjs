@@ -57,7 +57,8 @@ async function showFolder(page) {
     new MutationObserver((_, watch) => { if (dialog.querySelector('.review-status')) { window.began = true; watch.disconnect() } }).observe(dialog, { childList: true, subtree: true })
   })
   await page.click('[data-testid=backup-show-folder]')
-  await page.waitForFunction(() => window.began, null, { timeout: 30000 })
+  // On a slow machine the folder can be looked through before "Looking" was ever drawn.
+  await page.waitForFunction(() => window.began, null, { timeout: 4000 }).catch(() => {})
   await looked(page)
 }
 /** Presses "Restore" and waits for the window that begins anew. */

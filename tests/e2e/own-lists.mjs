@@ -238,7 +238,7 @@ if (part('kept')) {
   await shot(page, 'own-lists-8-reader')
   await page.click('[data-testid=list-offer] button')
   await page.waitForSelector('[data-testid=see-list]', { timeout: 30000 })
-  ok(/^Paper Moon did not answer ?“Quiet corner” lists it at new-moon\.example\. What you follow stays\./.test(await words('[data-testid=site-silent]')), `the reader leads to the site, where the question is: ${await words('[data-testid=site-silent]')}`)
+  ok(/^Paper Moon did not answer ?“Quiet corner” lists it at new-moon\.example\. The series you follow there stay\./.test(await words('[data-testid=site-silent]')), `the reader leads to the site, where the question is: ${await words('[data-testid=site-silent]')}`)
   await nap(600)
   await shot(page, 'own-lists-9-trouble')
 
@@ -391,7 +391,7 @@ if (part('files')) {
   await answer(broken)
   await page.click('[data-testid=open-list]')
   await page.waitForSelector('[data-testid=list-problem]')
-  ok(/cut off.*line 2/.test(await words('[data-testid=list-problem]')) && await page.locator('[data-testid=site-sheet]').count() === 0, `a file that is cut off says so: ${await words('[data-testid=list-problem]')}`)
+  ok(/incomplete or has an error: check line 2/.test(await words('[data-testid=list-problem]')) && await page.locator('[data-testid=site-sheet]').count() === 0, `a file that is cut off says so: ${await words('[data-testid=list-problem]')}`)
   await page.keyboard.press('Escape')
   await closed()
   ok(await page.evaluate(() => document.activeElement?.dataset.testid) === 'sites-plate', 'and the way back leads to where one came from')

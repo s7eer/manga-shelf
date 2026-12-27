@@ -8,7 +8,7 @@ import { epubFiles, windows1256 } from '../fixtures/books.ts'
 import { makePlain7z, makeRar5 } from '../fixtures/archives.ts'
 import { ARABIC, ENGLISH } from '../fixtures/novel-story.mjs'
 import { makePng, makeZip } from './fixtures.mjs'
-import { chooseSite as chooseSiteOn, goHome, launchApp, openAddSite, openSeriesSettings, openSettings, ROOT, shot } from './harness.mjs'
+import { chooseSite as chooseSiteOn, chooseWord, goHome, launchApp, openAddSite, openSeriesSettings, openSettings, shot, ROOT } from './harness.mjs'
 import { HAZELWOOD, LARKSPUR, larkName } from './made-up-sites.mjs'
 import { KNIGHT, LETTERS, NOVEL, paper, piece, startSites } from './together-sites.mjs'
 
@@ -262,7 +262,7 @@ try {
 
   /* ---------- 3. a novel of a site ---------- */
   await openSites()
-  await page.click('.pick button:has-text("Novels")')
+  await chooseWord(page, 'Novels')
   await chooseSite('Larkspur')
   await look('novel-site')
   await openWork(NOVEL)

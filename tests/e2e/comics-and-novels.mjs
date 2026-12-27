@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { chooseSite, goHome, launchApp, openSheet, openSiteWork, ROOT, shot, siteWork } from './harness.mjs'
+import { chooseSite, chooseWord, goHome, launchApp, openSheet, openSiteWork, shot, siteWork, ROOT } from './harness.mjs'
 import { HAZELWOOD, LARKSPUR, LOTUS } from './made-up-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -98,7 +98,7 @@ const SITES = [LOTUS, LARKSPUR, HAZELWOOD]
 /* ---------- helpers ---------- */
 const words = async (page, selector) => ((await page.locator(selector).first().textContent({ timeout: 5000 }).catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
 const openSites = async (page) => { await goHome(page); await page.click('[data-testid=topbar-browse]'); await page.waitForSelector('[data-testid=sites-plate]') }
-const group = (page, name) => page.click(`.pick button:has-text("${name}")`)
+const group = chooseWord
 const chooseLotus = async (page) => { await chooseSite(page, 'Lotus'); await page.locator('[data-testid=lean-work]').first().waitFor() }
 const openWork = async (page, title) => { await openSiteWork(page, title); await page.locator('.source-chapter-open').first().waitFor() }
 const until = async (check, ms = 15_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await check()) return true; await new Promise((done) => setTimeout(done, 100)) } return false }

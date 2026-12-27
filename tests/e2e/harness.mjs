@@ -133,6 +133,19 @@ export async function renameSite(page, name) {
 }
 /** The page of sites shows this one alone, or so many: the plate says so. */
 export const sitesShown = (page, words) => page.waitForFunction((words) => document.querySelector('[data-testid=sites-plate] b')?.textContent.includes(words), words)
+/** The kind or the language Sites shows, by its word. In a narrow window the words stand in two menus. */
+export async function chooseWord(page, word) {
+  const button = page.locator(`.pick button:text-is("${word}")`).first()
+  await button.waitFor({ state: 'attached' })
+  if (await button.isVisible()) return button.click()
+  for (const menu of ['pick-kind', 'pick-language']) {
+    await page.click(`[data-testid=${menu}]`)
+    const item = page.locator('[data-testid=pop-menu] button').filter({ hasText: new RegExp(`^${word}$`) })
+    if (await item.count()) return item.click()
+    await page.keyboard.press('Escape')
+  }
+  throw new Error(`Sites has no "${word}" to choose`)
+}
 /** One site alone, chosen in the sheet. */
 export async function chooseSite(page, name) {
   await openSheet(page)

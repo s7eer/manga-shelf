@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { drawPng } from './fixtures.mjs'
-import { chooseSite, goHome, launchApp, ROOT, SHOTS, SLOW } from './harness.mjs'
+import { chooseSite, chooseWord, goHome, launchApp, ROOT, SHOTS, SLOW } from './harness.mjs'
 import { haveTable } from './known-table.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -39,14 +39,14 @@ const cover = (tone) => drawPng(240, 360, (x, y) => [40 + tone * 15, 80 + y / 4,
 const COVERS = Array.from({ length: 8 }, (_, tone) => cover(tone))
 let gone = false
 /** Covers take so long, some sites have no time for theirs, and this many of them were given up by the app before they came. */
-const covers = { take: 0, never: [], dropped: 0 }
+const covers = { take: 0, never: [], dropped: 0, going: 0 }
 const server = createServer(async (request, response) => {
   if (gone) return request.socket.destroy()
   const url = new URL(request.url, 'https://fake-site.com')
   const send = (body, type = 'text/html; charset=utf-8', status = 200) => { response.writeHead(status, { 'content-type': type }); response.end(body) }
   if (url.pathname.startsWith('/covers/')) {
     if (covers.never.some((number) => url.pathname.startsWith(`/covers/${number}`))) return send('busy', 'text/html', 503)
-    if (covers.take) { response.on('close', () => { if (!response.writableEnded) covers.dropped++ }); await nap(covers.take) }
+    if (covers.take) { covers.going++; response.on('close', () => { covers.going--; if (!response.writableEnded) covers.dropped++ }); await nap(covers.take) }
     return send(COVERS[url.pathname.length % 8], 'image/png')
   }
   const [, kind, number, slug, chapter] = /^\/(l|w|q)(\d\d)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(url.pathname) ?? []
@@ -183,17 +183,17 @@ if (part('first')) {
   ok(await plate(page) === '16 sites', 'the cross brings all of them back')
 
   /* ---- kinds and languages ---- */
-  await page.click('.pick button:has-text("Novels")'); await works(page)
+  await chooseWord(page, 'Novels'); await works(page)
   ok(await plate(page) === 'Harbour Novels' && (await page.locator('[data-testid=lean-work] small').allTextContents()).every((text) => !/Site \d/.test(text)), `"Novels" leaves the sites that have some (${await plate(page)})`)
-  await page.click('.pick button:has-text("English")'); await nap(200)
+  await chooseWord(page, 'English'); await nap(200)
   ok(await page.locator('.pick button[aria-pressed=true]').first().textContent() === 'Novels', 'and goes with a language')
-  await page.click('.pick button:has-text("Manga")'); await nap(300)
+  await chooseWord(page, 'Manga'); await nap(300)
   ok((await page.locator('.pick button[aria-pressed=true]').allTextContents()).join() === 'Manga,English,New', 'one press changes one thing')
-  await page.click('.pick button:has-text("Everything")')
+  await chooseWord(page, 'Everything')
   // More choices than the page keeps answers for, and back to the first one.
   for (const language of ['Arabic', 'English', 'Both']) for (const kind of ['Manga', 'Manhwa', 'Manhua', 'Novels', 'Everything']) {
-    await page.click(`.pick button:text-is("${language}")`, { timeout: 5000 }).catch(() => {})
-    await page.click(`.pick button:text-is("${kind}")`, { timeout: 5000 }).catch(() => {})
+    await chooseWord(page, language).catch(() => {})
+    await chooseWord(page, kind).catch(() => {})
     await nap(120)
   }
   await nap(400)
@@ -372,9 +372,11 @@ if (part('late')) {
   const slow = await start('covers')
   await slow.sites(); await works(slow.page); await nap(800)
   const own = await slow.page.locator('.sites-wall [data-testid=lean-work] strong').first()
+  // A small window has fewer of them.
+  const going = covers.going
   await own.click(); await slow.page.waitForSelector('#source-manga')
-  for (let i = 0; i < 40 && covers.dropped < 4; i++) await nap(100)
-  ok(covers.dropped > 3, `covers that are on their way are given up when the page is left (${covers.dropped})`)
+  for (let i = 0; i < 40 && covers.dropped < going; i++) await nap(100)
+  ok(going > 1 && covers.dropped >= Math.min(going, 4), `covers that are on their way are given up when the page is left (${covers.dropped} of ${going})`)
   covers.take = 0
   await slow.page.click('[data-back]'); await works(slow.page)
   ok(await slow.page.waitForFunction(() => document.querySelectorAll('.sites-wall .lean-art img').length > 8, null, { timeout: 15000 }).then(() => true, () => false), 'and come when one is back')
