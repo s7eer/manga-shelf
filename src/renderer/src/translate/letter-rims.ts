@@ -31,8 +31,10 @@ const ROUND = 0.8
  */
 export function rimOnTone({ data, width: across }: Pixels, { cut: { x, y, width, height }, paper, tall }: OldLetters, near: Uint8Array, unit: number): number {
   const most = Math.max(3, Math.min(14, Math.round((tall || 14 * unit) * 0.4))), sum = new Float64Array(most + 7), count = new Float64Array(most + 7)
-  const light = (at: number): number => data[((((at / width) | 0) + y) * across + at % width + x) * 4 + 1]
-  for (let at = 0; at < near.length; at++) { const step = near[at]; if (step && step < most + 7 && paper[at]) { sum[step] += light(at); count[step]++ } }
+  for (let row = 0, at = 0; row < height; row++) for (let column = 0, source = ((row + y) * across + x) * 4 + 1; column < width; column++, at++, source += 4) {
+    const step = near[at]
+    if (step && step < most + 7 && paper[at]) { sum[step] += data[source]; count[step]++ }
+  }
   let ground = 0, all = 0
   for (let step = most + 1; step < most + 7; step++) { ground += sum[step]; all += count[step] }
   if (all < 60) return 0
@@ -40,11 +42,15 @@ export function rimOnTone({ data, width: across }: Pixels, { cut: { x, y, width,
   const off = (step: number): number => sum[step] / Math.max(1, count[step]) - ground, first = off(2)
   if (Math.abs(first) < TONED) return 0
   let uneven = 0
-  for (let at = 0; at < near.length; at++) if (near[at] > most && near[at] < most + 7 && paper[at]) uneven += (light(at) - ground) ** 2
+  for (let row = 0, at = 0; row < height; row++) for (let column = 0, source = ((row + y) * across + x) * 4 + 1; column < width; column++, at++, source += 4) {
+    if (near[at] > most && near[at] < most + 7 && paper[at]) uneven += (data[source] - ground) ** 2
+  }
   // Half on white and half on a drawing, a weak difference is no rim.
   if (Math.abs(first) < TONED * 1.6 && uneven > all * MIXED ** 2) return 0
   let like = 0
-  for (let at = 0; at < near.length; at++) if (near[at] === 2 && paper[at] && (light(at) - ground) / first > 0.5) like++
+  for (let row = 0, at = 0; row < height; row++) for (let column = 0, source = ((row + y) * across + x) * 4 + 1; column < width; column++, at++, source += 4) {
+    if (near[at] === 2 && paper[at] && (data[source] - ground) / first > 0.5) like++
+  }
   if (like < count[2] * ROUND) return 0
   let rim = 2
   while (rim < most && off(rim + 1) / first > 0.5) rim++
@@ -63,6 +69,7 @@ const TOUCHED = 0.72
  */
 export function withRim(page: Pixels, letters: OldLetters, box: Rect | null, unit: number, known = 0): Uint8Array {
   const { cut: { width, height }, mask } = letters
+  if (!mask.includes(1)) return new Uint8Array(mask.length)
   let away = straightDistances(mask, width, height), rim = known || rimOf(letters, away, unit)
   if (box) {
     giveBack(letters, box, Math.max(1, rim - 1))
@@ -192,6 +199,7 @@ const OUTWARDS = [[3, 0], [-3, 0], [0, 3], [0, -3], [3, 3], [-3, 3], [3, -3], [-
 
 /** The same for letters without a rim, with their glow or shadow. As far as that goes, nearly every pixel changes in the same way on the way out. */
 export function withGlow({ data, width: across }: Pixels, { cut: { x, y, width, height }, mask }: OldLetters, unit: number): Uint8Array {
+  if (!mask.includes(1)) return new Uint8Array(mask.length)
   const far = distances(mask, width, height), most = Math.max(4, Math.round(14 * unit)), count = new Int32Array(most + 1), lighter = new Int32Array((most + 1) * 3), darker = new Int32Array(lighter.length)
   const upTo = (reach: number): Uint8Array => Uint8Array.from(far, (step) => (step <= reach ? 1 : 0))
   for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at++) {

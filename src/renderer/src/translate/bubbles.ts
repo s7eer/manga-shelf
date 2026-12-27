@@ -41,16 +41,23 @@ const FEW = 10
 const isNowhere = ([l, t, r, b]: Rect, text: string, page: Pixels, unit: number): boolean =>
   Math.min(r - l, b - t) > page.width * LARGE && (r - l) * (b - t) > text.length * (PLACE * unit) ** 2
 
+/** The box of a line in pixels of the page, on the page and the right way round also when the translator gave it otherwise. */
+function pageBox([l, t, r, b]: TranslatedLine['box'], page: Pixels): Rect {
+  const across = (one: number, other: number, size: number): [number, number] => {
+    const a = Number.isFinite(one) ? Math.floor(one * size) - 1 : 0, c = Number.isFinite(other) ? Math.ceil(other * size) + 1 : 0
+    return [Math.max(0, Math.min(size, Math.min(a, c))), Math.max(0, Math.min(size, Math.max(a, c)))]
+  }
+  const [left, right] = across(l, r, page.width), [top, bottom] = across(t, b, page.height)
+  return [left, top, right, bottom]
+}
+
 /** Clean a page image in place and say where each line goes. `hasTitles`: it can be a cover or a title page (see titles.ts). */
 export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number, hasTitles = false): Placement[] {
-  const boxes = lines.map(({ box }): Rect => [
-    Math.max(0, Math.floor(box[0] * page.width) - 1), Math.max(0, Math.floor(box[1] * page.height) - 1),
-    Math.min(page.width, Math.ceil(box[2] * page.width) + 1), Math.min(page.height, Math.ceil(box[3] * page.height) + 1)
-  ])
+  const boxes = lines.map(({ box }) => pageBox(box, page))
   const found = boxes.map((box, index) => (isNowhere(box, lines[index].text, page, unit) ? noLetters(page, box) : findLetters(page, box, boxes.filter((_, other) => other !== index), unit)))
   const onPage = ({ cut, block: [l, t, r, b] }: OldLetters): Rect => [l + cut.x, t + cut.y, r + cut.x, b + cut.y], wide = found.map(onPage)
   /** Letters with a rim can stand on plain paper as well: what is round them has one colour, and so has the place where they stood. */
-  const fields = found.map((letters, index) => (letters.overDrawing ? fieldRound(page, letters, wide.filter((_, other) => other !== index), unit) : null))
+  const fields = found.map((letters, index) => (letters.overDrawing && letters.list.length ? fieldRound(page, letters, wide.filter((_, other) => other !== index), unit) : null))
   // Asked before anything is taken off: letters without a rim are given back to the drawing then.
   const titles = hasTitles ? titlesOf(page, found.map((letters, index) => ({ text: lines[index].text, box: boxes[index], letters, field: fields[index], isMended: !!lines[index].mended })), unit) : []
   const grounds = found.map((letters) => (letters.overDrawing ? null : groundOf(page, letters)))
@@ -68,12 +75,18 @@ export function preparePage(page: Pixels, lines: TranslatedLine[], unit: number,
   })
   const blocks = found.map(onPage)
   /** Every old letter of the page, so that none is taken for a piece of a drawing. */
-  const gone = new Uint8Array(page.width * page.height)
-  for (const { cut, mask } of found) for (let at = 0; at < mask.length; at++) if (mask[at]) gone[(((at / cut.width) | 0) + cut.y) * page.width + at % cut.width + cut.x] = 1
+  let gone: Uint8Array | null = null
+  const lettersGone = (): Uint8Array => {
+    if (!gone) {
+      gone = new Uint8Array(page.width * page.height)
+      for (const { cut, mask } of found) for (let at = 0; at < mask.length; at++) if (mask[at]) gone[(((at / cut.width) | 0) + cut.y) * page.width + at % cut.width + cut.x] = 1
+    }
+    return gone
+  }
   return found.map((letters, index) => {
     const { text } = lines[index], { colour, tall } = letters
     const hole = holes[index], stays = titles[index] || (!lines[index].mended && ((!hole && isOnlyMarks(text, letters, unit)) || isLeftAlone(text, letters, boxes[index])))
-    const patch = stays ? null : hole ? takeOffDrawing(page, letters, hole, gone, fields[index]) : takeOffPaper(page, letters, gone, grounds[index]!)
+    const patch = stays ? null : hole ? takeOffDrawing(page, letters, hole, lettersGone(), fields[index]) : takeOffPaper(page, letters, grounds[index]!.isUneven ? lettersGone() : null, grounds[index]!)
     const room = roomFor(letters, blocks[index], blocks.filter((_, other) => other !== index), !!hole, unit, isOpen(letters) ? reachOf(text, letters, unit) : Infinity)
     return { text, room, tall, light: lightness(colour) < 120, rim: !!hole, patch, stays }
   })
@@ -101,6 +114,7 @@ function roomFor({ cut, paper, block }: OldLetters, own: Rect, others: Rect[], r
   const reach = Math.max(own[0] - x, own[1] - y, x + width - own[2], y + height - own[3])
   const close = others.filter((other) => other[0] < x + width + reach && other[2] > x - reach && other[1] < y + height + reach && other[3] > y - reach)
     .map((other) => ({ other, between: Math.min(BETWEEN * unit, 0.4 * Math.max(other[0] - own[2], own[0] - other[2], other[1] - own[3], own[1] - other[3], 0)) }))
+  if (!rim && !close.length && farthest === Infinity) return { x, y, width, height, free: paper, block }
   const [bl, bt, br, bb] = block, across = Math.max(30 * unit, (br - bl) * 0.3), along = Math.max(8 * unit, (bb - bt) * 0.15)
   for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at++) {
     if (rim ? column < bl - across || column > br + across || row < bt - along || row > bb + along : !paper[at]) continue

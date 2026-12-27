@@ -40,8 +40,8 @@ export function groundOf({ data, width: across }: Pixels, letters: OldLetters): 
   const { cut: { x, y, width, height }, mask, paper } = letters, near = distances(mask, width, height)
   const sum = [0, 0, 0]
   let count = 0, light = 0, squares = 0, steps = 0, pairs = 0, last = -2
-  for (let at = 0; at < near.length; at++) if (near[at] >= 4 && near[at] <= 6 && paper[at] && !touches(letters, at, 3)) {
-    const from = ((((at / width) | 0) + y) * across + at % width + x) * 4
+  for (let row = 0, at = 0; row < height; row++) for (let column = 0, from = ((row + y) * across + x) * 4; column < width; column++, at++, from += 4) {
+    if (near[at] < 4 || near[at] > 6 || !paper[at] || touches(letters, at, 3)) continue
     for (let part = 0; part < 3; part++) sum[part] += data[from + part]
     light += data[from + 1]
     squares += data[from + 1] ** 2
@@ -63,18 +63,23 @@ export function isOpen({ cut: { width, height }, paper }: OldLetters): boolean {
 }
 
 /** The letters are painted over with the colour of their paper, with their soft edge, but never the edge of the outline. */
-export function takeOffPaper(page: Pixels, letters: OldLetters, gone: Uint8Array, { colour, isFading, isUneven, isRun, near }: Ground): Patch | null {
+export function takeOffPaper(page: Pixels, letters: OldLetters, gone: Uint8Array | null, { colour, isFading, isUneven, isRun, near }: Ground): Patch | null {
   const { cut, cut: { far }, stays } = letters, painted = new Uint8Array(near.length)
   for (let at = 0; at < near.length; at++) {
     if (near[at] > 4 || stays[at]) continue
     if (near[at] === 0 || (near[at] <= 2 ? !touches(letters, at, 1) : far[at] > 10 && !touches(letters, at, 2))) painted[at] = 1
   }
   // The grain goes on, taken from nowhere but the paper itself.
-  if (isUneven && fillFromAround(page, cut, painted, gone, letters.paper)) return patchOf(page, cut, painted)
+  if (isUneven && fillFromAround(page, cut, painted, gone!, letters.paper)) return patchOf(page, cut, painted)
   if (isFading) { withRest(letters, painted); return patchOf(page, cut, painted, letters.colour) }
-  if (isRun) runOn(page, letters, painted); else paint(page, cut, painted, colour ?? letters.colour)
-  if (letters.isStuck) drawRules(page, letters, painted)
-  return patchOf(page, cut, painted)
+  const ink = colour ?? letters.colour
+  if (isRun) runOn(page, letters, painted)
+  if (letters.isStuck) {
+    if (!isRun) paint(page, cut, painted, ink)
+    drawRules(page, letters, painted)
+    return patchOf(page, cut, painted)
+  }
+  return isRun ? patchOf(page, cut, painted) : patchOf(page, cut, painted, ink)
 }
 
 /** Paints the marked pixels of a cutout on the page. */
@@ -162,6 +167,7 @@ function runOn(page: Pixels, { cut: { x, y, width, height }, paper, block }: Old
 
 /** The letters go with their rim (`hole`), and the drawing goes on where they stood. `field`: the colour of a plain ground. */
 export function takeOffDrawing(page: Pixels, letters: OldLetters, hole: Uint8Array, gone: Uint8Array, field: Colour | null): Patch | null {
+  if (!hole.includes(1)) return null
   if (field) withCutOff(page, letters, hole, field)
   return patchOf(page, letters.cut, hole, field ?? (fillFromAround(page, letters.cut, hole, gone) ? undefined : letters.colour))
 }
@@ -199,12 +205,11 @@ function fillFromAround(page: Pixels, { x, y, width, height }: OldLetters['cut']
  * they are: the picture is laid over the page at other sizes, and at its edge the old letters would shine through.
  */
 function patchOf(page: Pixels, cut: OldLetters['cut'], marked: Uint8Array, colour?: number[]): Patch | null {
-  const { x, y, width, height } = cut
-  if (colour) paint(page, cut, marked, colour)
-  const wide = new Uint8Array(marked.length)
+  const { x, y, width, height } = cut, wide = new Uint8Array(marked.length)
   let l = width, t = height, r = 0, b = 0
   for (let row = 0, at = 0; row < height; row++) for (let column = 0; column < width; column++, at++) {
     if (!marked[at]) continue
+    if (colour) { const on = ((row + y) * page.width + column + x) * 4; page.data[on] = colour[0]; page.data[on + 1] = colour[1]; page.data[on + 2] = colour[2] }
     if (column < l) l = column
     if (column >= r) r = column + 1
     if (row < t) t = row
@@ -212,16 +217,20 @@ function patchOf(page: Pixels, cut: OldLetters['cut'], marked: Uint8Array, colou
     wide[at] = 1
     // Only at the edge of what is marked something is added.
     if (marked[at - 1] && marked[at + 1] && marked[at - width] && marked[at + width]) continue
-    for (let there = Math.max(0, row - 1) * width, end = Math.min(height - 1, row + 1) * width; there <= end; there += width) wide.fill(1, there + Math.max(0, column - 1), there + Math.min(width, column + 2))
+    const left = column > 0 ? column - 1 : column, right = column + 1 < width ? column + 1 : column
+    for (let there = (row > 0 ? row - 1 : row) * width, end = (row + 1 < height ? row + 1 : row) * width; there <= end; there += width) {
+      wide[there + left] = 1
+      if (left < column) wide[there + column] = 1
+      if (right > column) wide[there + right] = 1
+    }
   }
   if (r <= l || b <= t) return null
   l = Math.max(0, l - 1); t = Math.max(0, t - 1); r = Math.min(width, r + 1); b = Math.min(height, b + 1)
-  const out = { x: x + l, y: y + t, width: r - l, height: b - t, data: new Uint8ClampedArray((r - l) * (b - t) * 4) }
+  const across = r - l, out = { x: x + l, y: y + t, width: across, height: b - t, data: new Uint8ClampedArray(across * (b - t) * 4) }
   for (let row = t; row < b; row++) for (let column = l; column < r; column++) {
     if (!wide[row * width + column]) continue
-    const on = ((row + y) * page.width + column + x) * 4, to = ((row - t) * (r - l) + column - l) * 4
-    for (let part = 0; part < 3; part++) out.data[to + part] = page.data[on + part]
-    out.data[to + 3] = 255
+    const on = ((row + y) * page.width + column + x) * 4, to = ((row - t) * across + column - l) * 4
+    out.data[to] = page.data[on]; out.data[to + 1] = page.data[on + 1]; out.data[to + 2] = page.data[on + 2]; out.data[to + 3] = 255
   }
   return out
 }

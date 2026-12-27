@@ -15,16 +15,34 @@ const TONED = 0.15
 export function isOverDrawing(cut: Cutout, masks: { mask: Uint8Array; paper: Uint8Array; beyond: Uint8Array; dots: Uint8Array }, block: Rect, tall: number, letters: number): boolean {
   if (!letters) return false
   const place = grown(block, Math.round(tall * 2.5), cut.width, cut.height), width = place[2] - place[0], height = place[3] - place[1]
-  const [mask, paper, beyond, dots] = [masks.mask, masks.paper, masks.beyond, masks.dots].map((one) => cropped(one, cut.width, place))
+  const whole = place[0] === 0 && place[1] === 0 && place[2] === cut.width && place[3] === cut.height
+  const [mask, paper, beyond, dots] = whole ? [masks.mask, masks.paper, masks.beyond, masks.dots] : [masks.mask, masks.paper, masks.beyond, masks.dots].map((one) => cropped(one, cut.width, place))
   const near = Math.max(2, Math.round(tall * 0.35)), rim = Math.max(3, tall * 0.35), wide = Math.round(tall * 0.95), far = distances(mask, width, height)
-  const strokes = strokesOn(paper, beyond, width, height, tall * 0.6)
+  const hasStrokes = beyond.includes(1), hasDots = dots.includes(1)
+  if (!hasStrokes && !hasDots) {
+    let around = 0, open = 0, papers = 0, size = 0, ring = 0, light = 0
+    for (let at = 0; at < far.length; at++) {
+      const step = far[at]
+      if (step <= near) around++
+      else if (step <= wide) { ring++; if (paper[at]) light++ }
+      if (paper[at]) { papers++; if (step > rim) open++ }
+      if (mask[at]) size++
+    }
+    return (letters >= CRY * 1.5 && light < ring * 0.3) || (papers < size * 2.6 && open < around * (letters >= CRY ? 0.3 : 0.15))
+  }
+  const strokes = hasStrokes ? strokesOn(paper, beyond, width, height, tall * 0.6) : null
   let around = 0, open = 0, papers = 0, size = 0, between = 0, ring = 0, light = 0, hatched = 0
   const l = block[0] - place[0], t = block[1] - place[1], r = block[2] - place[0], b = block[3] - place[1], sides = [0, 0, 0, 0], toned = [0, 0, 0, 0]
   /** Where the last letter stood in each column, and how much drawing was seen since. */
   const above = new Int32Array(width).fill(-1e6), since = new Int32Array(width)
   for (let y = 0, at = 0; y < height; y++) for (let x = 0, last = -1e6, seen = 0; x < width; x++, at++) {
     if (far[at] <= near) around++
-    else if (far[at] <= wide) { ring++; if (paper[at]) light++; if (strokes[at]) hatched++; const side = y < t ? 0 : y >= b ? 1 : x < l ? 2 : x >= r ? 3 : -1; if (side >= 0) { sides[side]++; if (dots[at]) toned[side]++ } }
+    else if (far[at] <= wide) {
+      ring++
+      if (paper[at]) light++
+      if (strokes && strokes[at]) hatched++
+      if (hasDots) { const side = y < t ? 0 : y >= b ? 1 : x < l ? 2 : x >= r ? 3 : -1; if (side >= 0) { sides[side]++; if (dots[at]) toned[side]++ } }
+    }
     if (paper[at]) { papers++; if (far[at] > rim) open++ }
     if (mask[at]) {
       size++

@@ -35,7 +35,7 @@ export class LetterFinder {
   private isStuck = false
   private isHollow = false
   /** The parts that lie in each part. */
-  private inner: Part[][] = []
+  private inner = new Map<number, Part[]>()
   /** Most of the ink is lighter than the paper. */
   private readonly isLight: boolean
 
@@ -107,8 +107,7 @@ export class LetterFinder {
       // The letters of a cry are not all of one size.
       if (letters.length < CRY && this.addStuck(this.tall * 2)) more = true
       if (this.sweep()) more = true
-      if (more) look()
-      overDrawing = drawn()
+      if (more) { look(); overDrawing = drawn() } else if (letters.length < CRY) overDrawing = drawn()
     }
     return { cut, colour, mask, stays: ink, paper, beyond, tall: this.tall, block: this.block(), list: letters.map(({ left, top, right, bottom }): Rect => [left, top, right, bottom]), overDrawing, isBare: this.isBare, isStuck: this.isStuck, isPartial: !overDrawing && this.isPartial() }
   }
@@ -200,19 +199,28 @@ export class LetterFinder {
   }
 
   private sort(): void {
-    this.inner = this.parts.list.map(() => [])
-    for (const part of this.parts.list) if (part.around >= 0) this.inner[part.around].push(part)
+    this.inner.clear()
+    for (const part of this.parts.list) if (part.around >= 0) {
+      const list = this.inner.get(part.around)
+      if (list) list.push(part)
+      else this.inner.set(part.around, [part])
+    }
   }
 
   /** The parts that lie in a part, and in those. */
   private inside(part: Part): Part[] {
-    return this.inner[part.number].flatMap((one) => (one.bottom <= part.bottom ? [one, ...this.inside(one)] : []))
+    return (this.inner.get(part.number) ?? []).flatMap((one) => (one.bottom <= part.bottom ? [one, ...this.inside(one)] : []))
   }
 
   /** A letter and what it goes round are no ink any more. */
   private take(part: Part): void {
     this.letters.push(part)
-    for (const one of [part, ...this.inside(part)]) { mark(this.parts, one, this.ink, 0); mark(this.parts, one, this.mask) }
+    const ones = this.inner.get(part.number)?.length ? [part, ...this.inside(part)] : [part], { rows } = this.parts
+    for (const one of ones) for (let row = one.from; row < one.to; row += 2) {
+      const from = rows[row], to = rows[row + 1]
+      this.ink.fill(0, from, to)
+      this.mask.fill(1, from, to)
+    }
   }
 
   /** Letters that were joined to other ink. They are off it now, so the parts are another picture: the paper goes on where they stood. */
@@ -244,7 +252,7 @@ export class LetterFinder {
   private isRim(number: number): boolean {
     const paper = this.parts.list[number]
     if (!paper || paper.open) return false
-    const on = this.inner[number].filter((part) => part.ink), most = on.every((part) => high(part) < this.tall * 0.45) ? 9 : 3.6
+    const on = (this.inner.get(number) ?? []).filter((part) => part.ink), most = on.every((part) => high(part) < this.tall * 0.45) ? 9 : 3.6
     return paper.size < most * on.reduce((sum, part) => sum + part.size, 0)
   }
 
@@ -316,7 +324,8 @@ export class LetterFinder {
     })
     // Beside a sign that is far taller than the letters they are all small. Then each stands in a row with one that is as tall.
     if (isTone) return kept
-    let rest = own.filter((part) => !kept.includes(part) && isSmall(part))
+    const isKept = new Set(kept)
+    let rest = own.filter((part) => !isKept.has(part) && isSmall(part))
     for (let more = true; more;) {
       more = false
       rest = rest.filter((part) => {
@@ -341,7 +350,7 @@ export class LetterFinder {
     // The few letters of a sound that already fill the box have nothing more above or below: that is the drawing, and the outline of a bubble with gaps.
     const [fl, ft, fr, fb] = blockOf(large, this.box), isWhole = large.length < (tall > 30 * unit ? CRY : 5) && fr - fl > (r - l) * 0.8 && fb - ft > (b - t) * 0.8
     const found = large, taken = new Set(own), out: Part[] = []
-    const onRims = [...paper].every((number) => this.isRim(number)), reach: Rect = isWhole ? [l - tall, t, r + tall, b] : [l - tall * 5, t - tall * 3, r + tall * 5, b + tall * 3]
+    const onRims = [...paper].every((number) => this.isRim(number)), reach: Rect = isWhole ? [l - tall, t, r + tall, b] : [l - tall * 2.5, t - tall * 2.5, r + tall * 2.5, b + tall * 2.5]
     const isFree = (part: Part): boolean => part.ink && !part.open && !taken.has(part) && touches(part, reach) && (!isWhole || (part.top > t - tall * 0.3 && part.bottom < b + tall * 0.3)) && (paper.has(part.around) || (onRims && this.isRim(part.around))) && !others.some((other) => touches(part, other))
     let rest = parts.list.filter((part) => high(part) >= tall * 0.55 && high(part) <= tall * 1.7 && wide(part) <= tall * 6 && part.size >= 0.12 * high(part) * wide(part) && isFree(part))
     if (rest.length) {

@@ -7,11 +7,23 @@ import { high, paperRound, sharedRow, wide, within } from './letter-parts'
 /** Ink that touches the outline only with its soft edge comes free when more is asked of a pixel. */
 const STRICTER = [100, 140, 180]
 
+/** The total size of the parts of paper each part goes round, counted once for each set of parts. */
+const holesIn = new WeakMap<Parts, Uint32Array>()
+function holesInside(parts: Parts): Uint32Array {
+  let holes = holesIn.get(parts)
+  if (!holes) {
+    holes = new Uint32Array(parts.list.length)
+    for (const part of parts.list) if (!part.ink && part.around >= 0) holes[part.around] += part.size
+    holesIn.set(parts, holes)
+  }
+  return holes
+}
+
 /** A bent thin line that goes round hardly anything is a piece of an outline with gaps in it. A hollow letter is as thin, but it goes round its own paper. */
-export function isOutline({ list }: Parts, piece: Part, tall: number): boolean {
+export function isOutline(parts: Parts, piece: Part, tall: number): boolean {
   const w = wide(piece), h = high(piece), all = w * h
   // The line round a small bubble fills more of its place, but it is far longer than a letter.
-  return Math.min(w, h) > tall * 0.4 && piece.size < all * (Math.max(w, h) > tall * 1.5 ? 0.16 : 0.1) && list.reduce((sum, part) => sum + (!part.ink && part.around === piece.number ? part.size : 0), 0) < 0.1 * all
+  return Math.min(w, h) > tall * 0.4 && piece.size < all * (Math.max(w, h) > tall * 1.5 ? 0.16 : 0.1) && holesInside(parts)[piece.number] < 0.1 * all
 }
 
 /** A part of a cutout around the box, by itself. */
@@ -28,11 +40,26 @@ function region({ box, cut: { width, height } }: LetterFinder, reach: number) {
 
 /** Letters that hang on the outline by a soft edge. They are taken off the ink. */
 export function hangingLetters(finder: LetterFinder): Part[] {
-  const { cut: { far }, ink, mask, tall, unit, letters } = finder, { w, h, inner, at, placed } = region(finder, Math.round(Math.max(4, tall || 16 * unit)))
-  if (!anyInk(ink, w * h, at)) return []
+  const { cut: { far, width: across }, ink, mask, tall, unit, letters } = finder, { l, t, w, h, inner, at, placed } = region(finder, Math.round(Math.max(4, tall || 16 * unit)))
+  let any = false
+  for (let y = finder.box[1]; y < finder.box[3] && !any; y++) for (let x = finder.box[0], there = y * across + x; x < finder.box[2]; x++, there++) {
+    if (ink[there] && far[there] > STRICTER[0]) { any = true; break }
+  }
+  if (!any) return []
+  const paperParts = new Uint8Array(finder.parts.list.length)
+  for (const number of finder.paper) paperParts[number] = 1
+  let last: Uint8Array | null = null
   for (const level of STRICTER) {
     const strict = new Uint8Array(w * h)
-    for (let one = 0; one < w * h; one++) { const there = at(one); if (ink[there] && far[there] > level) strict[one] = 1 }
+    for (let row = 0; row < h; row++) for (let x = 0, there = (row + t) * across + l, small = row * w; x < w; x++, there++) {
+      if (ink[there] && far[there] > level) strict[small + x] = 1
+    }
+    if (last) {
+      let same = true
+      for (let one = 0; one < strict.length; one++) if (strict[one] !== last[one]) { same = false; break }
+      if (same) continue
+    }
+    last = strict
     const pieces = partsOf(strict, w, h)
     const taken = pieces.list.filter((piece) => {
       if (!piece.ink || piece.open || piece.size < 8 * unit * unit || (tall && isOutline(pieces, piece, tall))) return false
@@ -41,7 +68,7 @@ export function hangingLetters(finder: LetterFinder): Part[] {
       // The box can end in the middle of it. Then it stands in a row with a letter that is known.
       const isNext = (): boolean => letters.some((other) => high(other) > tall * 0.6 && Math.max(other.left - here.right, here.left - other.right) < tall * 0.6 && sharedRow(other, here) > Math.min(high(other), high(here)) * 0.6)
       if (share < 0.6 && !(share > 0.15 && isNext())) return false
-      return paperRound(pieces, piece, w, h, (one) => { const there = at(one); return mask[there] ? null : finder.isPaper(there) ? 'paper' : 'other' }) >= (share < 0.35 ? 0.7 : 0.6)
+      return paperRound(pieces, piece, w, h, (one) => { const there = at(one); return mask[there] ? null : paperParts[finder.parts.of[there]] ? 'paper' : 'other' }) >= (share < 0.35 ? 0.7 : 0.6)
     })
     if (!taken.length) continue
     // The soft pixels between them and the outline go to whatever is nearer.
@@ -70,28 +97,35 @@ export function hangingLetters(finder: LetterFinder): Part[] {
  * letter is tall, and as large as a letter. They are taken off the ink. `pixels`: gets each pixel that is.
  */
 export function stuckLetters(finder: LetterFinder, size: number, pixels: number[]): Part[] {
-  const { box, cut: { width, height }, parts, paper, ink, mask, letters, isPaper } = finder, tall = size || Math.min(box[3] - box[1], box[2] - box[0])
+  const { box, cut: { width, height }, parts, paper, ink, mask, letters } = finder, tall = size || Math.min(box[3] - box[1], box[2] - box[0])
   const { l, t, w, h, inner, at, placed } = region(finder, Math.round(tall * 0.3) + 2)
-  if (!anyInk(ink, w * h, at)) return []
+  if (!hasInk(ink, width, l, t, w, h)) return []
   const longest = Math.ceil(tall * 1.3)
   /** Corners of the paper which a stroke parts from the rest: they lie in the box as well. Behind an outline there can be white, too, so they count for less. */
   const corners = new Set(parts.list.filter((part) => !part.ink && !part.open && !paper.has(part.number) && part.size > 0.04 * tall * tall && within(parts, part, width, box) > 0.7).map(({ number }) => number))
-  const strokes = new Uint8Array(width * height)
+  const paperParts = new Uint8Array(parts.list.length)
+  for (const number of paper) paperParts[number] = 1
+  const isPaperAt = (there: number): boolean => mask[there] === 1 || paperParts[parts.of[there]] === 1
+  const hasCorners = corners.size > 0
+  const between = new Uint8Array(w * h)
+  let any = false
   /** Along a row or a column: ink with paper at both ends, no further apart than a letter is tall. */
   const along = (first: number, step: number, count: number): void => {
     // The last paper, as long as only ink came after it.
     let paperAt = -1
     for (let one = 0, there = first; one < count; one++, there += step) {
-      if (isPaper(there) || corners.has(parts.of[there])) {
-        if (paperAt >= 0 && one - paperAt <= longest) for (let on = paperAt + 1; on < one; on++) strokes[first + on * step] = 1
+      if (isPaperAt(there) || (hasCorners && corners.has(parts.of[there]))) {
+        if (paperAt >= 0 && one - paperAt <= longest) for (let on = paperAt + 1; on < one; on++) {
+          const at = first + on * step, y = (at / width) | 0, x = at - y * width
+          if (x >= l && x < l + w && y >= t && y < t + h) { between[(y - t) * w + x - l] = 1; any = true }
+        }
         paperAt = one
       } else if (!ink[there]) paperAt = -1
     }
   }
   for (let x = l; x < l + w; x++) along(x, width, height)
   for (let y = t; y < t + h; y++) along(y * width, 1, width)
-  const between = new Uint8Array(w * h)
-  for (let one = 0; one < w * h; one++) between[one] = strokes[at(one)]
+  if (!any) return []
   const pieces = partsOf(between, w, h)
   /** A letter that is known already ends at this piece: it is the rest of it. */
   const isRest = (piece: Part): boolean => {
@@ -104,7 +138,7 @@ export function stuckLetters(finder: LetterFinder, size: number, pixels: number[
   const round = (piece: Part, known: (there: number) => boolean): number => paperRound(pieces, piece, w, h, (one) => { const there = at(one); return between[one] || mask[there] ? null : known(there) ? 'paper' : 'other' })
   const taken = pieces.list.filter((piece) => {
     // What is left of a letter where it stands on a rule: low, and the letter goes on above it.
-    if (piece.ink && !piece.open && high(piece) < tall * 0.3 && wide(piece) < tall * 1.3 && piece.size > 3 && isRest(piece) && round(piece, isPaper) >= 0.25 && within(pieces, piece, w, [inner[0], inner[1], inner[2], inner[3] + tall * 0.3]) > 0.7) return true
+    if (piece.ink && !piece.open && high(piece) < tall * 0.3 && wide(piece) < tall * 1.3 && piece.size > 3 && isRest(piece) && round(piece, isPaperAt) >= 0.25 && within(pieces, piece, w, [inner[0], inner[1], inner[2], inner[3] + tall * 0.3]) > 0.7) return true
     // An outline goes on beyond the box; a letter ends there, and it is no thin line.
     if (!piece.ink || piece.open || high(piece) > tall * 1.7 || isOutline(pieces, piece, finder.tall || tall) || within(pieces, piece, w, inner) < 0.7) return false
     const here = placed(piece), isLetter = piece.size >= 0.08 * tall * tall && high(piece) >= tall * 0.5 && wide(piece) >= tall * (high(piece) > tall * 0.7 ? 0.12 : 0.25)
@@ -113,9 +147,9 @@ export function stuckLetters(finder: LetterFinder, size: number, pixels: number[
       const dx = Math.max(other.left - here.right, here.left - other.right), row = sharedRow(here, other)
       return (row > 0.3 * Math.min(high(here), high(other)) && dx < tall * 0.7) || (dx < -0.3 * Math.min(wide(here), wide(other)) && row > -tall * 0.5)
     })) return false
-    const share = round(piece, isPaper)
+    const share = round(piece, isPaperAt)
     if (share >= 0.65 || !corners.size || share <= 0.3) return share >= 0.65
-    const inAll = round(piece, (there) => isPaper(there) || corners.has(parts.of[there]))
+    const inAll = round(piece, (there) => isPaperAt(there) || corners.has(parts.of[there]))
     // A rule closes the hollow of a letter that stands on it.
     return inAll >= 0.65 && (isRest(piece) || (share > 0.45 && inAll >= 0.75))
   })
@@ -123,7 +157,7 @@ export function stuckLetters(finder: LetterFinder, size: number, pixels: number[
   return taken.map(placed)
 }
 
-function anyInk(ink: Uint8Array, size: number, at: (small: number) => number): boolean {
-  for (let one = 0; one < size; one++) if (ink[at(one)]) return true
+function hasInk(ink: Uint8Array, width: number, l: number, t: number, w: number, h: number): boolean {
+  for (let row = 0; row < h; row++) for (let x = 0, there = (row + t) * width + l; x < w; x++, there++) if (ink[there]) return true
   return false
 }

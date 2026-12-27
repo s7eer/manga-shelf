@@ -25,6 +25,8 @@ const GLYPHS: Record<string, string[]> = {
 export interface Lettered {
   /** The side of a square: a letter is seven of them tall. */
   dot?: number
+  /** The height of a letter in pixels, for sizes that are no multiple of seven. */
+  height?: number
   ink?: Colour
   /** Round the letters, as over a drawing. */
   rim?: Colour
@@ -34,7 +36,7 @@ export class DrawnPage implements Pixels {
   readonly data: Uint8ClampedArray
   constructor(readonly width = 600, readonly height = 800, ground: Colour = WHITE) {
     this.data = new Uint8ClampedArray(width * height * 4).fill(255)
-    this.paint([0, 0, width, height], () => ground)
+    if (ground[0] !== 255 || ground[1] !== 255 || ground[2] !== 255) this.paint([0, 0, width, height], () => ground)
   }
 
   /** Every pixel of a part of the page. `colour` gives null where it stays as it is. */
@@ -58,20 +60,26 @@ export class DrawnPage implements Pixels {
   }
 
   /** Writes rows of words around a middle and gives back the box they fill. */
-  words(rows: string[], x: number, y: number, { dot = 2, ink = BLACK, rim }: Lettered = {}): Rect {
-    const squares: [number, number][] = [], line = 10 * dot, box: Rect = [Infinity, Infinity, 0, 0]
+  words(rows: string[], x: number, y: number, { dot = 2, height, ink = BLACK, rim }: Lettered = {}): Rect {
+    const scale = height === undefined ? dot : height / 7
+    const squares: Rect[] = [], line = 10 * scale, box: Rect = [Infinity, Infinity, 0, 0]
     rows.forEach((row, number) => {
-      const wide = [...row].reduce((sum, letter) => sum + (GLYPHS[letter][0].length + 1) * dot, -dot)
+      const wide = [...row].reduce((sum, letter) => sum + (GLYPHS[letter][0].length + 1) * scale, -scale)
       let left = Math.round(x - wide / 2)
-      const top = Math.round(y + (number - rows.length / 2) * line + dot * 1.5)
+      const top = Math.round(y + (number - rows.length / 2) * line + scale * 1.5)
       for (const letter of row) {
-        GLYPHS[letter].forEach((cells, down) => [...cells].forEach((cell, across) => { if (cell === '#') squares.push([left + across * dot, top + down * dot]) }))
-        left += (GLYPHS[letter][0].length + 1) * dot
+        GLYPHS[letter].forEach((cells, down) => [...cells].forEach((cell, across) => {
+          if (cell !== '#') return
+          const l = Math.round(left + across * scale), r = Math.max(l + 1, Math.round(left + (across + 1) * scale))
+          const t = Math.round(top + down * scale), b = Math.max(t + 1, Math.round(top + (down + 1) * scale))
+          squares.push([l, t, r, b])
+        }))
+        left += (GLYPHS[letter][0].length + 1) * scale
       }
     })
-    for (const [l, t] of squares) { box[0] = Math.min(box[0], l); box[1] = Math.min(box[1], t); box[2] = Math.max(box[2], l + dot); box[3] = Math.max(box[3], t + dot) }
-    if (rim) for (const [l, t] of squares) this.paint([l - 3, t - 3, l + dot + 3, t + dot + 3], () => rim)
-    for (const [l, t] of squares) this.paint([l, t, l + dot, t + dot], () => ink)
+    for (const [l, t, r, b] of squares) { box[0] = Math.min(box[0], l); box[1] = Math.min(box[1], t); box[2] = Math.max(box[2], r); box[3] = Math.max(box[3], b) }
+    if (rim) for (const [l, t, r, b] of squares) this.paint([l - 3, t - 3, r + 3, b + 3], () => rim)
+    for (const [l, t, r, b] of squares) this.paint([l, t, r, b], () => ink)
     return box
   }
 
