@@ -2,12 +2,13 @@
 // overlap, contrast and forced colours, and the Tab walk that proves every control can be reached.
 import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { drawPng, makePng, makeZip } from './fixtures.mjs'
 import { launchApp, ROOT } from './harness.mjs'
 import { novelSeries, storyChapter, writeChapters } from './novel-fixtures.mjs'
 
-export const BASE = resolve(ROOT, '.tmp/keys-data')
+/** Each suite has its own, so that several can run side by side. */
+export const BASE = resolve(ROOT, `.tmp/keys-data/${basename(process.argv[1], '.mjs')}`)
 export const DATA = join(BASE, 'userdata')
 /** The pictures of every place stay here, apart from the data each suite makes for itself. */
 export const PICTURES = resolve(ROOT, '.tmp/keys')

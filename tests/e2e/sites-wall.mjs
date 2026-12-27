@@ -528,6 +528,7 @@ if (part('numbers')) {
     window.learnMoves = []
     setInterval(() => { for (const one of document.querySelectorAll('.sites-rows .lean[data-focus-key]')) { const { focusKey: key } = one.dataset, top = topOf(one); if (seen.has(key) && Math.abs(seen.get(key) - top) > 2) window.learnMoves.push(`${key} ${seen.get(key)} to ${top}`); seen.set(key, top) } }, 50)
   })
+  await nap(300)
   const before = await rows(page)
   const learned = await page.waitForFunction((name) => [...document.querySelectorAll('[data-testid=lean-work]')].some((one) => one.textContent.includes(name) && one.querySelector('.lean-no')?.textContent.trim() === '42'), FAMOUS[1], { timeout: 6000 }).then(() => true, () => false)
   await nap(200)

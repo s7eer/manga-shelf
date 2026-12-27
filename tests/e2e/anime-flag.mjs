@@ -4,7 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { drawPng, makeZip } from './fixtures.mjs'
-import { goHome, launchApp, ROOT, shot } from './harness.mjs'
+import { goHome, launchApp, ROOT, shot, SLOW } from './harness.mjs'
 import { keptWork, range, SITES, startWorld, urlOf, WORKS } from './site-work-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -85,7 +85,7 @@ async function part(name, steps, prefs = {}, kept = null) {
     open: async (id, volume) => {
       await goHome(page)
       await page.locator(`#collection [data-focus-key="series-${id}"]`).click()
-      await page.waitForSelector('#shelf-title'); await nap(500)
+      await page.waitForSelector('#shelf-title'); await nap(500 * Math.min(SLOW, 4))
       if (volume) { await page.locator(`[data-focus-key="volume-${volume}"]`).click(); await nap(450) }
     },
     /** Its page on the site. */

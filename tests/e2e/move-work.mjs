@@ -214,7 +214,7 @@ await world('undo', { series: [silverRoad()], progress: { road: at('10.5', 2) },
   await run.undo()
   same(core(await run.library()), core(before), 'Undo: the library is what it was')
   same(JSON.parse(readFileSync(join(run.userData, 'reminders.json'), 'utf8')).works.map((work) => work.site), [old.page], 'the reminder as well')
-  ok(/On Hazelwood in/.test(await page.textContent('main')), 'and its page is the old one again')
+  ok(await page.waitForFunction(() => /On Hazelwood in/.test(document.querySelector('main')?.textContent ?? ''), null, { timeout: 10000 }).then(() => true, () => false), 'and its page is the old one again')
 }, { 'reminders.json': { version: 1, works: [{ id: 77, title: 'Silver Road', cover: null, site: old.page, since: 1, told: [] }] } })
 
 /* ---------- 2b) a change of mind: closed while the pages are counted, and Undo of a move that another one followed ---------- */

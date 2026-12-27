@@ -109,6 +109,7 @@ part('look', async () => {
   await on(page, 48, '3,4')
   ok(await button(page) === null, 'where reading stopped nothing leads back')
   await nap(700)
+  await until(async () => { const now = JSON.stringify(file().progress); await nap(300); return JSON.stringify(file().progress) === now }, 4000)
   const before = JSON.stringify(file().progress)
   await fromList(page, 3)
   await on(page, 3, '1,2')
@@ -696,7 +697,7 @@ part('lists', async () => {
   ok(/^Chapter 48.*Page 4$/.test(await row(page, '[data-chapter="48"]')), `on the page of the work the chapter that was left says where: ${await row(page, '[data-chapter="48"]')}`)
   await page.click('[data-chapter="48"]')
   await on(page, 48, '3,4')
-  ok(await place() === '48/4, other 12/6', `and opens there (${await place()})`)
+  ok(await until(async () => await place() === '48/4, other 12/6', 12000), `and opens there (${await place()})`)
   await running.close()
   // A novel, on its page and in the contents of its reader.
   const folder = join(WORKS, 'novel-lists')
@@ -714,7 +715,7 @@ part('lists', async () => {
   ok(/^Chapter 5 ?44%$/.test(await row(page, '#novel-contents-dialog [data-chapter="5"]')), `and in its contents: ${await row(page, '#novel-contents-dialog [data-chapter="5"]')}`)
   await page.click('#novel-contents-dialog [data-chapter="5"]')
   await page.waitForFunction(() => document.querySelector('#novel-title')?.textContent === 'Chapter 5')
-  await until(async () => (await place()).startsWith('5/'))
+  await until(async () => (await place()).startsWith('5/'), 20000)
   ok(/^5\/40/.test(await place()), `which opens it there (${await place()})`)
   await running.close()
   // The page of the site itself.

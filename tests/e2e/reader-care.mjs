@@ -382,7 +382,8 @@ part('broken', async () => {
   const between = await page.locator('.strip-chapter[aria-label="Chapter 2"] .strip-waiting').textContent()
   ok(/Chapter 2 did not open/.test(between), `which says so in its place: "${between}"`)
   await settled(page, 1200)
-  const library = await kept()
+  let library = await kept()
+  for (let i = 0; i < 80 && !(library.progress?.chapterKey === '3' && library.read.join() === '1'); i++) { await nap(100); library = await kept('tower', 0) }
   ok(library.progress.chapterKey === '3' && library.read.join() === '1', `the place goes along, and only what was read is marked (chapter ${library.progress.chapterKey}, read ${library.read.join()})`)
   await wheel(page, -60, 30)
   await settled(page)
@@ -725,9 +726,12 @@ part('site-marks', async () => {
   for (let press = 0; press < 60 && (await look(page)).title !== 'Chapter 3'; press++) { await page.keyboard.press('Space'); await settled(page, 150) }
   ok((await look(page)).title === 'Chapter 3', 'a chapter the site cannot give does not end the strip')
   await nap(1500)
-  const library = file()
-  const [work] = library.series
-  const keyOf = (label) => work.chapters.find((chapter) => chapter.label === label)?.key
+  let library = file()
+  let [work] = library.series
+  let keyOf = (label) => work.chapters.find((chapter) => chapter.label === label)?.key
+  for (let i = 0; i < 80 && !(library.progress[work.id]?.chapterKey === keyOf('Chapter 3') && library.read[work.id]?.join() === keyOf('Chapter 1')); i++) { await nap(100); library = file() }
+  ;[work] = library.series
+  keyOf = (label) => work.chapters.find((chapter) => chapter.label === label)?.key
   ok(library.progress[work.id].chapterKey === keyOf('Chapter 3') && library.read[work.id].join() === keyOf('Chapter 1'), `the place goes along, and only what was read is marked (${library.progress[work.id].chapterKey}, ${library.read[work.id].join()})`)
   await page.keyboard.press('Escape')
   await page.click('#source-to-library')

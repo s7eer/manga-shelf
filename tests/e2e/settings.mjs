@@ -69,4 +69,18 @@ copyFileSync(join(SOURCE, smallest[1]), join(WATCH, smallest[1]))
 await page.waitForFunction(() => document.querySelector('.card-meta')?.textContent?.includes('2 chapters'), null, { timeout: 15000 }).catch(() => {})
 ok((await page.textContent('.card-meta')).includes('2 chapters'), `after copying a new file: ${await page.textContent('.card-meta')}`)
 await app.close()
+
+// 3) An answer that comes late does not take away what somebody typed meanwhile.
+const LATE = resolve(ROOT, '.tmp/settings-late')
+;({ app, page } = await launchApp({
+  fresh: true, userData: LATE,
+  preload: [resolve(import.meta.dirname, 'hold-answer.cjs')],
+  env: { MANGA_SHELF_HOLD_HANDLE: 'anilist:status', MANGA_SHELF_HOLD_MS: '1500' }
+}))
+await openSettings(page, 'accounts')
+await page.fill('[data-testid=anilist-client-id]', '12345')
+await page.waitForFunction(() => /Not signed in/.test(document.querySelector('[data-testid=anilist-status]')?.textContent ?? ''), null, { timeout: 10000 })
+ok(await page.inputValue('[data-testid=anilist-client-id]') === '12345' && await page.isEnabled('[data-testid=anilist-save-client]'), 'a late answer does not take away the client ID somebody typed')
+await app.close()
+rmSync(LATE, { recursive: true, force: true })
 if (existsSync(WATCH)) rmSync(WATCH, { recursive: true, force: true })

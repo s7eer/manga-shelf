@@ -2,7 +2,7 @@
 import { basename, dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, shell, type IpcMain, type IpcMainInvokeEvent } from 'electron'
 import { describeError } from '../shared/errors'
-import type { KeptSiteList, ListAnswer, SitesToSave, TakenSites } from '../shared/list-look'
+import type { KeptSiteList, ListAnswer, SitesToSave, TakenSites, TakingState } from '../shared/list-look'
 import type { ListDesk } from './list-desk'
 
 const ENDING = '.json'
@@ -53,9 +53,14 @@ export function registerSiteLists(ipcMain: IpcMain, desk: () => ListDesk, change
     return desk().openFile(path)
   }))
   ipcMain.handle('site-lists:take', (event, turn: unknown, ids: unknown): Promise<TakenSites> => inWords(async () => {
-    const { sender } = event
+    const { sender } = event, states: Record<string, TakingState> = {}, places: Record<string, string> = {}
     try {
-      return await desk().take(Number(turn), idsIn(ids), (...how) => { if (!sender.isDestroyed()) sender.send('site-lists:site', ...how) })
+      const taken = await desk().take(Number(turn), idsIn(ids), (id, state, at) => {
+        states[id] = state
+        if (at) places[id] = at
+        if (!sender.isDestroyed()) sender.send('site-lists:site', id, state, at)
+      })
+      return { ...taken, states, ...(Object.keys(places).length ? { places } : {}) }
     } finally {
       changed()
       listsChanged()

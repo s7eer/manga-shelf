@@ -57,6 +57,13 @@ describe('setting words into a bubble', () => {
       else expect(words.size).toBe(SIZES.smallest)
     }
   })
+  it('ends where there is no room at all, with every word', () => {
+    for (const block of [[20, 20, 20, 20], [0, 0, 0, 40]]) {
+      const place = { ...room(40, 40, true, block), free: new Uint8Array(40 * 40) }, words = setWords(TEXT, place, LETTERS, SIZES)
+      expect(said(words)).toBe(TEXT)
+      expect(words.size).toBeGreaterThan(0)
+    }
+  })
   it('is as large as wanted where there is room, and smaller where there is not', () => {
     expect(setWords('نعم', room(260, 200), LETTERS, SIZES).size).toBe(20)
     expect(setWords(TEXT, room(150, 130), LETTERS, SIZES).size).toBeLessThan(20)

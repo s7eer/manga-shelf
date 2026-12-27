@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ANILIST_DEVELOPER_URL, ANILIST_PIN_REDIRECT, type AniListStatus } from '../../../shared/anilist'
 import type { ComicVineStatus } from '../../../shared/online'
 import { plural } from '../components/common'
@@ -103,11 +103,13 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [good, setGood] = useState(false)
+  /** Somebody has changed the field already: an answer on its way must not write over it. */
+  const typed = useRef(false)
 
   useEffect(() => {
     void window.mangaShelf.getAniListStatus().then((value) => {
       setStatus(value)
-      setClientId(value.clientId ?? '')
+      if (!typed.current) setClientId(value.clientId ?? '')
     }).catch(() => setStatus({
       clientId: null, connected: false, userName: null, secureStorage: false, pendingSync: 0, lastSyncError: null, lastSyncedAt: null
     }))
@@ -193,7 +195,7 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
         <div className="folder-row">
           <input type="text" inputMode="numeric" className="key-input" value={clientId} placeholder="For example 12345"
             aria-label="AniList app client ID" data-testid="anilist-client-id" autoComplete="off" spellCheck={false}
-            onChange={(event) => setClientId(event.target.value.replace(/[^0-9]/g, ''))} />
+            onChange={(event) => { typed.current = true; setClientId(event.target.value.replace(/[^0-9]/g, '')) }} />
           <button type="button" className="reader-control" onClick={() => void saveClient()} disabled={busy || !clientId.trim()} data-testid="anilist-save-client">
             Save
           </button>

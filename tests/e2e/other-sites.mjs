@@ -197,6 +197,7 @@ await page.waitForSelector('[data-testid=site-ready], [data-testid=site-problem]
 ok(await page.locator('[data-testid=site-ready]').count() === 1, `its new address is checked at once: ${await words('#add-site-dialog')}`)
 await shot(page, 'other-sites-8-new-address')
 await page.click('[data-testid=site-accept]')
+await page.waitForFunction(() => !document.querySelector('[data-testid=site-moved]'), null, { timeout: 20000 })
 await page.waitForSelector('[data-testid=lean-work]:has-text("Birch Tale")', { timeout: 20000 })
 await openSiteWork(page, 'Amber Tale')
 await page.waitForSelector('.source-chapter-open')

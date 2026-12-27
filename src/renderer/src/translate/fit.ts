@@ -119,6 +119,8 @@ function airOf(axis: Axis, size: number, height: number, rows: Placed[]): { asid
 export function setWords(text: string, room: Room, letters: Letters, { largest, smallest, small = smallest, keep, parted }: { largest: number; smallest: number; small?: number; keep?: boolean; parted?: Parted }): Words {
   const said = new Measured(text, letters.width, parted), { height, block: [bl, bt, br, bb] } = room, count = said.words.length
   const shape = Math.max(said.isCry ? 0.15 : 0.5, Math.min(8, (br - bl) / (bb - bt))), old = Math.max(br - bl, bb - bt, 1) / 2
+  // Without any width there would be no end to making room.
+  const span = Math.max(br - bl, 1)
 
   /**
    * The best rows of one size at one place, or null when they do not fit. `loose`: they do not touch the edge, `wider`: the room is taken for so much
@@ -136,7 +138,7 @@ export function setWords(text: string, room: Room, letters: Letters, { largest, 
         const from = Math.round(start + line * step - up - above), to = Math.round(start + line * step + down + above), isIn = from >= 0 && to < height
         lefts.push(isIn ? leastIn(axis.left, from, to) : 0)
         rights.push(isIn ? leastIn(axis.right, from, to) : 0)
-        rooms.push(Math.max(2 * (Math.min(lefts[line], rights[line]) - beside), (br - bl) * (wider - 1)) * wider / size)
+        rooms.push(Math.max(2 * (Math.min(lefts[line], rights[line]) - beside), span * (wider - 1)) * wider / size)
       }
       if (!said.fill(rooms, Infinity)) continue
       first ||= lines

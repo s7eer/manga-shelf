@@ -138,7 +138,7 @@ const parts = {
     renameSync(at('Downloads', 'Silver Road 13.cbz'), moved)
     await run.more(moved)
     await nap(500)
-    ok(await run.shows('Chapter 13 | Silver Road', BLUE) && (await run.counter()) === 'Pages 3–4 of 8', `a file that was moved keeps its place: ${await run.counter()}`)
+    ok(await run.shows('Chapter 13 | Silver Road', BLUE) && await run.page.waitForFunction(() => document.querySelector('#counter')?.textContent === 'Pages 3–4 of 8', null, { timeout: 10000 }).then(() => true, () => false), `a file that was moved keeps its place: ${await run.counter()}`)
     await run.app.close()
     put(moved, makeZip(pages(PINK, 6)))
     run = await open(user, moved)

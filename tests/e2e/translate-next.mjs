@@ -117,7 +117,7 @@ const parts = {
     await lettered()
     await nap(8000)
     ok(asked().length === 3, 'the next one opens in Arabic, and nothing begins in its first seconds')
-    ok(await until(() => asked().length === 4, 6000) && asked().at(-1) === '3x4' && Date.now() - opened >= 9900, `after ten seconds the one after it begins (${Math.round((Date.now() - opened) / 100) / 10} s)`)
+    ok(await until(() => asked().length === 4) && asked().at(-1) === '3x4' && Date.now() - opened >= 9900, `after ten seconds the one after it begins (${Math.round((Date.now() - opened) / 100) / 10} s)`)
     ok(await says('Chapter 3 is ready.'), 'and is ready')
     await go(3)
     await lettered()

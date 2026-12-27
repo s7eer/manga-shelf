@@ -93,9 +93,11 @@ export async function takeChosen(): Promise<void> {
   const off = window.mangaShelf.onListedSite((id, state, at) => { if (open) set({ states: { ...open.states, [id]: state }, ...(at ? { places: { ...open.places, [id]: at } } : {}) }) })
   try {
     const taken = await window.mangaShelf.takeListedSites(look.turn, [...chosen])
-    // What was stopped in the middle was not taken.
-    const states = Object.fromEntries(Object.entries(open?.states ?? {}).filter(([, state]) => state !== 'running'))
-    set({ phase: 'done', taken: taken.taken, states, error: taken.error ?? '' })
+    // What was stopped in the middle was not taken. Words sent before the answer may still be on their way.
+    const all: Record<string, TakingState> = { ...(open?.states ?? {}), ...(taken.states ?? {}) }
+    const states = Object.fromEntries(Object.entries(all).filter(([, state]) => state !== 'running'))
+    const places: Record<string, string> = { ...(open?.places ?? {}), ...(taken.places ?? {}) }
+    set({ phase: 'done', taken: taken.taken, states, places, error: taken.error ?? '' })
     onTaken?.(taken, { rows: look.rows, states }, watchers > 0)
     // Nobody was looking, and all is well: there is nothing to come back to.
     if (!watchers && open && isWell(open)) change(null)

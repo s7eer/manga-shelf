@@ -188,6 +188,8 @@ await settled(page)
 now = await look(page)
 ok(now.title === 'Chapter 2' && now.on.chapter === 'Chapter 2' && now.counter.startsWith('0'), `scrolling on, the reader is in chapter 2: ${now.title}, ${now.counter.slice(0, 3)}`)
 await shot(page, 'reader-strip-next')
+const untilSaved = async (check, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end;) { try { if (check()) return true } catch { /* not yet */ } await nap(100) } return false }
+await untilSaved(() => { const l = file(), s = l.series.find((entry) => entry.title === 'Tower Test'); return l.read[s.id]?.join() === '1' && l.progress[s.id]?.chapterKey === '2' })
 let library = await kept('Tower Test')
 ok(library.read.join() === '1' && library.progress.chapterKey === '2', 'chapter 1 is marked read, and the place is in chapter 2')
 ok(library.series.view.strip === true && library.series.view.stripWidth === 968 && library.prefs.mode === 'spread', `the view is kept with the work and not for all: ${JSON.stringify(library.series.view)}`)
@@ -477,6 +479,7 @@ await page.waitForFunction(() => document.querySelector('.strip-name')?.textCont
 for (let i = 0; i < 9; i++) { await page.mouse.wheel(0, 120); await nap(60) }
 await page.waitForFunction(() => document.querySelector('#source-reader-title')?.textContent === 'Chapter 2', null, { timeout: 8000 })
 await drawn(page)
+await untilSaved(() => { const l = file(SITE_DATA), s = l.series.find((entry) => entry.title === 'river-b'); return l.read?.[s.id]?.join() === '1' && l.progress[s.id]?.chapterKey === '2' })
 library = await kept('river-b', SITE_DATA)
 ok(library.read.join() === '1' && library.progress.chapterKey === '2', 'its next chapter follows below: chapter 1 is read, the place is in chapter 2')
 await shot(page, 'reader-strip-site')

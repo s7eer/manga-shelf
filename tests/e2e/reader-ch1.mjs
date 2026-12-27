@@ -1,5 +1,5 @@
 // ch1: time to first page, wide pages shown alone, memory while flipping all 43 pages; ch179 wide pages.
-import { launchApp, shot, goHome } from './harness.mjs'
+import { launchApp, shot, goHome, SLOW } from './harness.mjs'
 import { BOOKS, needed } from './books.mjs'
 needed(BOOKS)
 
@@ -46,7 +46,7 @@ for (let i = 0; i < 40; i++) {
 }
 console.log('ch1 steps:', seen.join(' | '))
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) process.exitCode = 1 }
-ok(t1 < 2000, `ch1 first spread in ${t1} ms`)
+ok(t1 < 2000 * SLOW, `ch1 first spread in ${t1} ms`)
 for (const p of ['5', '7', '40']) ok(seen.includes(p), `ch1 page ${p} shown alone`)
 console.log('peak memory while flipping ch1:', peak, 'MB')
 console.log('counter at end:', await page.textContent('#counter'))

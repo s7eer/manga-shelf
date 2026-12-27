@@ -257,7 +257,7 @@ ok(/My Site/.test(await page.textContent('.following-source')), `added again it 
 
 /* ---------- 3. the last one is removed ---------- */
 await openSites(page)
-await remove(); await sitesShown(page, ''); await page.waitForTimeout(300)
+await remove(); await sitesShown(page, 'Second')
 await remove()
 await page.waitForSelector('[data-testid=first-site]')
 await page.waitForSelector('[data-testid=removed-sites]')

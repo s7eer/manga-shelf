@@ -422,6 +422,8 @@ class TranslationStore {
     let inARow = 0
     /** Those the chapter is done without. */
     let leftOut: number[] = []
+    /** Its only failure is pages that could not be read: nothing for a reader to be told when it was made ahead. */
+    let unreadOnly = false
     let wasStopped = false
     const isQuiet = (): boolean => !!ahead && !ahead.page
     const room = async (): Promise<void> => {
@@ -468,6 +470,7 @@ class TranslationStore {
       await Promise.all(out)
       if (unread.length && !this.stopping) {
         const gaveUp = inARow >= mostUnread(!!reader.webImages)
+        if (!gaveUp && !outcome.failure) unreadOnly = true
         outcome.failure ??= { reason: 'failed', message: gaveUp ? 'Several pages in a row could not be read, so this stopped. What is translated already stays.' : unreadWords(unread) }
         // When it gave up, or could read none at all, the chapter is not done.
         if (!gaveUp && unread.length < pageCount) leftOut = unread.filter((page) => !doc.pages[page])
@@ -490,7 +493,7 @@ class TranslationStore {
         this.sampleKept = true
         void keepSample(reader, doc)
       }
-      this.update(sourceUrl, { doc: corrected ?? { ...doc }, working: false, failure: isQuiet() ? null : outcome.failure, unread: leftOut })
+      this.update(sourceUrl, { doc: corrected ?? { ...doc }, working: false, failure: isQuiet() || (!!ahead && unreadOnly) ? null : outcome.failure, unread: leftOut })
     }
     return outcome.failure ?? (wasStopped ? 'stopped' : null)
   }

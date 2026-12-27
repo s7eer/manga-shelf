@@ -292,6 +292,7 @@ try {
   await page.waitForSelector('#resume', { timeout: 20_000 })
   await page.click('#resume')
   await page.waitForSelector('#enhance-toggle[disabled]', { timeout: 20_000 })
+  await page.waitForFunction(() => /model files are missing/i.test(document.querySelector('#enhance-toggle')?.getAttribute('title') ?? ''), null, { timeout: 20_000 }).catch(() => {})
   const reason = await page.getAttribute('#enhance-toggle', 'title')
   ok(/model files are missing/i.test(reason ?? ''), `toggle disabled with the reason: "${reason}"`)
   ok(await page.locator('#enhance-status').count() === 0, 'no chip without an upscaler')

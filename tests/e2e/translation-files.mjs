@@ -10,7 +10,7 @@ import { epubFiles } from '../fixtures/books.ts'
 import { ENGLISH } from '../fixtures/novel-story.mjs'
 import { makeZip } from './fixtures.mjs'
 import electronPath from 'electron'
-import { chooseSite, cleanEnv, goHome, launchApp, openSiteWork, QUIET, ROOT, shot } from './harness.mjs'
+import { chooseSite, cleanEnv, goHome, launchApp, openSiteWork, QUIET, ROOT, shot, SLOW } from './harness.mjs'
 import { paper } from './together-sites.mjs'
 
 const ok = (value, label) => { console.log(`${value ? 'PASS' : 'FAIL'}  ${label}`); if (!value) process.exitCode = 1 }
@@ -505,7 +505,7 @@ part('doors', async () => {
   await omar.start()
   const { page } = omar
   await omar.drop([FILE('Paper Moon 1'), FILE('Paper Moon 2-3')])
-  await page.waitForSelector('[data-testid=translation-result]')
+  await page.waitForSelector('[data-testid=translation-result]', { timeout: 30_000 * Math.min(SLOW, 4) })
   ok(/chapter 1 is in Arabic now/.test(await omar.notice()) && /Chapter 2 is in Arabic now/.test(await omar.dialog()), 'two files that are dropped together come one after the other')
   await page.click('#translation-file-dialog button:has-text("Undo")')
   await omar.app.evaluate((_electron, path) => { process.env.MANGA_SHELF_PICK_FILES = path }, FILE('Copper Tower 4'))
@@ -629,6 +629,7 @@ part('own', async () => {
   ok(kept()[0][1][0].text === 'سطر من عندي' && Object.keys(kept()[0]).length === 8, 'Keep mine keeps it, and takes the pages that were missing')
   await omar.drop([FILE('Paper Moon 1')])
   await page.click('[data-testid=translation-replace]')
+  await page.waitForSelector('#translation-file-dialog[open]', { state: 'detached' })
   ok(await until(() => kept()[0][1][0].text === 'مرحبا بك في الصفحة'), 'Replace mine takes the other one')
   await omar.answer('Undo')
   ok(await until(() => kept()[0][1][0].text === 'سطر من عندي'), 'and Undo gives the own one back')

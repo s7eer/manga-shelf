@@ -44,9 +44,11 @@ await page.evaluate(() => {
   input.dispatchEvent(new Event('input', { bubbles: true }))
   input.dispatchEvent(new Event('change', { bubbles: true }))
 })
-await page.waitForTimeout(1500)
+await page.waitForFunction(() => document.querySelector('#counter')?.textContent === 'Page 5 of 19', null, { timeout: 10000 }).catch(() => {})
 const c5 = await page.textContent('#counter')
 ok(c5 === 'Page 5 of 19', `vertical scrub lands on page 5 (${c5})`)
+const saved = new Date(Date.now() + 10_000)
+while (progress().page !== 5 && Date.now() < saved) await new Promise((done) => setTimeout(done, 100))
 ok(progress().page === 5, `scrub to 5 saved page 5 (${progress().page})`)
 await app.close()
 

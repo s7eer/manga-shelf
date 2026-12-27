@@ -10,7 +10,7 @@ const APP = process.env.MANGA_SHELF_BUILT ? resolve(process.env.MANGA_SHELF_BUIL
 export const SHOTS = resolve(ROOT, '.tmp/shots')
 mkdirSync(SHOTS, { recursive: true })
 /** Every limit of speed is multiplied by this. A computer that is slow by nature, like those of GitHub, sets MANGA_SHELF_TEST_SLOW. */
-export const SLOW = Number(process.env.MANGA_SHELF_TEST_SLOW) || 1
+export const SLOW = (Number(process.env.MANGA_SHELF_TEST_SLOW) || 1) * (Number(process.env.MANGA_SHELF_TEST_THROTTLE) || 1)
 
 /** Electron must not inherit ELECTRON_RUN_AS_NODE from an editor/remote shell. */
 export function cleanEnv(extra = {}) {
@@ -21,6 +21,28 @@ export function cleanEnv(extra = {}) {
 
 /** Goes before the app: its windows then open beside the screen and take no focus (quiet.cjs). MANGA_SHELF_TEST_VISIBLE=1 shows them. */
 export const QUIET = process.env.MANGA_SHELF_TEST_VISIBLE ? [] : ['-r', resolve(import.meta.dirname, 'quiet.cjs')]
+/** Slows the page of the app down by this much, like a slow PC. */
+const THROTTLE = Number(process.env.MANGA_SHELF_TEST_THROTTLE) || 0
+const slowed = new WeakSet()
+/** A page that is reloaded or opened in a new window gets the same slow CPU again. */
+function slowPage(page) {
+  if (!THROTTLE || slowed.has(page)) return Promise.resolve()
+  slowed.add(page)
+  let cdp = null
+  const apply = async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        if (!cdp) cdp = await page.context().newCDPSession(page)
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE })
+        return
+      } catch {
+        cdp = null
+      }
+    }
+  }
+  page.on('load', () => { void apply() })
+  return apply()
+}
 
 /**
  * What a suite asks of the main process waits until that has finished what it is doing. It comes through Node's inspector, which
@@ -57,7 +79,9 @@ export async function launchApp({ userData = resolve(ROOT, '.tmp/userdata'), fre
       ELECTRON_RENDERER_URL: ''
     })
   }))
+  app.on('window', (page) => { void slowPage(page) })
   const page = await app.firstWindow()
+  void slowPage(page)
   page.on('console', (msg) => { if (msg.type() === 'error' || msg.type() === 'warning') console.log(`[renderer ${msg.type()}]`, msg.text()) })
   page.on('pageerror', (error) => console.log('[pageerror]', error.message))
   await page.waitForLoadState('domcontentloaded')

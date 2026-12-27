@@ -193,6 +193,18 @@ describe('its chapter is opened while it is being made', () => {
     await rest()
     expect(store.chapter(url(8)).working).toBe(true)
   })
+  it('says nothing of a page that cannot be read when its chapter is opened as it ends', async () => {
+    book.page = (name) => { if (name === '8 3') throw new Error('This is not a picture.') }
+    const made = begin(8, 7, async () => reader(8, 4))
+    await rest()
+    expect(asked.map(chapterOf)).toEqual(['8 x3'])
+    next.left(url(7))
+    next.opened(url(8), 1)
+    asked[0].answer()
+    await made
+    expect(store.chapter(url(8)).failure).toBeNull()
+    expect(facts(8)).toMatchObject({ isWhole: true })
+  })
   it('Stop there ends it, the switch stays on, and it is not begun again by itself', async () => {
     const made = begin(8, 7)
     await rest()

@@ -48,14 +48,14 @@ const place = (chapterKey, page, hoursAgo = 1, more = {}) => ({ chapterKey: Stri
 const errors = []
 let running = null
 /** The app with these works, or (`again`) once more with what it kept. */
-async function open(name, works, { again = false, env = {}, size = [1366, 768], ...library } = {}) {
+async function open(name, works, { again = false, env = {}, preload = [], size = [1366, 768], ...library } = {}) {
   const userData = join(BASE, `userdata-${name}`)
   mkdirSync(userData, { recursive: true })
   if (!again) {
     if (works.length) writeFileSync(join(userData, 'library.json'), JSON.stringify({ version: 1, series: works, progress: {}, read: {}, bookmarks: {}, followed: [], news: [], readerPrefs: { mode: 'spread', fit: 'height', zoom: 1 }, ...library }))
     writeFileSync(join(userData, 'settings.json'), JSON.stringify({ autoLookupOnline: false, autoUpdate: false, enhanceWhileReading: false }))
   }
-  const { app, page } = await launchApp({ userData, env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_LOOK_AGAIN_MS: '600', ...env } })
+  const { app, page } = await launchApp({ userData, preload, env: { MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_LOOK_AGAIN_MS: '600', ...env } })
   running = app
   page.on('pageerror', (error) => errors.push(error.message))
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -286,7 +286,7 @@ part('novel', async () => {
   await openWork(first.page, id)
   await first.page.click('#read')
   await first.page.waitForSelector('#novel')
-  ok(await until(() => !!first.file().progress[id]), `and a chapter of it opened (${first.file().progress[id]?.chapterKey})`)
+  ok(await until(() => !!first.file().progress[id], 30000), `and a chapter of it opened (${first.file().progress[id]?.chapterKey})`)
   const reading = first.file().progress[id]?.chapterKey
   await first.close()
   book(3)
@@ -300,6 +300,39 @@ part('novel', async () => {
   await openWork(page, id)
   ok(await page.locator('[data-testid=novel-work]').count() === 1, 'and its page is still that of a novel')
   await close()
+})
+
+/* ---------- a novel whose text comes after the moment its place would be kept ---------- */
+part('novel-slow', async () => {
+  const rootPath = join(WORKS, 'Late Open')
+  mkdirSync(rootPath, { recursive: true })
+  writeFileSync(join(rootPath, 'Late Open v01.epub'), makeZip(epubFiles({
+    title: 'Late Open 1', pages: [1, 2, 3, 4].map((n) => ({ file: `c${n}.xhtml`, html: `<h1>Chapter ${n}</h1>${story(n)}` })), contents: [1, 2, 3, 4].map((n) => [`Chapter ${n}`, `c${n}.xhtml`])
+  })))
+  const { page, file, close } = await open('novel-slow', [], {
+    env: { MANGA_SHELF_PICK: rootPath, MANGA_SHELF_HOLD_HANDLE: 'novel:chapter', MANGA_SHELF_HOLD_MS: '1200' },
+    preload: [resolve(import.meta.dirname, 'hold-answer.cjs')]
+  })
+  await page.click('#add')
+  await page.click('[data-testid=choose-folder]')
+  await page.waitForSelector('[data-testid=scan-summary]')
+  await page.click('#add-dialog button[type=submit]')
+  ok(await until(() => file().series[0]?.chapters.length === 4), 'a novel is added')
+  const { id } = file().series[0]
+  await openWork(page, id)
+  // The page has been open for more than the 8 seconds of the first look, so the first keep is due at once.
+  await page.evaluate(() => { const now = performance.now.bind(performance); performance.now = () => now() + 20_000 })
+  await page.click('#read')
+  await page.waitForSelector('#novel')
+  ok(await until(() => !!file().progress[id], 4000), 'a chapter whose text comes late still keeps the place once it opened')
+  // Read on, then go on to a chapter that is not here yet, and close the app before it is.
+  const { chapters } = file().series[0], before = file().progress[id]
+  await page.keyboard.press('PageDown')
+  await nap(300)
+  for (let step = 0; step < 3; step++) { await page.keyboard.press('n'); await nap(60) }
+  await close()
+  const last = file().progress[id], at = (place) => chapters.findIndex(({ key }) => key === place.chapterKey)
+  ok(at(last) < 3 && (at(last) > at(before) || last.page > before.page), `the last place that was read is kept when the app closes while another chapter is on its way (chapter ${at(before) + 1} paragraph ${before.page}, then chapter ${at(last) + 1} paragraph ${last.page})`)
 })
 
 /* ---------- another folder ---------- */

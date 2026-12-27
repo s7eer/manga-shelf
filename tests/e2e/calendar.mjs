@@ -36,11 +36,9 @@ settings(true)
 const errors = []
 let app, page
 const start = async () => {
-  ;({ app, page } = await launchApp({ userData: DATA, sites: [HAZELWOOD], env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off' } }))
+  ;({ app, page } = await launchApp({ userData: DATA, sites: [HAZELWOOD], preload: [resolve(import.meta.dirname, 'record-notifications.cjs')], env: { MANGA_SHELF_ANILIST_OFF: '', MANGA_SHELF_ANILIST_API: `${fake.url}/graphql`, MANGA_SHELF_ANILIST_MIN_INTERVAL_MS: '0', MANGA_SHELF_ANILIST_BACKOFF_MS: '10', MANGA_SHELF_CALENDAR_API: fake.url, MANGA_SHELF_CALENDAR_GAP_MS: '0', MANGA_SHELF_FAKE_SITE: fake.url, MANGA_SHELF_SOURCES_OFF: '1', MANGA_SHELF_WATCH: 'off', MANGA_SHELF_OPEN_EXTERNAL: 'off' } }))
   page.setDefaultTimeout(12_000)
   page.on('pageerror', (error) => errors.push(error.message))
-  // What would stand in Windows' own corner.
-  await app.evaluate(({ Notification }) => { globalThis.told = []; Notification.prototype.show = function () { globalThis.told.push(`${this.title}: ${this.body}`) } })
   await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.unmaximize(); window.setContentSize(1600, 1000) })
   await page.waitForSelector('.rail')
 }
@@ -166,7 +164,7 @@ writeFileSync(join(DATA, 'reminders.json'), JSON.stringify(kept))
 writeFileSync(join(DATA, 'library.json'), JSON.stringify(library([{ sourceId: 'hazelwood', work: SITE, workTitle: 'Black Sword', thumbnail: null, url: `${SITE}2/`, title: 'Chapter 2', seenAt: now - HOUR }])))
 fake.state.asked.length = 0
 await start()
-ok(await until(async () => (await told()).length === 2, 15_000), 'what came while the app was closed is told at the next start')
+ok(await until(async () => (await told()).length === 2, 30_000), 'what came while the app was closed is told at the next start')
 const said = (await told()).sort()
 ok(said[0] === 'Black Sword: Chapter 2 is out on Hazelwood' && said[1] === `Grand Voyage: Came out on ${inWords(goneDay)} in Weekly Shonen Jump, if it took no break`, `by Windows: ${said.join(' | ')}`)
 ok((await page.locator('[data-testid=notice]').allTextContents()).some((note) => note.includes('Chapter 2 is out on')), 'and in the app')

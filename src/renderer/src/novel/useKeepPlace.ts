@@ -44,10 +44,12 @@ export function useKeepPlace({ series, flow, column, item, spoken, where }: Opti
     else if (reading.key === place.key && reading.percent >= 100) page = laid.paragraphs.length
     where.at({ chapterKey: place.key, page: Math.max(1, page), variant: null }, reading.key === place.key ? reading.percent : undefined)
   }, [column, flow, spoken, reading, where])
-  const keep = useCallback((): void => {
+  /** Says whether the chapter on the screen was there. Otherwise the last place in the one before it was kept, and the next look need not wait for EVERY_MS. */
+  const keep = useCallback((): boolean => {
     note()
     where.keep()
-  }, [note, where])
+    return !!flow.laidOf(column.place().key)
+  }, [column, flow, note, where])
   const now = useRef(keep)
   now.current = keep
 
@@ -56,9 +58,9 @@ export function useKeepPlace({ series, flow, column, item, spoken, where }: Opti
   const kept = useRef(0)
   useEffect(() => {
     // Every change of the place writes the whole library file, which a weak PC feels: not more often than this.
-    const timer = window.setTimeout(() => { kept.current = performance.now(); now.current() }, Math.max(REST_MS, kept.current + EVERY_MS - performance.now()))
+    const timer = window.setTimeout(() => { if (now.current()) kept.current = performance.now() }, Math.max(REST_MS, kept.current + EVERY_MS - performance.now()))
     return () => window.clearTimeout(timer)
-  }, [reading.key, reading.n, spoken?.n])
+  }, [reading.key, reading.n, spoken?.n, here])
   useEffect(() => {
     const closing = beforeLastSave(() => flushSync(() => now.current()))
     const hidden = (): void => { if (document.hidden) now.current() }

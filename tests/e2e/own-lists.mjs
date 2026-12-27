@@ -191,7 +191,7 @@ if (part('kept')) {
   await openAddSite(page)
   await look(LIST)
   await page.click('[data-testid=keep-list]')
-  await until(() => stored().lists)
+  await until(async () => stored().lists && await page.locator('[data-testid=keep-list]').isChecked())
   ok(JSON.stringify(stored().lists) === JSON.stringify([{ address: LIST, name: 'Quiet corner' }]) && await page.locator('[data-testid=keep-list]').isChecked(), 'the address of a list is kept when somebody says so')
   await page.click('[data-testid=listed-back]')
   ok(/^Quiet corner ?lists\.example\/sites\.json$/.test(await words('[data-testid=kept-list]')), `and stands in the dialog: ${await words('[data-testid=kept-list]')}`)

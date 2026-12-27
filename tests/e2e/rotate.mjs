@@ -439,7 +439,10 @@ part('site', async () => {
   const turns = await leaf(app, page, 'ArrowLeft')
   ok(turns === '0,0,0,0', `the leaf that turns, too (${turns})`)
   await page.keyboard.press('g')
-  await page.waitForFunction(() => document.querySelectorAll('#reader-all-pages .mini[data-mini] img').length >= 3, null, { timeout: 15_000 })
+  await page.waitForFunction(() => {
+    const images = [...document.querySelectorAll('#reader-all-pages .mini[data-mini] img')]
+    return images.length >= 3 && images.every((image) => image.complete && image.naturalWidth > 0)
+  }, null, { timeout: 15_000 })
   const small = await turnOf(app, page.locator('#reader-all-pages .mini[data-mini="1"] img').first(), 0.06)
   ok(small.turn === 0, `its small pages (${small.corners})`)
   await page.keyboard.press('Escape')

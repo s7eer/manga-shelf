@@ -5,7 +5,43 @@
  */
 const { unlinkSync } = require('node:fs')
 const { basename, join } = require('node:path')
-const { app, BrowserWindow, clipboard, dialog, Menu, Notification, screen, shell } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, screen, shell } = require('electron')
+
+/**
+ * A slow main process and disk for the tests: MANGA_SHELF_TEST_LAG=80 makes every answer of the main process to the
+ * window come 80 ms later, and "80-400" by a chance between the two. The chance comes from MANGA_SHELF_TEST_SEED, which
+ * is printed, so that a failure can be played again. Events the main process sends by itself come late in the same way,
+ * but never two of one name in another order.
+ */
+const LAG = process.env.MANGA_SHELF_TEST_LAG ?? ''
+const [LAG_FROM = 0, LAG_TO = 0] = LAG.split('-').filter(Boolean).map(Number)
+const LAG_HIGH = LAG_TO || LAG_FROM
+let pause = () => 0
+if (LAG && Number.isFinite(LAG_FROM) && LAG_FROM >= 0) {
+  const seed = Number(process.env.MANGA_SHELF_TEST_SEED) || Math.floor(Math.random() * 2 ** 31) || 1
+  let state = seed >>> 0
+  // mulberry32
+  const chance = () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  pause = () => Math.round(LAG_FROM + (Math.max(LAG_HIGH, LAG_FROM) - LAG_FROM) * chance())
+  console.log(`[lag] ${LAG_FROM === LAG_HIGH ? LAG_FROM : `${LAG_FROM}-${LAG_HIGH}`} ms, seed ${seed}`)
+  const handle = ipcMain.handle.bind(ipcMain)
+  ipcMain.handle = (channel, listener) => handle(channel, async (...args) => {
+    try {
+      const answer = await listener(...args)
+      await new Promise((done) => setTimeout(done, pause()))
+      return answer
+    } catch (error) {
+      await new Promise((done) => setTimeout(done, pause()))
+      throw error
+    }
+  })
+}
 
 /** So far to the left no screen stands. */
 const AWAY = 30000
@@ -120,9 +156,25 @@ const ownClipboard = globalThis.__clipboard = { text: '' }
 clipboard.writeText = async (text) => { ownClipboard.text = text }
 clipboard.readText = async () => ownClipboard.text
 clipboard.write = async () => { ownClipboard.text = '' }
+let sendsLagged = false
 app.on('web-contents-created', (_, contents) => {
   // Whether something can be pasted goes by that clipboard as well, and not by what the person has copied.
   contents.prependListener('context-menu', (_event, { isEditable, editFlags }) => { editFlags.canPaste = isEditable && ownClipboard.text !== '' })
   contents.paste = () => { void contents.insertText(ownClipboard.text) }
   for (const name of ['copy', 'cut']) contents[name] = () => {}
+  if (LAG && !sendsLagged) {
+    sendsLagged = true
+    const proto = Object.getPrototypeOf(contents)
+    const real = proto.send
+    const sentAt = new Map()
+    proto.send = function (channel, ...args) {
+      const target = this
+      const key = `${target.id}:${channel}`
+      const at = Date.now() + pause()
+      // Strictly after the one before it of the same name, so two arrive in the order they were sent.
+      const when = Math.max(at, (sentAt.get(key) ?? 0) + 1)
+      sentAt.set(key, when)
+      setTimeout(() => { if (!target.isDestroyed()) real.call(target, channel, ...args) }, Math.max(0, when - Date.now()))
+    }
+  }
 })

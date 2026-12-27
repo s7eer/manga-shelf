@@ -62,6 +62,10 @@ export interface TakenSites {
   changed?: string[]
   /** The rest could not be written down: why. */
   error?: string
+  /** What became of each site that was looked at, in the answer itself: words sent before it may arrive later. */
+  states?: Record<string, TakingState>
+  /** Where each site was found by now, when its address led on from there. */
+  places?: Record<string, string>
 }
 
 /** What a kept list says otherwise of a site that is here. Nothing changes until somebody says so. */
