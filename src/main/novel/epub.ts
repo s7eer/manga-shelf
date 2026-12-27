@@ -43,7 +43,7 @@ export interface EpubBook {
 }
 
 const PROTECTED = 'This book is protected by the shop it was bought from, so only the app of that shop can open it.'
-const NOT_A_BOOK = 'This file is damaged or is not an EPUB book.'
+const NOT_A_BOOK = 'This file is damaged or is not an EPUB book. Download it again.'
 /** Fonts that are only hidden from copying: they are not needed here. */
 const FONT_LOCKS = new Set(['http://www.idpf.org/2008/embedding', 'http://ns.adobe.com/pdf/enc#RC'])
 

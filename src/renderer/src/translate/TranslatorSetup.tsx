@@ -28,7 +28,7 @@ export function TranslatorSetup({ translator, state }: { translator: TranslatorI
         <li>Install {program} from <a href={site} target="_blank" rel="noreferrer">its official site</a>. {needs}</li>
       )}
       <li>
-        Open a terminal and sign in with your own {translator === 'chatgpt' ? 'ChatGPT ' : ''}account:
+        Open a terminal (press the Windows key, type Command Prompt, then press Enter) and sign in with your own {translator === 'chatgpt' ? 'ChatGPT ' : ''}account:
         <span className="translate-command">
           <code>{signIn}</code>
           <button type="button" className="reader-control small" onClick={() => {

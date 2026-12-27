@@ -38,7 +38,7 @@ export function presentError(error: unknown): ErrorPresentation {
   if (/passwordexception|no password given|password[- ]protected/i.test(all)) {
     message = 'This PDF is password-protected and can’t be opened.'
   } else if (/invalidpdf|invalid pdf|pdf structure|pdf header|pdf file is empty|bad xref|xref (?:entry|stream|table|range|subsection)|root reference|catalog object|page(?:s)? (?:dictionary|tree)|kids (?:object|must)/i.test(all)) {
-    message = 'This PDF is damaged and can’t be opened.'
+    message = 'This PDF is damaged. Download it again.'
   } else if (/enospc|no space left|disk is full|not enough space/i.test(all)) {
     message = 'The disk is full. Free some space and try again.'
   } else if (/eacces|eperm|permission denied|access is denied/i.test(all)) {

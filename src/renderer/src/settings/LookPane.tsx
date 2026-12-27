@@ -3,6 +3,7 @@ import { colourOf } from '../../../shared/look/choice'
 import { DESIGNS, designOf, INK } from '../../../shared/look/designs'
 import { MOST_OWN } from '../../../shared/look/own-design'
 import { wornOf, type Worn } from '../../../shared/look/worked-out'
+import { useLibrary } from '../state/library'
 import { chooseLook, useLook } from '../state/look'
 import { FULL, makeMine, pasteOwn } from '../state/own-looks'
 import { LookColour } from './LookColour'
@@ -14,7 +15,7 @@ type Place = 'design' | 'light' | 'dark'
 
 /** How the app looks: its design and its colour. */
 export function LookPane() {
-  const look = useLook(), { choice, worn, found } = look, { mine = [] } = choice
+  const look = useLook(), { choice, worn, found } = look, { mine = [] } = choice, { library } = useLibrary()
   const { error, save } = useSaving()
   const [said, setSaid] = useState('')
   const all: Worn[] = [...DESIGNS, ...mine.map((own) => wornOf(own, colourOf(own.place ?? 'design', designOf(own.from) ?? INK, found)))]
@@ -49,7 +50,7 @@ export function LookPane() {
         {said && <span className="micro" role="status" data-testid="look-said">{said}</span>}
       </div>
       {worn.own && <LookOwn key={worn.id} own={worn.own} worn={worn} save={save} />}
-      <LookColour look={look} save={save} />
+      <LookColour look={look} hasSeries={library.series.length > 0} save={save} />
     </div>
   )
 }

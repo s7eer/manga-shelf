@@ -11,7 +11,7 @@ import { Item, SaveError, SwitchItem, useSaving } from './parts'
 
 /** Where manga comes from: watched folders, and looking series up online. */
 export function LibraryPane() {
-  const { bulkLookup, findOnlineInfoForAll } = useLibrary()
+  const { library, bulkLookup, findOnlineInfoForAll } = useLibrary()
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [folders, setFolders] = useState<DownloadFolderStatus[]>([])
   const { saving, error, save } = useSaving()
@@ -86,7 +86,7 @@ export function LibraryPane() {
         checked={settings?.autoLookupOnline !== false} disabled={off}
         onChange={(on) => save(async () => { setSettings(await window.mangaShelf.setAutoLookupOnline(on)) })} />
       <Item title="Missing covers and volumes" testId="find-online-all" text="Looks up series that need covers or volumes." side={
-        <button type="button" className="reader-control" disabled={!settings || !!bulkLookup?.running} onClick={findOnlineInfoForAll} data-testid="find-online-all-button">Find online info</button>
+        <button type="button" className="reader-control" disabled={!settings || !!bulkLookup?.running || !library.series.length} onClick={findOnlineInfoForAll} data-testid="find-online-all-button">Find online info</button>
       }>
         {bulkLookup && (
           <p className="micro" aria-live="polite" data-testid="find-online-progress">

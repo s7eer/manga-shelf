@@ -30,7 +30,7 @@ export interface ZipEntry {
 /** A problem with the archive itself; the message is safe to show to people. */
 export class ZipError extends Error {}
 
-const DAMAGED = 'This archive is damaged or is not a ZIP/CBZ file.'
+const DAMAGED = 'This archive is damaged or is not a ZIP/CBZ file. Download it again.'
 const SIG_EOCD = 0x06054b50
 const SIG_EOCD64 = 0x06064b50
 const SIG_LOCATOR64 = 0x07064b50

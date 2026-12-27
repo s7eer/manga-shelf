@@ -120,7 +120,7 @@ export function readCodex<T>(run: AiRun, read: (answer: unknown) => T | null): T
   // Only what ended the run counts: notes along the way (a retry, an unknown setting) are errors too.
   const failed = events.filter((event) => event.type === 'turn.failed').at(-1) ?? events.filter((event) => event.type === 'error').at(-1)
   const said = `${failed ? messageOf(failed) : ''} ${run.stderr}`
-  if (/usage limit|limit reached|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your ChatGPT usage limit is reached for now. What is already translated is kept.' }
+  if (/usage limit|limit reached|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your ChatGPT usage limit is reached for now.' }
   if (/model is not supported|newer version of codex|model.*(not (found|exist|available)|does not exist)/i.test(said)) {
     return { ok: false, reason: 'failed', message: 'ChatGPT did not accept the translation model. It needs a paid plan (Plus or higher) and an up-to-date Codex.' }
   }

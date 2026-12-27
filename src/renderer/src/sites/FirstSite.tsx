@@ -7,6 +7,7 @@ import { Slice } from '../drawn/Slice'
 import { forgetSiteCheck, startSiteCheck, stopSiteCheck, useSiteCheck } from '../state/site-check'
 import { forgetOpening, openList, useKeptLists } from '../state/site-lists'
 import { listProblem, missingSiteWords, removedSiteWords } from './list-words'
+import { SITE_PROBLEM_WORDS } from './site-problem-words'
 import { useMissingSites } from './missing'
 import { chapterOf, EMPTY, factsOf, LONGEST, nameLines, standing, STEPS } from './first-site-words'
 import type { SiteDialogs } from './SiteDialogs'
@@ -83,15 +84,22 @@ export function FirstSite({ dialogs: { add, openFile, openMissing, added }, find
           {trouble || broken ? <p role="alert" data-testid="list-problem">{trouble || 'The check could not be finished. Try again.'}</p>
             : site ? <p data-testid="site-facts">{factsOf(result!)}</p>
               : busy ? null
-                : result?.problem && result.problem !== 'bad-address' ? <a className="reader-control" href={/^https?:/i.test(address) ? address : `https://${address}`} target="_blank" rel="noreferrer">Open in browser</a>
-                  : (
-                    <>
-                      {find && <p className="first-find" data-testid="first-find">Then “<bdi>{find}</bdi>” is looked for there.</p>}
-                      <button type="button" className="reader-control" data-testid="open-list" onClick={lists.length ? add : openFile}>Open a site list&#8230;</button>
-                      {removed.length > 0 && <button type="button" className="reader-control" data-testid="removed-sites" onClick={() => (removed.length === 1 ? void bringBack(removed[0]) : add())}>{removedSiteWords(removed.map(({ name }) => name))}</button>}
-                      {lost.length > 0 && <button type="button" className="reader-control" data-testid="missing-sites" onClick={() => openMissing()}>{missingSiteWords(missing.length)}</button>}
-                    </>
-                  )}
+                : (
+                  <>
+                    {result?.problem && <p role="alert" data-testid="site-problem">{SITE_PROBLEM_WORDS[result.problem]}</p>}
+                    {result?.problem && result.problem !== 'bad-address' && (
+                      <a className="reader-control" href={/^https?:/i.test(address) ? address : `https://${address}`} target="_blank" rel="noreferrer">Open in browser</a>
+                    )}
+                    {(!result?.problem || result.problem === 'bad-address') && (
+                      <>
+                        {find && <p className="first-find" data-testid="first-find">Then “<bdi>{find}</bdi>” is looked for there.</p>}
+                        <button type="button" className="reader-control" data-testid="open-list" onClick={lists.length ? add : openFile}>Open a site list&#8230;</button>
+                        {removed.length > 0 && <button type="button" className="reader-control" data-testid="removed-sites" onClick={() => (removed.length === 1 ? void bringBack(removed[0]) : add())}>{removedSiteWords(removed.map(({ name }) => name))}</button>}
+                        {lost.length > 0 && <button type="button" className="reader-control" data-testid="missing-sites" onClick={() => openMissing()}>{missingSiteWords(missing.length)}</button>}
+                      </>
+                    )}
+                  </>
+                )}
         </div>
       </div>
       <div className="first-site-slices" aria-hidden={!site}>

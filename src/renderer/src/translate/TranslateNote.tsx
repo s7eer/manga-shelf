@@ -22,7 +22,7 @@ export function TranslateNote({ translation: t }: { translation: TranslationCont
         <p>It would still count toward your usage.</p>
       </>}
       {t.note === 'busy' && <p>Another chapter is still being translated. This one can start when it is done.</p>}
-      {t.note === 'failed' && <p>{t.message}</p>}
+      {t.note === 'failed' && <p>{t.message}{t.limited && t.donePages > 0 && ' What is already translated is kept.'}</p>}
       {t.note === 'failed' && t.limited && t.status && <>
         <p>You can wait, or switch to the other one:</p>
         <TranslatorPicker status={t.status} onChoose={t.choose} />

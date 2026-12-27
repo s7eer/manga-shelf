@@ -40,7 +40,7 @@ export async function readTar(file: FileHandle): Promise<TarFile[]> {
     if (!isTarHeader(block)) {
       // Damaged further on: what came before can still be read.
       if (files.length) break
-      throw new ZipError('This archive is damaged.')
+      throw new ZipError('This archive is damaged. Download it again.')
     }
     if (entries > MAX_FILES) throw new ZipError('This archive holds too many files to be a chapter.')
     const size = sizeOf(block)

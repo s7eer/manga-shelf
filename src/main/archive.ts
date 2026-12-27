@@ -38,7 +38,7 @@ export interface ArchiveContents {
 const LOCKED = 'This archive is locked with a password. Unpack it and add the folder.'
 const PART_OF_SET = 'This is one part of an archive that was split into several files. Unpack them together, then add the folder.'
 const TOO_LARGE = 'This archive is too large for one chapter. Unpack it and add the folder.'
-const DAMAGED = 'This archive is damaged.'
+const DAMAGED = 'This archive is damaged. Download it again.'
 const MEGABYTE = 1024 * 1024
 /** All pictures of one archive together. */
 const MAX_UNPACKED = 4096 * MEGABYTE

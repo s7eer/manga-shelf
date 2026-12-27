@@ -46,7 +46,7 @@ export interface RarArchive {
 export const RAR_MAGIC = Buffer.from('526172211a07', 'hex')
 const MAGIC4 = Buffer.from('526172211a0700', 'hex')
 const MAGIC5 = Buffer.from('526172211a070100', 'hex')
-const DAMAGED = 'This archive is damaged.'
+const DAMAGED = 'This archive is damaged. Download it again.'
 const MAX_HEADER = 2 * 1024 * 1024
 const MAX_FILES = 20_000
 

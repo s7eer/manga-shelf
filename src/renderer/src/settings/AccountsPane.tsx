@@ -186,6 +186,7 @@ function AniListSection({ onConnected }: { onConnected: () => void }) {
           anilist.co/settings/developer
         </button>{' '}
         with the redirect URL <code>{ANILIST_PIN_REDIRECT}</code>, then paste its client ID here.
+        {' '}The client ID is the number that page shows for your app.
       </p>
       <div className="add-label">
         <span>App client ID</span>

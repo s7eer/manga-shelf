@@ -12,7 +12,8 @@ const FOUND: { id: ColourChoice; name: string }[] = [
   { id: 'design', name: 'The design’s own' }, { id: 'windows', name: 'From Windows' }, { id: 'work', name: 'From the series you read' }
 ]
 
-export function LookColour({ look, save }: { look: Look; save: (work: () => Promise<void>) => Promise<void> }) {
+/** `hasSeries`: there is one whose colour the app can take. Without one that choice would change nothing. */
+export function LookColour({ look, hasSeries, save }: { look: Look; hasSeries: boolean; save: (work: () => Promise<void>) => Promise<void> }) {
   const { choice, worn, found } = look, { own } = worn
   /** The colour as a mark on this ground. */
   const seen = (colour: string): string => shadesOf(colour, worn.ground).mark
@@ -26,7 +27,7 @@ export function LookColour({ look, save }: { look: Look; save: (work: () => Prom
     <Item title={own ? 'Accent colour' : 'Colour'} testId="look-colour">
       <div className="look-found" role="group" aria-label="Where the colour comes from">
         {FOUND.map(({ id, name }) => (
-          <button key={id} type="button" className="reader-control" aria-pressed={isOn === id} data-testid={`colour-${id}`} onClick={choose(id)}>
+          <button key={id} type="button" className="reader-control" aria-pressed={isOn === id} data-testid={`colour-${id}`} disabled={id === 'work' && !hasSeries && isOn !== id} title={id === 'work' && !hasSeries ? 'Your library is still empty' : undefined} onClick={choose(id)}>
             <i className="look-swatch" style={swatch(colourOf(id, design, found))} aria-hidden="true" />{own && id === 'design' ? 'Auto' : name}
           </button>
         ))}

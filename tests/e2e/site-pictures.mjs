@@ -131,6 +131,8 @@ await openSite()
 const covers = () => page.waitForFunction(() => { const strips = [...document.querySelectorAll('[data-testid=lean-work]')]; return strips.length > 5 && strips.every((one) => one.querySelector('.lean-blank') || one.querySelector('.lean-art img')?.naturalWidth > 0) }, null, { timeout: 15000 })
 const widthOf = (name) => page.locator(`.lean:has-text("Silver ${name}") .lean-art img`).evaluateAll((images) => images[0]?.naturalWidth ?? 0)
 await covers()
+/** For whoever sees only these lines: each cover as it stands, and what was fetched for it. */
+if (!await widthOf('Bravo') || !await widthOf('Charlie') || !await widthOf('Delta')) console.log(`      ${(await page.locator('[data-testid=lean-work]').evaluateAll((all) => all.map((one) => `${one.innerText.replace(/\s+/g, ' ').slice(0, 24)}: ${one.querySelector('.lean-blank') ? 'blank' : ''}${[...one.querySelectorAll('img')].map((image) => `${image.src.slice(-40)} ${image.naturalWidth}`)}`))).join('\n      ')}\n      fetched: ${asked.map(({ path }) => path).join(' ').slice(0, 1500)}`)
 ok(pictures('bravo-480').length === 1 && !pictures('6400').length, 'of several sizes of a cover the fitting one is fetched, not the original')
 ok(pictures('charlie-huge').length === 1 && await widthOf('Charlie') <= 720, `a cover that only comes enormous is shown as a small copy (${await widthOf('Charlie')} wide, the original has 3000)`)
 const delta = [await widthOf('Delta'), pictures('delta-huge').length]

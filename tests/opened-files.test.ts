@@ -162,7 +162,7 @@ describe('what cannot be opened', () => {
       { name: 'empty.cbz', message: 'The file is empty. Its download may have failed.' },
       { name: 'book.mobi', message: 'Manga Shelf cannot open this kind of file.' },
       { name: 'gone.cbz', message: 'It is not there any more. Was it moved or deleted?' },
-      { name: 'broken.epub', message: 'This file is damaged or is not an EPUB book.' }
+      { name: 'broken.epub', message: 'This file is damaged or is not an EPUB book. Download it again.' }
     ])
   })
 

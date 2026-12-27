@@ -4,9 +4,10 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ListProblem } from '../../../shared/list-look'
-import type { SiteInfo, SiteProblem, SiteStep, SiteStepState } from '../../../shared/sites'
+import type { SiteInfo, SiteStep, SiteStepState } from '../../../shared/sites'
 import { KeptLists } from '../sites/KeptLists'
 import { listProblem } from '../sites/list-words'
+import { SITE_PROBLEM_WORDS } from '../sites/site-problem-words'
 import { ListedSites } from '../sites/ListedSites'
 import { SaveSites } from '../sites/SaveSites'
 import { forgetSiteCheck, startSiteCheck, stopSiteCheck, useSiteCheck } from '../state/site-check'
@@ -21,17 +22,7 @@ const STEPS: Array<{ id: SiteStep; label: string }> = [
   { id: 'pages', label: 'Pages, or the text of a novel' }
 ]
 
-const PROBLEMS: Record<SiteProblem, string> = {
-  'bad-address': 'That doesn’t look like a site address. Paste it from your browser, like https://example.com.',
-  'already-added': 'You already have this site.',
-  unreachable: 'The site didn’t answer. Check the address, or try again later.',
-  'human-check': 'This site only lets people in after a “prove you are human” check, so Manga Shelf can’t read it.',
-  refused: 'This site does not allow apps like Manga Shelf.',
-  'explicit-site': 'This site is mostly adult series, so it can’t be added.',
-  'no-works': 'Manga Shelf couldn’t find any series on this site.',
-  'no-chapters': 'Manga Shelf found the series but not their chapters.',
-  'no-pages': 'Manga Shelf couldn’t get the pages or the text of a chapter. They may be locked.'
-}
+const PROBLEMS = SITE_PROBLEM_WORDS
 
 const NOTES: Partial<Record<SiteStepState, string>> = { missing: 'Not available', failed: 'Failed' }
 

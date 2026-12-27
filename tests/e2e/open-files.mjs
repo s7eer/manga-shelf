@@ -667,7 +667,7 @@ const parts = {
     ok(await run.shows('Chapter 1 | Late', GREEN), '"Try again" opens it once it is there')
     for (const [path, words] of [
       [folder('empty.cbz'), 'The file is empty. Its download may have failed.'], [folder('book.mobi'), 'Manga Shelf cannot open this kind of file.'],
-      [folder('رواية مكسورة.epub'), 'This file is damaged or is not an EPUB book.'], [folder('Nothing here'), 'There is nothing to read in this folder.'],
+      [folder('رواية مكسورة.epub'), 'This file is damaged or is not an EPUB book. Download it again.'], [folder('Nothing here'), 'There is nothing to read in this folder.'],
       [`${letter}:\\Manga\\Silver Road 1.cbz`, `Drive ${letter}: is not there. Connect it and try again.`]
     ]) {
       await run.more(path)

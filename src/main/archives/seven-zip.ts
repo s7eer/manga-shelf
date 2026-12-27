@@ -35,7 +35,7 @@ export interface SevenZip {
 }
 
 export const SEVEN_ZIP_MAGIC = Buffer.from('377abcaf271c', 'hex')
-const DAMAGED = 'This archive is damaged.'
+const DAMAGED = 'This archive is damaged. Download it again.'
 const LOCKED = 'This archive is locked with a password. Unpack it and add the folder.'
 const MAX_HEADER = 32 * 1024 * 1024
 const MAX_FILES = 20_000

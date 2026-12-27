@@ -141,7 +141,7 @@ function SitesPage({ sources, initialSourceId, find, dialogs: { add, save, openF
   const title = query ? (one ? <>On <bdi>{shortName(one.name)}</bdi></> : 'Sites') : offline ? 'No connection' : wall.begins ? sinceWords(wall.begins, now) : isYours ? 'Nothing new for you' : 'Just out'
   const when = wall.since ? momentWords(wall.since, now) : undefined, silent = alone && !offline && states.get(alone.id)?.state === 'silent' ? states.get(alone.id)! : null
   const button = query ? some && <button type="button" className="reader-control" data-testid="all-sites" onClick={() => search(query, true)}>All sites</button>
-    : offline ? <button type="button" className="button" data-testid="sites-again" onClick={() => { tried.current = true; void window.mangaShelf.refreshFeed() }}>Try again</button>
+    : offline && online ? <button type="button" className="button" data-testid="sites-again" onClick={() => { tried.current = true; void window.mangaShelf.refreshFeed() }}>Try again</button>
     : (wall.late > 0 || wall.ownLate) && !wall.waiting && <button type="button" className="button" data-testid="new-works" onClick={anew}>New series</button>
   return (
     <div className="sites">

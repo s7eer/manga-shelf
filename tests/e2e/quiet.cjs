@@ -120,4 +120,9 @@ const ownClipboard = globalThis.__clipboard = { text: '' }
 clipboard.writeText = async (text) => { ownClipboard.text = text }
 clipboard.readText = async () => ownClipboard.text
 clipboard.write = async () => { ownClipboard.text = '' }
-app.on('web-contents-created', (_, contents) => { contents.paste = () => { void contents.insertText(ownClipboard.text) }; for (const name of ['copy', 'cut']) contents[name] = () => {} })
+app.on('web-contents-created', (_, contents) => {
+  // Whether something can be pasted goes by that clipboard as well, and not by what the person has copied.
+  contents.prependListener('context-menu', (_event, { isEditable, editFlags }) => { editFlags.canPaste = isEditable && ownClipboard.text !== '' })
+  contents.paste = () => { void contents.insertText(ownClipboard.text) }
+  for (const name of ['copy', 'cut']) contents[name] = () => {}
+})

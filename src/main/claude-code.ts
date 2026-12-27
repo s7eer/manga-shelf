@@ -105,7 +105,7 @@ export function readClaude<T>(run: AiRun, read: (answer: unknown) => T | null): 
   const said = `${typeof result?.result === 'string' ? result.result : ''} ${run.stderr}`
   const limited = events.some((event) => event.type === 'rate_limit_event' && (event.rate_limit_info as { status?: unknown } | undefined)?.status === 'rejected')
   if (/log ?in|logged out|sign in|authenticat|401/i.test(said)) return { ok: false, reason: 'signed-out', message: 'Claude Code is not signed in.' }
-  if (limited || /limit reached|usage limit|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your Claude usage limit is reached for now. What is already translated is kept.' }
+  if (limited || /limit reached|usage limit|rate limit|429/i.test(said)) return { ok: false, reason: 'limit', message: 'Your Claude usage limit is reached for now.' }
   if (/timed out/.test(run.stderr)) return { ok: false, reason: 'failed', message: 'Claude took too long to answer. Try again.' }
   return { ok: false, reason: 'failed', message: 'Claude did not return a translation. Try again.' }
 }
